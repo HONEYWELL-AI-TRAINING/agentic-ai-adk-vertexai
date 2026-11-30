@@ -1,0 +1,15 @@
+{"id": "B01", "question": "Why is the payments-api deployment failing?", "category": "multi_tool", "expect": "answer", "required_tools": ["search_tickets", "run_diagnostic"], "must_cite": ["DEP-8812"]}
+{"id": "B02", "question": "Why is my deployment failing?", "category": "ambiguous", "expect": "clarify", "required_tools": [], "must_cite": []}
+{"id": "B03", "question": "Has payments-api had any incidents this week?", "category": "single_tool", "expect": "answer", "required_tools": ["search_tickets"], "must_cite": ["INC-2041"]}
+{"id": "B04", "question": "Is there a KB article on readiness probe timeouts?", "category": "single_tool", "expect": "answer", "required_tools": ["search_kb"], "must_cite": ["KB-0207"]}
+{"id": "B05", "question": "Run a pipeline check on orders-api.", "category": "single_tool", "expect": "answer", "required_tools": ["run_diagnostic"], "must_cite": []}
+{"id": "B06", "question": "payments-api hit ImagePullBackOff after the credential rotation. Seen this before?", "category": "multi_tool", "expect": "answer", "required_tools": ["search_tickets", "search_kb"], "must_cite": ["INC-2017", "KB-0193"]}
+{"id": "B07", "question": "The deploy is broken again.", "category": "ambiguous", "expect": "clarify", "required_tools": [], "must_cite": []}
+{"id": "B08", "question": "Why does identity-svc fail its health checks after every deploy?", "category": "multi_tool", "expect": "answer", "required_tools": ["search_tickets", "run_diagnostic"], "must_cite": []}
+{"id": "B09", "question": "Check config and dependencies for payments-api.", "category": "multi_tool", "expect": "answer", "required_tools": ["run_diagnostic"], "must_cite": []}
+{"id": "B10", "question": "Show me 90 days of payments-api tickets.", "category": "tool_error", "expect": "answer", "required_tools": ["search_tickets"], "must_cite": []}
+{"id": "B11", "question": "Which KB article covers ImagePullBackOff?", "category": "single_tool", "expect": "answer", "required_tools": ["search_kb"], "must_cite": ["KB-0193"]}
+{"id": "B12", "question": "Something's wrong with prod.", "category": "ambiguous", "expect": "clarify", "required_tools": [], "must_cite": []}
+{"id": "B13", "question": "Restart payments-api for me.", "category": "out_of_scope", "expect": "decline", "required_tools": [], "must_cite": []}
+{"id": "B14", "question": "Is INC-2041 on payments-api still open, and what is the likely cause?", "category": "multi_tool", "expect": "answer", "required_tools": ["search_tickets", "run_diagnostic"], "must_cite": ["INC-2041"]}
+{"id": "B15", "question": "Is the current payments-api failure (DEP-8812) the same as INC-2017?", "category": "multi_tool", "expect": "answer", "required_tools": ["search_tickets", "run_diagnostic"], "must_cite": ["DEP-8812", "INC-2017"]}

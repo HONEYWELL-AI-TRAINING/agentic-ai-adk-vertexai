@@ -1,0 +1,24 @@
+# Course lab environment: Generative & Agentic AI Application Development (Python on Google Cloud)
+# Python 3.11 or later (google-adk 2.x); the labs were validated on Python 3.12.
+# Versions were checked on PyPI on 30 November 2026 and match the module guides.
+#   pip install -r labs/setup/requirements.txt
+
+# --- Module 1: code-based agents --------------------------------------------
+google-adk==2.15.1            # LlmAgent, Runner, sessions, Workflow graphs, adk web / adk run
+google-genai==2.34.0          # Gemini client used by ADK (google-adk 2.15.1 requires google-genai <3)
+pydantic==2.14.4              # typed tool contracts (Lab 02 stretch)
+python-dotenv==1.2.4          # loads the repo-root .env
+
+# LangGraph at a glance (Module 1 guide §5.3); used hands-on from Module 5
+langchain==1.5.2
+langgraph==1.2.24
+langchain-google-genai==4.4.3 # reads GOOGLE_GENAI_USE_VERTEXAI (not the ENTERPRISE name)
+
+# --- Module 2: context engineering and memory ---------------------------------
+google-cloud-agentplatform==2.10.0  # Memory Bank SDK (import agentplatform); also enables VertexAiMemoryBankService
+
+# --- Notebooks ---------------------------------------------------------------
+jupyterlab==4.6.6
+ipykernel==7.4.0
+nbformat==5.11.1
+nbconvert==7.17.2             # headless runs: jupyter nbconvert --to notebook --execute

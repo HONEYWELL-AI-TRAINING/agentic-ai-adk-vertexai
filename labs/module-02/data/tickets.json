@@ -1,0 +1,68 @@
+[
+  {
+    "id": "INC-2041",
+    "service": "payments-api",
+    "title": "DEP-8812 rollout stuck: pods never become ready",
+    "status": "open",
+    "priority": "P2",
+    "opened": "2026-11-28",
+    "deployment": "DEP-8812",
+    "summary": "Readiness probe fails on every new pod after DEP-8812; rollout paused at 0/3 ready.",
+    "resolution": null
+  },
+  {
+    "id": "INC-2017",
+    "service": "payments-api",
+    "title": "ImagePullBackOff after registry credential rotation",
+    "status": "resolved",
+    "priority": "P3",
+    "opened": "2026-11-24",
+    "deployment": "DEP-8790",
+    "summary": "New pods could not pull the image after the quarterly registry credential rotation.",
+    "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."
+  },
+  {
+    "id": "INC-1964",
+    "service": "payments-api",
+    "title": "Connection pool exhaustion under month-end load",
+    "status": "resolved",
+    "priority": "P3",
+    "opened": "2026-11-06",
+    "deployment": null,
+    "summary": "Database connection pool saturated during month-end settlement batch.",
+    "resolution": "Raised the pool size from 20 to 40 and added a queue-depth alert."
+  },
+  {
+    "id": "INC-2033",
+    "service": "orders-api",
+    "title": "Flaky contract test blocked the pipeline for 40 minutes",
+    "status": "resolved",
+    "priority": "P4",
+    "opened": "2026-11-26",
+    "deployment": "DEP-8807",
+    "summary": "The checkout contract test timed out intermittently against the payments stub.",
+    "resolution": "Quarantined the test and raised the stub timeout (KB-0221)."
+  },
+  {
+    "id": "INC-2038",
+    "service": "identity-svc",
+    "title": "Health checks fail for about two minutes after each deploy",
+    "status": "open",
+    "priority": "P2",
+    "opened": "2026-11-29",
+    "deployment": "DEP-8815",
+    "summary": "Pods restart once or twice after every rollout before settling; logins briefly return 503.",
+    "resolution": null
+  },
+  {
+    "id": "INC-1990",
+    "service": "identity-svc",
+    "title": "Restart loop after DEP-8761",
+    "status": "resolved",
+    "priority": "P3",
+    "opened": "2026-11-12",
+    "deployment": "DEP-8761",
+    "summary": "Same restart pattern after a rollout; settled after the signing-key cache warmed up.",
+    "resolution": "Mitigated by a manual warm-up; root cause left open (see INC-2038)."
+  }
+]

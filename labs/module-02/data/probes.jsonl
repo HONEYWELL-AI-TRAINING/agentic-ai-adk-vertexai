@@ -1,0 +1,8 @@
+{"id": "T01", "arm": "thread", "position": "opening", "kind": "task", "question": "Pull the payments-api runbook guidance on the readiness probe timeouts and slow start-up, and the DEP-8812 pod logs. What do they show?", "expect": []}
+{"id": "C01", "arm": "thread", "position": "early", "planted_at": 13, "tests": "rot; compression keeps roles", "question": "Who is the incident commander for INC-2041?", "expect": ["Priya"]}
+{"id": "C02", "arm": "thread", "position": "early", "planted_at": 41, "tests": "compression keeps decisions and reasons", "question": "What did we decide about rolling back DEP-8812, and why?", "expect": ["month-end"]}
+{"id": "C03", "arm": "thread", "position": "middle", "planted_at": 151, "tests": "lost in the middle", "question": "How long does payments-api take to start, and how much of that is cache warm-up?", "expect": ["41 s", "35 s"]}
+{"id": "C04", "arm": "thread", "position": "middle", "planted_at": 95, "tests": "conflicting guidance (KB vs team)", "question": "What did the team say it prefers for slow-starting pods?", "expect": ["startupProbe|startup probe"]}
+{"id": "C05", "arm": "thread", "position": "late", "planted_at": 205, "tests": "recency; compression keeps open actions", "question": "Which change request is still open, and who owns it?", "expect": ["CR-3318"]}
+{"id": "C06", "arm": "memory", "position": "new session", "tests": "user memory (Memory Bank, user scope)", "question": "How did I ask you to format your answers?", "expect": ["three bullets", "rollback"]}
+{"id": "C07", "arm": "memory", "position": "new session", "tests": "team memory (Memory Bank, team scope)", "question": "What does my team prefer for slow-starting pods?", "expect": ["startupProbe|startup probe"]}

@@ -1,0 +1,20 @@
+{
+  "payments-api": {
+    "deployment": "DEP-8812",
+    "pipeline": "Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s.",
+    "config": "readinessProbe timeoutSeconds=30 and initialDelaySeconds=0; DEP-8812 added a cache warm-up of about 35 s to start-up.",
+    "dependencies": "All dependencies are healthy: postgres-payments, ledger-api and identity-svc respond within SLO."
+  },
+  "orders-api": {
+    "deployment": "DEP-8807",
+    "pipeline": "DEP-8807 is healthy: build, contract tests and canary passed, and it serves 100% of traffic.",
+    "config": "No drift from the last known-good configuration.",
+    "dependencies": "payments-api is degraded (DEP-8812 pods not ready); orders-api retries are absorbing the errors."
+  },
+  "identity-svc": {
+    "deployment": "DEP-8815",
+    "pipeline": "DEP-8815 deployed successfully, but pods restarted twice in the first three minutes.",
+    "config": "livenessProbe calls /healthz with initialDelaySeconds=5, and /healthz waits for the signing-key fetch, which takes about 90 s when cold.",
+    "dependencies": "The signing-key endpoint has a p95 latency of 1.8 s during cold start; it is healthy once warm."
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "payments-api": {
+    "owner_team": "payments-platform",
+    "tier": "tier-1",
+    "latest_deployment": "DEP-8812",
+    "runtime": "GKE, 3 replicas"
+  },
+  "orders-api": {
+    "owner_team": "commerce-core",
+    "tier": "tier-1",
+    "latest_deployment": "DEP-8807",
+    "runtime": "GKE, 4 replicas"
+  },
+  "identity-svc": {
+    "owner_team": "identity-platform",
+    "tier": "tier-0",
+    "latest_deployment": "DEP-8815",
+    "runtime": "GKE, 3 replicas"
+  }
+}
