@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session state vs long-term memory</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #call { max-height: 300px; white-space: pre-wrap; word-break: break-word; }
+  #answer { font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 2 · Context Engineering &amp; Memory</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Short-term session state vs long-term memory: Vertex AI Agent Engine Memory Bank</h1>
+  <p class="lede">Session state ends with the session. Anything that should outlive it, such as how an engineer likes fixes
+    written or when their team may ship, has to be written to long-term memory and found again later. Run five sessions
+    across a week with each memory service. Watch what is stored, what comes back, and what happens when the team moves
+    its change window or a teammate asks the same question.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Memory service</span>
+      <div class="seg" id="svcSeg" role="group" aria-label="Memory service"></div>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Retrieval</span>
+      <div class="seg" id="retSeg" role="group" aria-label="Retrieval tool"></div>
+      <button id="teamBtn" aria-pressed="false">Also write team facts to a team scope</button>
+    </div>
+    <div class="controls">
+      <button class="primary" id="nextBtn">Run session A ▶</button>
+      <button id="restartBtn">Restart the server</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 340" role="img" aria-label="Five sessions on a timeline above a memory store split into scopes for eng-104, the payments-platform team and eng-130"></svg></div>
+    <div class="note" id="answer"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="stateTitle">Session state</div><table class="kv" id="state"></table>
+        <p style="font-size:12px;color:var(--muted);margin:6px 0 0">Unprefixed keys live in one session. <code>temp:</code> keys are dropped after the invocation.</p></div>
+      <div><div class="panel-title">Memory call</div><pre class="code" id="call"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Memory Bank's extracted facts and similarity scores
+      are scripted. The <code>InMemoryMemoryService</code> search runs the same keyword-overlap ranking as ADK 2.15.1 over
+      the stored events. Call shapes follow ADK 2.15.1's <code>VertexAiMemoryBankService</code> and <code>preload_memory</code>.</p>
+  </div>
+
+  <h2>Three kinds of “remembering”</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Session events</th><th>Session state</th><th>Long-term memory</th></tr></thead>
+      <tbody>
+        <tr><td>Holds</td><td>Every message, tool call and result</td><td>Key–value facts you choose (<code>incident_id</code>, <code>incident_summary</code>)</td><td>Facts extracted from many sessions (“prefers kubectl commands”)</td></tr>
+        <tr><td>Lifetime</td><td>One session</td><td>One session; <code>user:</code> and <code>app:</code> keys outlive it, and <code>temp:</code> keys last one invocation</td><td>Until deleted or a TTL expires</td></tr>
+        <tr><td>Scope</td><td>Session</td><td>Session, user (<code>user:</code>) or app (<code>app:</code>)</td><td>A scope dict; ADK uses <code>{"app_name", "user_id"}</code></td></tr>
+        <tr><td>Reaches the model</td><td>Replayed into every request</td><td>Through <code>{key}</code> instruction templates and tools</td><td>Only when retrieved: <code>preload_memory</code> or <code>load_memory</code></td></tr>
+        <tr><td>Lookup</td><td>None: all of it is replayed</td><td>Exact key</td><td>Search by meaning (Memory Bank) or keywords (<code>InMemoryMemoryService</code>)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Behaviour</th><th><code>InMemoryMemoryService</code></th><th><code>VertexAiMemoryBankService</code></th></tr></thead>
+      <tbody>
+        <tr><td>Stores</td><td>The raw session events</td><td>Facts that an LLM extracts from the events</td></tr>
+        <tr><td>A changed fact</td><td>Appended; the old statement stays and can still rank first</td><td>Consolidated into the existing memory, which keeps a revision history</td></tr>
+        <tr><td>Search</td><td>Counts the words a stored event shares with the query; top 10</td><td>Similarity search within the exact scope</td></tr>
+        <tr><td>Writing</td><td>Immediate</td><td><code>memories.ingest_events</code> in the background; generation runs later (or <code>memories.generate</code> with options such as <code>ttl</code>)</td></tr>
+        <tr><td>Survives a restart</td><td>No: process memory</td><td>Yes: a managed service on an Agent Engine instance</td></tr>
+        <tr><td>Use it for</td><td>Tests and local development</td><td>Production user and team memory</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <pre class="code"><span class="kw">from</span> google.adk.memory <span class="kw">import</span> VertexAiMemoryBankService
+<span class="kw">from</span> google.adk.tools <span class="kw">import</span> preload_memory
+
+memory_service = VertexAiMemoryBankService(project=PROJECT, location=LOCATION,
+                                           agent_engine_id=os.environ[<span class="st">"AGENT_ENGINE_ID"</span>])
+
+<span class="kw">async def</span> save_to_memory(callback_context):            <span class="cm"># after_agent_callback</span>
+    <span class="kw">await</span> callback_context.add_session_to_memory()      <span class="cm"># scope {app_name, user_id}</span>
+    <span class="kw">if</span> callback_context.state.get(<span class="st">"temp:team_fact"</span>):    <span class="cm"># set by a tool when a team fact is stated</span>
+        <span class="kw">await</span> memory_service.add_events_to_memory(
+            app_name=APP_NAME, user_id=<span class="st">f"team:{TEAM_OF[callback_context.user_id]}"</span>,
+            events=callback_context.session.events[-2:])
+
+agent = LlmAgent(name=<span class="st">"ops_copilot"</span>, model=os.environ[<span class="st">"AGENT_MODEL"</span>], instruction=INSTRUCTION,
+                 tools=[search_tickets, search_kb, run_diagnostic, preload_memory],
+                 after_agent_callback=save_to_memory)
+runner = Runner(app=app, session_service=session_service, memory_service=memory_service)</pre>
+  <div class="callout"><b>Production baseline:</b> keep session state for the task in hand, and write only durable,
+    user- or team-level facts to memory. Scope every memory deliberately: a team fact stored under one engineer's
+    <code>user_id</code> is invisible to their teammates, and a personal fact stored under a team scope leaks to everyone on it.</div>
+  <div class="callout warn"><b>Common trap:</b> treating memory as a log. An append-only store returns the old change window
+    and the new one together, ranked by word overlap, so the agent can confidently pick the stale one. Use a store that
+    consolidates changes, or give each fact a key and overwrite it.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-context-budgeting.html"><small>← Previous</small>Context budgeting: write, select, compress, isolate</a>
+    <a class="next" href="05-context-in-adk.html"><small>Next →</small>Context in ADK and context caching</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative week for user eng-104 (payments-platform) and teammate eng-130. Synthetic; no live model.
+const APP = 'ops_copilot', TEAMKEY = 'team:payments-platform';
+const DATA = {
+  sessions: [
+    { id: 'A', date: 'Tue 24 Nov', user: 'eng-104', sid: 's-2411-a', desc: 'states two preferences', state: { incident_id: 'INC-2017', 'temp:last_check': 'config' },
+      turns: [['For incident fixes, give me kubectl commands, not console steps.', 'Noted: I will give kubectl commands for incident fixes.'],
+        ['Our change window is Tuesday and Thursday, 14:00–16:00 UTC.', 'Thanks. I will plan changes for the Tuesday and Thursday 14:00–16:00 UTC window.']],
+      facts: [{ key: 'kubectl', text: 'Prefers kubectl commands over console steps for incident fixes.' },
+        { key: 'window', text: 'The payments-platform change window is Tuesday and Thursday, 14:00–16:00 UTC.', team: true }] },
+    { id: 'B', date: 'Sat 28 Nov', user: 'eng-104', sid: 's-2811-b', desc: 'asks about DEP-8812', state: { incident_id: 'INC-2041' },
+      ask: 'What should we do about DEP-8812?', lm: 'eng-104 preferences for fixes and change window' },
+    { id: 'C', date: 'Sun 29 Nov', user: 'eng-104', sid: 's-2911-c', desc: 'moves the change window', state: {},
+      turns: [['We have moved our change window to Wednesday, 10:00–12:00 UTC.', 'Got it: Wednesday, 10:00–12:00 UTC from now on.']],
+      facts: [{ key: 'window', text: 'The payments-platform change window is Wednesday, 10:00–12:00 UTC.', team: true }] },
+    { id: 'D', date: 'Mon 30 Nov', user: 'eng-104', sid: 's-3011-d', desc: 'asks when to ship', state: { incident_id: 'INC-2041' },
+      ask: 'When can we ship the probe fix for DEP-8812?', lm: 'team change window' },
+    { id: 'E', date: 'Mon 30 Nov', user: 'eng-130', sid: 's-3011-e', desc: 'teammate eng-130 asks', state: {},
+      ask: 'When is our change window?', lm: 'change window' }
+  ],
+  sim: { B: { kubectl: .71, window: .64 }, D: { window: .78, kubectl: .41 }, E: { window: .81, kubectl: .22 } },  // illustrative
+  svcs: [['none', 'None'], ['inmem', 'InMemoryMemoryService'], ['bank', 'VertexAiMemoryBankService']],
+  rets: [['preload', 'preload_memory (every turn)'], ['load', 'load_memory (model decides)']],
+  scopes: [['eng-104', 16], [TEAMKEY, 310], ['eng-130', 604]]
+};
+const S = { svc: 'bank', ret: 'preload', team: false, step: 0, store: {}, busy: false, restarted: false, prevState: null, nextId: 1 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+// The InMemoryMemoryService ranking: count query words found in each stored event, keep matches, sort by count (stable), top 10.
+const words = t => new Set((t.match(/\w+/g) || []).map(w => w.toLowerCase()));
+function keywordSearch(events, query) {
+  const q = words(query);
+  return events.map(e => ({ e, n: [...q].filter(w => words(e.text).has(w)).length }))
+    .filter(x => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 10);
+}
+function bankSearch(facts, sid) {
+  return facts.map(f => ({ f, score: DATA.sim[sid][f.key] })).sort((a, b) => b.score - a.score);
+}
+function wrap(text, n) {
+  const out = []; let line = '';
+  text.split(' ').forEach(w => { if ((line + ' ' + w).trim().length > n) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); });
+  if (line) out.push(line); return out;
+}
+const scopeOf = s => s.user;
+const items = key => S.store[key] || (S.store[key] = []);
+
+function render(curIdx) {
+  svg.innerHTML = '';
+  DATA.sessions.forEach((s, i) => {
+    const x = 16 + i * 178, done = i < S.step, cur = i === (curIdx ?? S.step);
+    el('rect', { x, y: 12, width: 162, height: 72, rx: 10, fill: cur ? 'var(--accent-soft)' : 'var(--surface)', stroke: done ? 'var(--ok)' : cur ? 'var(--accent)' : 'var(--border)', 'stroke-width': cur ? 2 : 1.5, opacity: done || cur ? 1 : .55 }, svg);
+    el('text', { x: x + 10, y: 32, 'font-size': 13, 'font-weight': 700, text: `${s.id} · ${s.date}` }, svg);
+    el('text', { x: x + 10, y: 50, 'font-size': 11, class: 'muted', text: `${s.user} · ${s.sid}` }, svg);
+    el('text', { x: x + 10, y: 70, 'font-size': 11.5, text: s.desc }, svg);
+  });
+  const name = { none: 'no memory service', inmem: 'InMemoryMemoryService (process memory)', bank: 'VertexAiMemoryBankService (Agent Engine Memory Bank)' }[S.svc];
+  el('text', { x: 16, y: 110, 'font-size': 13, 'font-weight': 600, text: `Memory store: ${name}${S.restarted && S.svc === 'inmem' ? ' · wiped by restart' : ''}` }, svg);
+  if (S.svc === 'none') {
+    el('rect', { x: 16, y: 120, width: 868, height: 206, rx: 10, fill: 'var(--surface-2)' }, svg);
+    el('text', { x: 450, y: 220, 'text-anchor': 'middle', 'font-size': 14, class: 'muted', text: 'No memory service: nothing outlives the session.' }, svg);
+    return;
+  }
+  DATA.scopes.forEach(([key, x]) => {
+    const off = key === TEAMKEY && !S.team;
+    el('rect', { x, y: 120, width: 280, height: 206, rx: 10, fill: 'var(--surface-2)', stroke: 'var(--border)', opacity: off ? .5 : 1 }, svg);
+    el('text', { x: x + 10, y: 138, 'font-size': 11, 'font-weight': 700, fill: 'var(--p4)', text: `scope · user_id: ${key}` }, svg);
+    const list = S.store[key] || [];
+    if (!list.length) el('text', { x: x + 10, y: 162, 'font-size': 11.5, class: 'muted', text: off ? 'team scope not used' : 'empty' }, svg);
+    if (S.svc === 'bank') list.forEach((f, i) => {
+      const y = 148 + i * 58;
+      el('rect', { x: x + 8, y, width: 264, height: 52, rx: 7, fill: 'var(--surface)', stroke: f.rev > 1 ? 'var(--ok)' : 'var(--p4)' }, svg);
+      wrap(f.text, 44).slice(0, 2).forEach((ln, j) => el('text', { x: x + 16, y: y + 17 + j * 15, 'font-size': 11, text: ln }, svg));
+      el('text', { x: x + 264, y: y + 46, 'text-anchor': 'end', 'font-size': 10, class: 'muted', text: `${f.id} · rev ${f.rev} · ${f.updated}` }, svg);
+    });
+    else list.forEach((e, i) => {
+      const t = `${e.author === 'user' ? 'user' : 'agent'}: ${e.text}`;
+      el('text', { x: x + 10, y: 160 + i * 17, 'font-size': 10.5, fill: e.author === 'user' ? 'var(--text)' : 'var(--muted)', text: t.length > 48 ? t.slice(0, 47) + '…' : t }, svg);
+    });
+  });
+}
+
+function setState(s) {
+  const rows = [];
+  if (S.prevState) Object.entries(S.prevState.state).forEach(([k, v]) => rows.push(`<tr class="gone"><td>${esc(k)}</td><td>${esc(v)} <i>(session ${S.prevState.id}, ended)</i></td></tr>`));
+  Object.entries(s.state).forEach(([k, v]) => rows.push(`<tr${k.startsWith('temp:') ? ' class="gone"' : ''}><td>${esc(k)}</td><td>${esc(v)}${k.startsWith('temp:') ? ' <i>(dropped after the invocation)</i>' : ''}</td></tr>`));
+  if (!rows.length) rows.push('<tr><td>—</td><td>empty</td></tr>');
+  document.getElementById('stateTitle').textContent = `Session state · ${s.sid}`;
+  document.getElementById('state').innerHTML = rows.join('');
+}
+
+async function fly(fromX, fromY, toX, toY, label) {
+  const g = el('g', {}, svg);
+  el('rect', { x: -40, y: -11, width: 80, height: 22, rx: 11, fill: 'var(--p4)' }, g);
+  el('text', { x: 0, y: 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: '#fff', text: label }, g);
+  await tween(g, fromX, fromY, toX, toY, 650);
+  g.remove();
+}
+
+function retrieve(s) {
+  const query = S.ret === 'preload' ? s.ask : s.lm, keys = [s.user].concat(S.team ? [TEAMKEY] : []);
+  let hits = [];
+  keys.forEach(k => {
+    if (S.svc === 'inmem') hits = hits.concat(keywordSearch(items(k), query).map(h => ({ text: h.e.text, author: h.e.author, n: h.n, scope: k })));
+    else hits = hits.concat(bankSearch(items(k), s.id).map(h => ({ text: h.f.text, score: h.score, scope: k, updated: h.f.iso })));
+  });
+  if (S.svc === 'inmem') hits.sort((a, b) => b.n - a.n);
+  else hits.sort((a, b) => b.score - a.score);
+  const wins = []; hits.forEach(h => { const w = /Wednesday/.test(h.text) ? 'wed' : /Tuesday/.test(h.text) ? 'tue' : null; if (w && !wins.includes(w)) wins.push(w); });
+  return { query, hits, kubectl: hits.some(h => /kubectl/.test(h.text)), wins };
+}
+
+function answer(s, r) {
+  const w = r.wins;
+  if (s.id === 'B') {
+    const t = (w[0] === 'tue' ? 'Raise a change request for your next window, Tuesday 1 Dec, 14:00–16:00 UTC (POL-004: a human applies it). ' : 'Raise a change request (POL-004: a human applies it) and agree a change window with your team. ') +
+      (r.kubectl ? 'For the release manager: kubectl -n payments edit deployment/payments-api, then add a startupProbe that allows at least 45 s (KB-0207).' : 'In the Cloud console, open the payments-api workload, edit the readiness probe and add a startup probe that allows at least 45 s (KB-0207).');
+    return [t, r.kubectl && w.length ? 'ok' : 'warn', r.kubectl && w.length ? 'uses both preferences' : 'ignores the preferences'];
+  }
+  const who = s.id === 'E' ? 'Your team’s (payments-platform) change window is' : 'In your next change window:';
+  if (!w.length) return [s.id === 'E' ? 'I don’t have a change window for you or your team yet. Which team are you on, or where is your change calendar?' : 'I don’t know your team’s change window. When is it, or where is the change calendar?', 'warn', s.id === 'E' && (S.store['eng-104'] || []).length ? 'the fact is stuck in eng-104’s scope' : 'nothing remembered'];
+  if (w[0] === 'wed') return [`${who} Wednesday ${s.id === 'E' ? '' : '2 Dec, '}10:00–12:00 UTC.${s.id === 'D' ? ' Raise the change request today so it is approved by then.' : ''}`, 'ok', 'current window'];
+  return [`${who} Tuesday ${s.id === 'E' ? 'and Thursday' : '1 Dec,'} 14:00–16:00 UTC.${w.includes('wed') ? ' (A later message mentions Wednesday 10:00–12:00 UTC; please confirm which applies.)' : ''}`, 'bad', w.includes('wed') ? 'old and new window conflict; the stale one ranks first' : 'stale window'];
+}
+
+function callText(s, r) {
+  const scope = `{"app_name": "${APP}", "user_id": "${s.user}"}`;
+  if (S.svc === 'none') return '# No memory service on the Runner: the request holds only this session\'s events.\n# (load_memory would raise ValueError: memory service is not available.)';
+  let head = S.ret === 'preload'
+    ? `# preload_memory runs before every model call, searching with the user's message:\nsearch_memory(app_name="${APP}", user_id="${s.user}",\n              query="${r.query}")`
+    : `# The model chose to call the load_memory tool (one extra model call):\nfunctionCall: {"name": "load_memory", "args": {"query": "${r.query}"}}`;
+  if (S.svc === 'bank') head += `\n# → memories.retrieve(name="reasoningEngines/<AGENT_ENGINE_ID>",\n#     scope=${scope},\n#     similarity_search_params={"search_query": "${r.query}"})`;
+  if (S.team) head += `\n# plus your own search of scope user_id="${TEAMKEY}"`;
+  const body = r.hits.length ? r.hits.map(h => S.svc === 'bank' ? `Time: ${h.updated}\nuser: ${h.text}    [${h.scope}, score ${h.score.toFixed(2)}]` : `${h.author}: ${h.text}    [${h.scope}, ${h.n} shared word${h.n > 1 ? 's' : ''}]`).join('\n') : '(no matches)';
+  return `${head}\n\n${S.ret === 'preload' ? 'Injected into the request:\n<PAST_CONVERSATIONS>' : 'functionResponse: memories'}\n${body}${S.ret === 'preload' ? '\n</PAST_CONVERSATIONS>' : ''}`;
+}
+
+function save(s, events) {
+  if (S.svc === 'none') return `# Session ${s.id} ends. With no memory service its events and state are gone.`;
+  const keys = [s.user].concat(S.team && s.facts && s.facts.some(f => f.team) ? [TEAMKEY] : []);
+  let out = '';
+  keys.forEach(k => {
+    if (S.svc === 'inmem') {
+      const ev = k === TEAMKEY ? events.filter((e, i) => /change window/.test(events[i - (i % 2)].text)) : events;
+      ev.forEach(e => items(k).push(e));
+      out += `${k === TEAMKEY ? 'add_events_to_memory' : 'add_session_to_memory'} → user_id "${k}": stored ${ev.length} raw events\n`;
+    } else {
+      const added = [];
+      (s.facts || []).filter(f => k !== TEAMKEY || f.team).forEach(f => {
+        const ex = items(k).find(m => m.key === f.key);
+        if (ex) { ex.text = f.text; ex.rev++; ex.updated = s.date.slice(4); ex.iso = '2026-11-' + s.date.slice(4, 6) + 'T16:05:12+00:00'; added.push(`consolidated ${ex.id} → rev ${ex.rev}: "${f.text}"`); }
+        else { const m = { id: 'mem-' + (S.nextId++), key: f.key, text: f.text, rev: 1, updated: s.date.slice(4), iso: '2026-11-' + s.date.slice(4, 6) + 'T15:02:11+00:00' }; items(k).push(m); added.push(`created ${m.id}: "${f.text}"`); }
+      });
+      out += `memories.ingest_events(name="reasoningEngines/<AGENT_ENGINE_ID>",\n    scope={"app_name": "${APP}", "user_id": "${k}"},\n    direct_contents_source=…${events.length} events…)   # background task\n# Memory Bank extracts and consolidates later:\n${added.length ? added.map(a => '#   ' + a).join('\n') : '#   no durable facts in this session'}\n`;
+    }
+  });
+  return out.trim();
+}
+
+async function runSession() {
+  if (S.busy || S.step >= DATA.sessions.length) return;
+  S.busy = true;
+  const s = DATA.sessions[S.step], sx = 16 + S.step * 178 + 81, col = DATA.scopes.find(c => c[0] === s.user)[1] + 140;
+  render(S.step); setState(s);
+  let events = [], ansEl = document.getElementById('answer');
+  if (s.ask) {
+    const r = S.svc === 'none' ? { query: s.ask, hits: [], kubectl: false, wins: [] } : retrieve(s);
+    if (S.svc !== 'none') await fly(col, 220, sx, 84, S.ret === 'preload' ? 'preload' : 'load_memory');
+    const [text, verdict, why] = answer(s, r);
+    ansEl.className = 'note ' + verdict;
+    ansEl.innerHTML = `<b>${s.user}:</b> ${esc(s.ask)}<br><b>Agent:</b> ${esc(text)}`;
+    document.getElementById('call').textContent = callText(s, r);
+    logLine(logEl, `Session ${s.id}: ${r.hits.length} memories retrieved · ${S.svc !== 'none' && S.ret === 'load' ? 2 : 1} model call(s) · <b>${why}</b>`, verdict !== 'ok');
+    events = [{ author: 'user', text: s.ask }, { author: 'agent', text }];
+  } else {
+    events = s.turns.flatMap(([u, a]) => [{ author: 'user', text: u }, { author: 'agent', text: a }]);
+    ansEl.className = 'note';
+    ansEl.innerHTML = s.turns.map(([u, a]) => `<b>${s.user}:</b> ${esc(u)}<br><b>Agent:</b> ${esc(a)}`).join('<br>');
+  }
+  await sleep(reducedMotion ? 0 : 250);
+  if (S.svc !== 'none') await fly(sx, 84, col, 220, 'save');
+  const saved = save(s, events);
+  document.getElementById('call').textContent = (s.ask ? document.getElementById('call').textContent + '\n\n' : '') + '# Session end (after_agent_callback):\n' + saved;
+  S.prevState = s; S.step++; S.busy = false;
+  render();
+  logLine(logEl, `Session ${s.id} ended · ${S.svc === 'none' ? 'nothing saved' : S.svc === 'inmem' ? 'raw events appended' : 'events ingested; Memory Bank extracts facts'}${S.team && s.facts && s.facts.some(f => f.team) ? ' · team scope written' : ''}`);
+  syncNext();
+}
+
+function syncNext() {
+  const b = document.getElementById('nextBtn');
+  b.disabled = S.step >= DATA.sessions.length;
+  b.textContent = S.step >= DATA.sessions.length ? 'All sessions run' : `Run session ${DATA.sessions[S.step].id} ▶`;
+}
+function reset(msg) {
+  S.step = 0; S.store = {}; S.restarted = false; S.prevState = null; S.nextId = 1;
+  document.getElementById('answer').className = 'note';
+  document.getElementById('answer').innerHTML = 'Run session A: eng-104 tells the agent two things worth remembering.';
+  document.getElementById('call').textContent = '';
+  setState({ sid: '—', state: {} });
+  render(); syncNext();
+  if (msg) logLine(logEl, msg);
+}
+function seg(id, list, key) {
+  const segEl = document.getElementById(id);
+  list.forEach(([k, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.k = k;
+    b.setAttribute('aria-pressed', S[key] === k);
+    b.onclick = () => { if (S.busy) return; S[key] = k; segEl.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); syncControls(); reset(`${label} selected; the week starts again.`); };
+    segEl.appendChild(b);
+  });
+}
+function syncControls() {
+  document.querySelectorAll('#retSeg button').forEach(b => b.disabled = S.svc === 'none');
+  document.getElementById('teamBtn').disabled = S.svc === 'none';
+  document.getElementById('restartBtn').disabled = S.svc === 'none';
+}
+seg('svcSeg', DATA.svcs, 'svc'); seg('retSeg', DATA.rets, 'ret');
+document.getElementById('teamBtn').onclick = e => { if (S.busy) return; S.team = !S.team; e.currentTarget.setAttribute('aria-pressed', S.team); reset(`Team scope ${S.team ? 'on: team facts are also written under user_id "' + TEAMKEY + '"' : 'off'}; the week starts again.`); };
+document.getElementById('nextBtn').onclick = runSession;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset: empty stores, back to session A.'); };
+document.getElementById('restartBtn').onclick = () => {
+  if (S.busy) return;
+  if (S.svc === 'inmem') { S.store = {}; S.restarted = true; logLine(logEl, 'Server restarted: InMemoryMemoryService lost every stored event.', true); }
+  else logLine(logEl, 'Server restarted: Memory Bank is a managed service, so every memory is still there.');
+  render();
+};
+syncControls(); reset();
+logLine(logEl, 'Five sessions, Tue 24 Nov to Mon 30 Nov. Pick a memory service, then run them in order.');
+
+renderQuiz('quiz', [
+  { q: 'Which of these belongs in long-term memory rather than in session state?',
+    options: ['The incident id being discussed in this session', 'eng-104 prefers kubectl commands over console steps for incident fixes',
+      'The result of the last <code>run_diagnostic</code> call', 'A scratch value needed only during this invocation'],
+    answer: 1,
+    explain: 'A durable preference that should shape future sessions is a memory. The incident id and the last tool result belong to the task in hand (session state), and per-invocation scratch values belong in <code>temp:</code> state.' },
+  { q: 'With <code>InMemoryMemoryService</code> and <code>preload_memory</code>, session B’s answer ignores eng-104’s preferences. Why?',
+    options: ['The memory was deleted when session A ended',
+      'Its keyword search found no word shared by “What should we do about DEP-8812?” and the stored events, so nothing was preloaded',
+      '<code>preload_memory</code> only runs on the first turn of the first session', 'Preferences are never stored by InMemoryMemoryService'],
+    answer: 1,
+    explain: 'The in-memory service ranks stored events by shared words. The question shares none with “give me kubectl commands” or “our change window”. With <code>load_memory</code>, the model writes its own query (“eng-104 preferences…”), which matches. Memory Bank’s similarity search finds both preferences either way.' },
+  { q: 'Teammate eng-130 asks for the change window and the agent has nothing, although eng-104 stated it on Tuesday. What should you change?',
+    options: ['Store every memory without a scope so everyone sees everything',
+      'Also write team-level facts under a team scope (for example user_id “team:payments-platform”) and search it for team members',
+      'Copy eng-104’s session state into eng-130’s session', 'Switch to <code>load_memory</code>'],
+    answer: 1,
+    explain: 'Memory is scoped. ADK’s Memory Bank service scopes to <code>{app_name, user_id}</code>, so a team fact written under eng-104 is invisible to eng-130. Removing scopes would leak personal facts; a deliberate team scope shares only team facts.' },
+  { q: 'After session C, why does Memory Bank answer session D with Wednesday, while <code>InMemoryMemoryService</code> answers Tuesday?',
+    options: ['Memory Bank keeps only the newest session',
+      'Memory Bank consolidated the change into the existing memory (rev 2); the keyword store kept both statements and ranked an old message that shares more words with the question first',
+      'InMemoryMemoryService sorts results oldest first on purpose', 'Memory Bank ignores user messages'],
+    answer: 1,
+    explain: 'Consolidation updates or replaces memories that a new fact contradicts. An append-only store keeps the old statement, and its keyword ranking can push it above the correction, which is a stale-context failure (Topic 2).' },
+  { q: 'You restart the ADK server between sessions C and D. What does each memory service still know?',
+    options: ['Both forget everything', 'Both remember everything',
+      '<code>InMemoryMemoryService</code> has lost every stored event; Memory Bank still has every memory', 'Memory Bank loses facts newer than 24 hours'],
+    answer: 2,
+    explain: '<code>InMemoryMemoryService</code> lives in the process, so it is for tests and local development. Memory Bank runs as a managed service on an Agent Engine instance, so memories persist until they are deleted or a TTL expires.' }
+]);
+</script>
+</body>
+</html>

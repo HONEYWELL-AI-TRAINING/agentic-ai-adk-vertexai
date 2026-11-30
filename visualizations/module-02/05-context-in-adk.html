@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context in ADK and context caching</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #code, #req { max-height: 320px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 2 · Context Engineering &amp; Memory</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Context in ADK: session state, instruction templates, callbacks; context caching on Vertex AI</h1>
+  <p class="lede">ADK gives you levers over each part of the request: state that templates fill, callbacks that trim or
+    filter, and a cache config that bills a repeated prefix at a lower rate. They interact. Run eight turns as
+    configured, then turn on <code>ContextCacheConfig</code> and see whether any tokens are actually cached. Fix that with
+    <code>static_instruction</code>, then add the history filter and watch the hits stop. Remove the <code>?</code> to see a
+    template fail.</p>
+
+  <div class="card">
+    <div class="controls"><span class="ctl-label">Instruction</span><div class="seg" id="insSeg" role="group" aria-label="Instruction"></div>
+      <button id="optBtn" aria-pressed="true">{incident_summary?} optional</button></div>
+    <div class="controls"><span class="ctl-label">Callbacks</span>
+      <button id="trimBtn" aria-pressed="false">after_tool_callback: trim tool output</button>
+      <button id="filtBtn" aria-pressed="false">ContextFilterPlugin(keep 3)</button></div>
+    <div class="controls"><span class="ctl-label">Caching</span>
+      <button id="statBtn" aria-pressed="false">static_instruction</button>
+      <button id="cacheBtn" aria-pressed="false">ContextCacheConfig</button>
+      <button class="primary" id="runBtn">Run 8 turns ▶</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Prompt tokens per turn for eight turns, split into cached and uncached tokens, with latency under each bar; click a bar to inspect that request"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title">agent.py (generated)</div><pre class="code" id="code"></pre></div>
+      <div><div class="panel-title" id="reqTitle">Request</div><pre class="code" id="req"></pre>
+        <div class="panel-title">Session state after the turn</div><table class="kv" id="state"></table></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: one model call per turn for clarity. Rates are
+      illustrative ($0.50 per 1M input tokens, cached tokens at 10% of that, cache storage $1.00 per 1M tokens per hour,
+      15-minute session); check current Vertex AI pricing. The cache logic follows ADK 2.15.1: no cache on the first
+      request, a cache created on turn 2 when the prefix fingerprint (system instruction, tools, earlier contents) still
+      matches, reuse while it matches, and a 4,096-token minimum for Gemini 3 models.</p>
+  </div>
+
+  <h2>ADK's context levers</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Lever</th><th>What it controls</th><th>Watch out</th></tr></thead>
+      <tbody>
+        <tr><td><code>session.state</code> with <code>user:</code>, <code>app:</code>, <code>temp:</code></td><td>Where a value lives: one session, all of a user's sessions, the whole app, or one invocation</td><td><code>user:</code>/<code>app:</code> only persist with a persistent session service</td></tr>
+        <tr><td><code>{key}</code>, <code>{key?}</code>, <code>{artifact.name}</code> in <code>instruction</code></td><td>State values injected into the instruction on every call</td><td>A missing <code>{key}</code> raises <code>KeyError</code>; a changing value changes the system instruction</td></tr>
+        <tr><td><code>static_instruction</code></td><td>Text sent first, unprocessed; the templated <code>instruction</code> then goes into user content</td><td>Does not enable caching by itself</td></tr>
+        <tr><td><code>include_contents='none'</code></td><td>Drops conversation history for an agent (isolation)</td><td>The agent sees only its instruction and current input</td></tr>
+        <tr><td><code>before_model_callback</code>, <code>ContextFilterPlugin</code></td><td>Edits or filters <code>llm_request.contents</code> before each call</td><td>Dropping old turns changes the cached prefix</td></tr>
+        <tr><td><code>after_tool_callback</code></td><td>Replaces a tool result before it is stored in the session</td><td>Trim what is stored, not only what is shown</td></tr>
+        <tr><td><code>App(context_cache_config=ContextCacheConfig(…))</code></td><td>Explicit Vertex AI context caching for all agents in the app</td><td>Defaults: <code>cache_intervals=10</code>, <code>ttl_seconds=1800</code>, <code>min_tokens=0</code></td></tr>
+        <tr><td><code>App(events_compaction_config=…)</code></td><td>Summarises old events (Topic 6)</td><td>Lossy, and an extra model call</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Implicit caching</th><th>Explicit caching</th></tr></thead>
+      <tbody>
+        <tr><td>How</td><td>Automatic on supported Gemini models when requests share a prefix</td><td>A <code>CachedContent</code> you create, or one ADK manages via <code>ContextCacheConfig</code></td></tr>
+        <tr><td>Guarantee</td><td>Best effort</td><td>Reused while the cache lives and the prefix matches</td></tr>
+        <tr><td>Cost</td><td>Discount on hits; no storage charge</td><td>Discounted cached tokens, plus storage for the cache's lifetime</td></tr>
+        <tr><td>What helps it</td><td>Stable content first, variable content last</td><td>The same, plus a prefix above the model's minimum (ADK checks 2,048 for Gemini 2.5, 4,096 for Gemini 3)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> order the request from most stable to least stable: static instruction and
+    tools, then old history, then per-turn state and the new message. Caching rewards a stable prefix, and every lever
+    that rewrites the front of the request (a templated system instruction, a history filter) silently turns it off.
+    Check <code>usageMetadata.cachedContentTokenCount</code>, not the config.</div>
+  <div class="callout warn"><b>Common trap:</b> expecting caching to shrink the context. <code>promptTokenCount</code> is the
+    same with or without a cache; only the price and latency of the cached part change. Rot and distraction (Topic 2) are untouched.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-session-vs-memory.html"><small>← Previous</small>Session state vs long-term memory</a>
+    <a class="next" href="06-long-context-compaction.html"><small>Next →</small>Stretch: long context vs retrieval, and compaction</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative token model for eight turns on INC-2041. Synthetic; no live model.
+const DATA = {
+  staticTok: 3900, tools: 380, msg: 60, answer: 250, rawTool: 4400, trimTool: 600, dyn: 460, dynFirst: 60,
+  minCache: 4096, rate: 0.50, cachedRate: 0.05, storage: 1.00, hours: 0.25, turns: 8
+};
+const S = { ins: 'tmpl', opt: true, trim: false, filt: false, stat: false, cache: false, ran: [], sel: 0, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function simulate() {
+  const H = DATA.msg + (S.trim ? DATA.trimTool : DATA.rawTool) + DATA.answer, out = [];
+  const sysStable = S.ins === 'plain' || S.stat;
+  for (let t = 1; t <= DATA.turns; t++) {
+    if (S.ins === 'tmpl' && !S.opt && t === 1) { out.push({ t, err: true }); break; }
+    const kept = S.filt ? Math.min(t - 1, 2) : t - 1;
+    const dyn = S.ins === 'tmpl' ? (t === 1 ? DATA.dynFirst : DATA.dyn) : 0;
+    const prompt = DATA.staticTok + DATA.tools + dyn + kept * H + DATA.msg;
+    const prefix = DATA.staticTok + DATA.tools + H;
+    const hit = S.cache && sysStable && t >= 2 && (!S.filt || t <= 3) && prefix >= DATA.minCache;
+    const cached = hit ? prefix : 0, unc = prompt - cached;
+    out.push({ t, prompt, cached, unc, kept, dyn, created: hit && t === 2, lat: 0.40 + unc * 0.000025 + cached * 0.000006 });
+  }
+  return out;
+}
+function costOf(rows) {
+  let c = 0;
+  rows.forEach(r => { if (r.err) return; c += r.unc * DATA.rate / 1e6 + r.cached * DATA.cachedRate / 1e6;
+    if (r.created) c += r.cached * DATA.rate / 1e6 + r.cached * DATA.storage / 1e6 * DATA.hours; });
+  return c;
+}
+
+function render() {
+  svg.innerHTML = '';
+  const rows = S.ran, Y = v => 270 - v / 40000 * 230;
+  el('text', { x: 20, y: 18, 'font-size': 13, 'font-weight': 600, text: 'Prompt tokens per call · cached (green) and uncached (purple)' }, svg);
+  [0, 10000, 20000, 30000, 40000].forEach(v => { el('line', { x1: 70, x2: 880, y1: Y(v), y2: Y(v), stroke: 'var(--border)' }, svg);
+    el('text', { x: 62, y: Y(v) + 4, 'text-anchor': 'end', 'font-size': 11, class: 'muted', text: v ? v / 1000 + 'k' : '0' }, svg); });
+  if (!rows.length) el('text', { x: 475, y: 150, 'text-anchor': 'middle', 'font-size': 14, class: 'muted', text: 'Press Run 8 turns' }, svg);
+  rows.forEach((r, i) => {
+    const x = 100 + i * 98;
+    if (r.err) {
+      el('text', { x: x + 30, y: 230, 'text-anchor': 'middle', 'font-size': 40, fill: 'var(--bad)', text: '✕' }, svg);
+      el('text', { x: x + 30, y: 292, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--bad)', text: 'KeyError' }, svg);
+      return;
+    }
+    const g = svgButton(el('g', {}, svg), `Inspect turn ${r.t}: ${fmt(r.prompt)} tokens, ${fmt(r.cached)} cached`, () => { S.sel = i; render(); });
+    el('rect', { x: x - 6, y: 30, width: 72, height: 280, rx: 6, fill: S.sel === i ? 'var(--accent-soft)' : 'transparent' }, g);
+    el('rect', { x, y: Y(r.prompt), width: 60, height: Y(r.cached) - Y(r.prompt), fill: 'var(--p3)' }, g);
+    if (r.cached) el('rect', { x, y: Y(r.cached), width: 60, height: 270 - Y(r.cached), fill: 'var(--ok)' }, g);
+    el('text', { x: x + 30, y: Y(r.prompt) - 6, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, text: fmt(r.prompt) }, g);
+    el('text', { x: x + 30, y: 288, 'text-anchor': 'middle', 'font-size': 11, text: `turn ${r.t}` }, g);
+    el('text', { x: x + 30, y: 304, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: `${r.lat.toFixed(2)} s` }, g);
+  });
+  renderPanels();
+}
+
+function renderPanels() {
+  const rows = S.ran.filter(r => !r.err), err = S.ran.some(r => r.err);
+  const tot = rows.reduce((a, r) => a + r.prompt, 0), cached = rows.reduce((a, r) => a + r.cached, 0), hits = rows.filter(r => r.cached).length;
+  document.getElementById('stats').innerHTML = S.ran.length ? `<div class="stat"><b>${fmt(tot)}</b><span>input tokens, ${rows.length} turns</span></div>` +
+    `<div class="stat"><b>${tot ? (100 * cached / tot).toFixed(0) : 0}%</b><span>served from cache</span></div>` +
+    `<div class="stat"><b>${hits} / ${rows.length}</b><span>turns with a cache hit</span></div>` +
+    `<div class="stat"><b>$${(costOf(rows) * 1000).toFixed(2)}</b><span>input cost per 1,000 sessions</span></div>` +
+    `<div class="stat"><b>${rows.length ? (rows.reduce((a, r) => a + r.lat, 0) / rows.length).toFixed(2) : '—'} s</b><span>mean latency</span></div>` : '';
+  const note = document.getElementById('note');
+  let msg, cls = 'note';
+  if (!S.ran.length) msg = 'Configure the agent, then run eight turns.';
+  else if (err) { cls = 'note bad'; msg = "Turn 1 failed: <code>KeyError: \"Context variable not found: `incident_summary` in agent 'ops_copilot'.\"</code> The key is written only after the first turn. Use <code>{incident_summary?}</code>, or seed it in <code>create_session(state={…})</code>."; }
+  else if (S.cache && !hits) { cls = 'note warn'; msg = 'Caching is on, but nothing was cached: the templated instruction changes every turn, and the system instruction is part of ADK’s cache fingerprint. Move the stable text into <code>static_instruction</code>.'; }
+  else if (S.cache && S.filt) { cls = 'note warn'; msg = `Cache hits on turns 2–3 only. From turn 4 the filter drops the oldest invocation, so the cached prefix no longer matches and ADK stops using the cache.`; }
+  else if (S.cache) { cls = 'note ok'; msg = `${hits} of ${rows.length} turns reuse a ${fmt(rows[1].cached)}-token cache (static instruction, tools and turn 1). <code>promptTokenCount</code> is unchanged; only the price and latency of the cached part fall.`; }
+  else { msg = S.ins === 'plain' ? 'The plain instruction cannot see the running summary or the engineer’s answer style; nothing in state reaches the model.' : `No caching. Each turn resends ${S.trim ? 'trimmed' : 'raw 4,400-token'} tool results from every earlier turn.`; }
+  note.className = cls; note.innerHTML = msg;
+  renderCode(); renderReq();
+}
+
+function line(on, text) { return `<span class="${on ? 'on' : 'off'}">${text}</span>`; }
+function renderCode() {
+  const t = S.ins === 'tmpl', k = S.opt ? 'incident_summary?' : 'incident_summary';
+  document.getElementById('code').innerHTML =
+`<span class="kw">from</span> google.adk.apps <span class="kw">import</span> App
+<span class="kw">from</span> google.adk.agents.context_cache_config <span class="kw">import</span> ContextCacheConfig
+<span class="kw">from</span> google.adk.plugins <span class="kw">import</span> ContextFilterPlugin
+
+STATIC = <span class="st">"""You are Ops Copilot … POL-004 … runbook excerpts KB-0207, KB-0150, KB-0112 …"""</span>  <span class="cm"># 3,900 tokens</span>
+${t ? `INSTRUCTION = <span class="st">"""Incident so far: {${k}}
+Answer style: {user:answer_style}
+Change policy: {app:change_policy}"""</span>` : `<span class="cm"># plain: no state in the instruction</span>`}
+
+agent = LlmAgent(name=<span class="st">"ops_copilot"</span>, model=os.environ[<span class="st">"AGENT_MODEL"</span>],
+${line(S.stat, '    static_instruction=STATIC,')}
+${line(!S.stat || t, `    instruction=${t ? 'INSTRUCTION' : 'STATIC'},`)}
+    tools=[search_tickets, search_kb, run_diagnostic],
+${line(S.trim, '    after_tool_callback=trim_tool_output,     # keep the latest result per check, ≤ 600 tokens')}
+    after_agent_callback=update_summary)       <span class="cm"># rewrites state["incident_summary"]</span>
+
+app = App(name=<span class="st">"ops_copilot"</span>, root_agent=agent,
+${line(S.filt, '    plugins=[ContextFilterPlugin(num_invocations_to_keep=3)],')}
+${line(S.cache, '    context_cache_config=ContextCacheConfig(min_tokens=4096, ttl_seconds=1800, cache_intervals=10),')}
+)`;
+}
+function renderReq() {
+  const r = S.ran[S.sel], st = document.getElementById('state');
+  if (!r || r.err) { document.getElementById('req').textContent = r ? 'No request: the instruction template failed before the model was called.' : ''; st.innerHTML = '<tr><td>—</td><td>run the turns first</td></tr>'; return; }
+  const H = DATA.msg + (S.trim ? DATA.trimTool : DATA.rawTool) + DATA.answer, c = r.cached > 0;
+  document.getElementById('reqTitle').textContent = `Request · turn ${r.t}`;
+  document.getElementById('req').innerHTML = esc(
+`config.system_instruction: ${S.stat || S.ins === 'plain' ? 'STATIC' : 'STATIC + templated INSTRUCTION'} ${c ? '[in cache]' : ''}
+config.tools: 3 FunctionDeclarations (380) ${c ? '[in cache]' : ''}
+${c ? 'config.cached_content: "projects/…/cachedContents/…"\n' : ''}contents:
+${r.kept ? `  ${r.kept} earlier turn(s) × ${fmt(H)} tokens${c ? ' (turn ' + (r.t - r.kept) + ' in cache)' : ''}\n` : ''}${S.stat && S.ins === 'tmpl' ? `  user: templated instruction (${r.dyn})\n` : ''}  user: new message (60)
+`) + jsonHtml({ usageMetadata: { promptTokenCount: r.prompt, cachedContentTokenCount: r.cached } });
+  st.innerHTML = S.ins === 'tmpl' ? [['incident_summary', r.t === 1 && !S.opt ? '(missing)' : 'INC-2041 · DEP-8812 0/3 ready; probe timeout 30 s < start-up 41 s; KB-0207'],
+    ['user:answer_style', 'kubectl commands, not console steps'], ['app:change_policy', 'POL-004: read-only; changes need an approved CR'],
+    ['temp:last_tool', 'run_diagnostic (dropped after the invocation)']].map(([k, v]) => `<tr${k.startsWith('temp:') ? ' class="gone"' : ''}><td>${k}</td><td>${esc(v)}</td></tr>`).join('')
+    : '<tr><td>incident_summary</td><td>written, but the plain instruction never reads it</td></tr>';
+}
+
+async function run() {
+  if (S.busy) return;
+  S.busy = true; S.ran = []; S.sel = 0;
+  const rows = simulate();
+  for (const r of rows) { S.ran.push(r); S.sel = S.ran.length - 1; render(); await sleep(reducedMotion ? 0 : 160); }
+  S.sel = Math.min(3, S.ran.length - 1); render(); S.busy = false;
+  const ok = rows.filter(r => !r.err);
+  logLine(logEl, rows.some(r => r.err) ? 'Run failed on turn 1: KeyError, context variable not found.' :
+    `Ran ${ok.length} turns: ${fmt(ok.reduce((a, r) => a + r.prompt, 0))} input tokens, ${ok.filter(r => r.cached).length} cache hits, $${(costOf(ok) * 1000).toFixed(2)} per 1,000 sessions (illustrative)`, true);
+}
+
+function toggle(id, key, label) {
+  const b = document.getElementById(id);
+  b.onclick = () => { if (S.busy) return; S[key] = !S[key]; b.setAttribute('aria-pressed', S[key]); S.ran = []; render(); logLine(logEl, `${label}: ${S[key] ? 'on' : 'off'}. Run again to measure.`); };
+}
+const insSeg = document.getElementById('insSeg');
+[['plain', 'Plain text'], ['tmpl', 'Templated from state']].forEach(([k, label]) => {
+  const b = document.createElement('button'); b.textContent = label; b.dataset.k = k; b.setAttribute('aria-pressed', S.ins === k);
+  b.onclick = () => { if (S.busy) return; S.ins = k; insSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k));
+    document.getElementById('optBtn').disabled = k === 'plain'; S.ran = []; render(); logLine(logEl, `Instruction: ${label}`); };
+  insSeg.appendChild(b);
+});
+toggle('optBtn', 'opt', '{incident_summary?} optional'); toggle('trimBtn', 'trim', 'Trim tool output');
+toggle('filtBtn', 'filt', 'ContextFilterPlugin'); toggle('statBtn', 'stat', 'static_instruction'); toggle('cacheBtn', 'cache', 'ContextCacheConfig');
+document.getElementById('runBtn').onclick = run;
+render();
+logLine(logEl, 'Templated instruction, no callbacks, no caching. Run eight turns for a baseline.');
+
+renderQuiz('quiz', [
+  { q: 'Where should you store eng-104’s answer style so that every one of their sessions can template it, but nobody else’s?',
+    options: ['<code>answer_style</code>', '<code>user:answer_style</code>', '<code>app:answer_style</code>', '<code>temp:answer_style</code>'],
+    answer: 1,
+    explain: '<code>user:</code> keys are shared across one user’s sessions in the same app (with a persistent session service). Unprefixed keys end with the session, <code>app:</code> keys are shared by every user, and <code>temp:</code> keys last one invocation.' },
+  { q: 'You remove the <code>?</code> from <code>{incident_summary?}</code>. What happens on turn 1?',
+    options: ['The placeholder is sent to the model as literal text', 'It is replaced with an empty string',
+      'ADK raises <code>KeyError</code> (“Context variable not found”), because nothing has written the key yet', 'ADK waits until the key exists'],
+    answer: 2,
+    explain: 'A required placeholder must exist in state when the instruction is rendered. Mark it optional with <code>?</code> (it becomes empty), or seed it when you create the session.' },
+  { q: 'You enable <code>ContextCacheConfig</code> with the templated instruction, but <code>cachedContentTokenCount</code> is 0 on every turn. Why?',
+    options: ['The cache only works with Gemini 2.5', 'The summary in the instruction changes every turn, and the system instruction is part of the cache fingerprint',
+      'Caching needs <code>include_contents=\'none\'</code>', 'The TTL is too short'],
+    answer: 1,
+    explain: 'ADK reuses a cache only when the system instruction, tools and earlier contents match. Put stable text in <code>static_instruction</code> so the templated part moves into user content after the cached prefix.' },
+  { q: 'Which statement about context caching is true?',
+    options: ['It reduces the number of tokens the model reads', 'It fixes context rot because cached tokens are pre-processed',
+      '<code>promptTokenCount</code> is unchanged; the cached part is billed at a lower rate and may return faster', 'It removes the need for a token budget'],
+    answer: 2,
+    explain: 'The model still reads the whole request. Caching changes the price (and often the latency) of a repeated prefix, so it complements budgeting and compaction rather than replacing them.' },
+  { q: 'With caching, <code>static_instruction</code> and <code>ContextFilterPlugin(num_invocations_to_keep=3)</code> all on, on which turns do cache hits occur?',
+    options: ['Every turn from turn 2', 'Turns 2 and 3 only', 'Never', 'Only turn 8'],
+    answer: 1,
+    explain: 'From turn 4 the filter drops the oldest invocation, so the first cached contents change and the fingerprint no longer matches. Trimming the front of history and prefix caching pull against each other.' }
+]);
+</script>
+</body>
+</html>

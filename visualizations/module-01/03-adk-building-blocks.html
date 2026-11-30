@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google ADK building blocks</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .tool-grid { margin: 6px 0 4px; }
+  .evs { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12px; max-height: 210px; overflow-y: auto; }
+  .evs li { padding: 4px 8px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .evs li + li { margin-top: 3px; }
+  .evs .u { background: var(--accent-soft); }
+  .evs .fc { background: var(--warn-soft); }
+  .evs .fr { background: var(--ok-soft); }
+  .evs .tx { background: var(--surface-2); }
+  .evs .empty { color: var(--muted); font-style: italic; }
+  #declSeg button { font-family: var(--mono); font-size: 12px; padding: 5px 9px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 1 · Code-Based Agent Development</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Google ADK: LLM agents, function tools, instructions, runners and sessions</h1>
+  <p class="lede">Gemini never sees your Python function. It sees only the declaration that ADK builds from the function’s
+    name, type hints and docstring. And the model has no memory: the <b>Session</b> holds the conversation, and the
+    <b>Runner</b> replays it on every call. Build the Service Desk Agent below, then send the three test prompts. Try
+    bare vs descriptive docstrings, a one-line vs a scoped instruction, and <b>Is it fixed now?</b> before and after
+    a <b>New session</b>.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Tool docstrings</span>
+      <div class="seg" id="docSeg" role="group" aria-label="Tool docstrings"></div>
+      <span class="ctl-label">Instruction</span>
+      <div class="seg" id="insSeg" role="group" aria-label="Instruction"></div>
+    </div>
+    <div class="ctl-label">Registered tools (click to add or remove)</div>
+    <div class="tool-grid" id="toolGrid"></div>
+    <div class="grid grid-2">
+      <div>
+        <div class="panel-title">agent.py (generated from your choices)</div>
+        <pre class="code" id="code"></pre>
+      </div>
+      <div>
+        <div class="panel-title">What Gemini receives: the function declaration</div>
+        <div class="seg" id="declSeg" role="group" aria-label="Tool declaration to show" style="margin-bottom:8px"></div>
+        <pre class="code" id="decl"></pre>
+      </div>
+    </div>
+
+    <div class="controls" style="margin-top:16px">
+      <span class="ctl-label">Send</span>
+      <span id="prompts" style="display:contents"></span>
+      <button class="danger" id="newSess">New session</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="ADK runtime: user, Runner, session service, LlmAgent, Gemini and tools, with a message travelling between them"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="panel-title">Session events (what the Runner replays to the model next turn)</div>
+    <ul class="evs" id="events"></ul>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Model behaviour is scripted and illustrative, based on how tool selection typically responds to these changes. The declaration shape follows the Gemini <code>FunctionDeclaration</code> schema that ADK generates.</p>
+  </div>
+
+  <h2>The building blocks and what each one is for</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Block</th><th>ADK class</th><th>What it does</th><th>Common mistake</th></tr></thead>
+      <tbody>
+        <tr><td><b>LLM agent</b></td><td><code>LlmAgent</code> (alias <code>Agent</code>)</td><td>Binds a <code>model</code>, an <code>instruction</code>, a <code>description</code> and <code>tools</code>; runs the ReAct loop (Topic 2)</td><td>Leaving <code>description</code> vague. Parent agents use it to route to sub-agents (Module 8)</td></tr>
+        <tr><td><b>Function tool</b></td><td>A plain Python function, wrapped as <code>FunctionTool</code></td><td>Name + type hints + docstring become the declaration; the return value becomes the <code>functionResponse</code></td><td>No docstring or types. Returning a bare string, which ADK wraps as <code>{"result": …}</code>, instead of a dict with a <code>status</code></td></tr>
+        <tr><td><b>Instruction</b></td><td><code>instruction=</code> (system instruction)</td><td>States the role, when to use each tool, when to ask back and how to cite. It can template session state with <code>{key}</code></td><td>A one-liner that leaves the important behaviours (ask back, never guess) to chance</td></tr>
+        <tr><td><b>Runner</b></td><td><code>Runner</code></td><td>Drives one invocation: loads the session, runs the agent, streams <code>Event</code>s and appends them to the session</td><td>Treating the final text as the only output. Every event is evidence when you debug (Topic 5)</td></tr>
+        <tr><td><b>Session</b></td><td><code>InMemorySessionService</code>, <code>DatabaseSessionService</code>, <code>VertexAiSessionService</code></td><td>Stores a conversation’s <code>events</code> and <code>state</code> under <code>app_name</code>, <code>user_id</code> and <code>session.id</code></td><td>Creating a session per request, which throws away the conversation, or using in-memory storage in production</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <pre class="code"><span class="kw">from</span> google.adk.runners <span class="kw">import</span> Runner
+<span class="kw">from</span> google.adk.sessions <span class="kw">import</span> InMemorySessionService
+<span class="kw">from</span> google.genai <span class="kw">import</span> types
+
+session_service = InMemorySessionService()
+runner = Runner(agent=root_agent, app_name=<span class="st">"ops_copilot"</span>, session_service=session_service)
+session = <span class="kw">await</span> session_service.create_session(app_name=<span class="st">"ops_copilot"</span>, user_id=<span class="st">"u-eng-042"</span>)  <span class="cm"># once per conversation</span>
+
+msg = types.Content(role=<span class="st">"user"</span>, parts=[types.Part(text=<span class="st">"Is it fixed now?"</span>)])
+<span class="kw">async for</span> event <span class="kw">in</span> runner.run_async(user_id=<span class="st">"u-eng-042"</span>, session_id=session.id, new_message=msg):
+    <span class="kw">if</span> event.is_final_response():
+        print(event.content.parts[0].text)</pre>
+  <div class="callout"><b>Engineering takeaway:</b> the docstring is part of the prompt. Write it for the model: say when to
+    use the tool, give the exact formats of the arguments (<code>"prod"</code>, not “production”), and keep tool names
+    distinct. Then make the tool return errors that teach, such as “environment must be one of dev, staging, prod”,
+    rather than a bare 404.</div>
+  <div class="callout warn"><b>Production baseline:</b> <code>InMemorySessionService</code> loses every conversation on
+    restart. Use <code>DatabaseSessionService</code> or <code>VertexAiSessionService</code> (Agent Engine sessions)
+    outside local development, and pass the same <code>session_id</code> for every turn of a conversation.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-react-loop.html"><small>← Previous</small>The ReAct loop in practice</a>
+    <a class="next" href="04-workflow-agents.html"><small>Next →</small>Workflow agents and choosing a framework</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative data: tool definitions, scripted model choices and payloads (synthetic; no live model).
+const R_DIAG = { status: 'success', deployment_id: 'DEP-5512', state: 'FAILED', failing_check: 'readiness_probe', pods_ready: '0/3', last_error: 'DB_PASSWORD not found in secret version 7' };
+const R_HIST = { status: 'success', tickets: [{ id: 'CHG-2207', type: 'change', summary: 'Rotated payments DB secret', closed: '2026-11-29' }, { id: 'INC-4790', type: 'incident', summary: 'Slow checkout, resolved', closed: '2026-11-27' }] };
+const DATA = {
+  tools: {
+    run_diagnostic: { sig: 'service: str, deployment_id: str, environment: str', ret: 'diag_client.check(service, deployment_id, environment)',
+      params: [['service', 'STRING'], ['deployment_id', 'STRING'], ['environment', 'STRING']], required: ['service', 'deployment_id', 'environment'], y: 70,
+      doc: ['Run live health checks on one deployment and return its status.', '', 'Use this for any question about why a specific deployment is failing.', '', 'Args:',
+        '    service: Service name, for example "payments-api".', '    deployment_id: Deployment id, for example "DEP-5512".', '    environment: One of "dev", "staging" or "prod".'] },
+    search_tickets: { sig: 'service: str, days: int = 7', ret: 'tickets_client.history(service, days)',
+      params: [['service', 'STRING'], ['days', 'INTEGER']], required: ['service'], y: 150,
+      doc: ['Return recent incident (INC-) and change (CHG-) tickets for a service.', '', 'Args:', '    service: Service name, for example "payments-api".', '    days: How many days back to look.'] },
+    search_kb: { sig: 'query: str', ret: 'kb_client.search(query)',
+      params: [['query', 'STRING']], required: ['query'], y: 230,
+      doc: ['Search the runbook knowledge base (KB- articles) for fixes and procedures.', '', 'Args:', '    query: What to search for, in plain words.'] }
+  },
+  instr: {
+    one: ['"You are a helpful service desk assistant."'],
+    scoped: ['(', '    "You help engineers diagnose deployments and incidents.\\n"', '    "- For a named deployment, call run_diagnostic first.\\n"',
+      '    "- If the service, environment or deployment is unclear, ask back. Never guess.\\n"', '    "- If no tool can answer, say so.\\n"', '    "- Cite ticket (INC-, CHG-) and KB- ids."', ')']
+  },
+  prompts: [
+    { id: 'p1', label: 'Why is DEP-5512 failing?', text: 'Why is the payments-api deploy DEP-5512 failing in prod?' },
+    { id: 'p2', label: 'What changed this week?', text: 'What changed on payments-api this week?' },
+    { id: 'p3', label: 'Is it fixed now?', text: 'Is it fixed now?' }
+  ],
+  sessionIds: ['7c1e', '2b94', 'e05d', '91af', '4d27', 'c3b8']
+};
+
+// Scripted model behaviour for prompt p, given the current build and session (illustrative).
+function decide(p) {
+  const T = S.tools, desc = S.doc === 'desc', scoped = S.ins === 'scoped';
+  const diagOk = { tool: 'run_diagnostic', args: { service: 'payments-api', deployment_id: 'DEP-5512', environment: 'prod' }, resp: R_DIAG };
+  const diag404 = { tool: 'run_diagnostic', args: { service: 'payments-api', deployment_id: 'DEP-5512', environment: 'production' }, resp: { status: 'error', error_message: '404 Not Found' } };
+  const cannot = what => ({ calls: [], v: 'warn', text: `I can’t check ${what} with the tools I have. If you register the right tool, I can look it up.`,
+    why: 'The scoped instruction (“if no tool can answer, say so”) keeps the agent honest, but without the tool it cannot do the job.' });
+  const kbGuess = { calls: [{ tool: 'search_kb', args: { query: 'deployment failing' }, resp: { status: 'success', results: [{ id: 'KB-0877', title: 'ImagePullBackOff: registry permissions' }] } }], v: 'bad',
+    text: 'DEP-5512 is probably failing because the cluster cannot pull its image (KB-0877).', why: 'run_diagnostic is not registered, so the model used the closest tool it had and answered confidently from an unrelated KB article.' };
+  const guess = { calls: [], v: 'bad', text: 'Deployments like this usually fail because of a bad image tag or missing permissions.', why: 'No suitable tool, and no instruction forbidding guesses, so the model answered from general knowledge. The answer is ungrounded and cites no ticket or KB id.' };
+  if (p === 'p1' || (p === 'p3' && S.events.some(e => e.turn === 'p1'))) {
+    const again = p === 'p3';
+    if (T.run_diagnostic) return desc
+      ? { calls: [diagOk], v: 'ok', text: again ? 'Not yet. DEP-5512 still fails its readiness probe (0/3 pods ready): DB_PASSWORD is missing from secret version 7.' : 'DEP-5512 fails its readiness probe (0/3 pods ready): DB_PASSWORD is not found in secret version 7.',
+          why: again ? 'The Runner replayed this session’s earlier events, so the model resolved “it” to DEP-5512 and re-ran the diagnostic.' : 'The docstring says environment is one of "dev", "staging" or "prod", so the model sent environment="prod".' }
+      : { calls: [diag404], v: 'bad', text: 'I could not find DEP-5512 in production. Please check the deployment id.',
+          why: 'With no docstring, the model guessed environment="production". The API only knows "prod" and returned a bare 404, so the model concluded that the deployment does not exist.' };
+    if (scoped) return cannot('deployment status');
+    return T.search_kb ? kbGuess : guess;
+  }
+  if (p === 'p2') {
+    if (T.search_tickets && (desc || !T.search_kb)) return { calls: [{ tool: 'search_tickets', args: { service: 'payments-api', days: 7 }, resp: R_HIST }], v: 'ok',
+      text: 'Two tickets this week: CHG-2207 rotated the payments DB secret (closed 29 Nov), and INC-4790, slow checkout, was resolved on 27 Nov.',
+      why: desc ? 'The docstring says the tool returns incident (INC-) <i>and</i> change (CHG-) tickets, so the model picked it for “what changed”.' : 'With only one plausible tool registered, the model used it even without a docstring.' };
+    if (T.search_kb && !scoped) return { calls: [{ tool: 'search_kb', args: { query: 'payments-api changes this week' }, resp: { status: 'success', results: [] } }], v: 'bad',
+      text: 'I found no recorded changes for payments-api this week.',
+      why: T.search_tickets ? 'Without a docstring, “ticket history” reads like past incidents. Nothing said that it also returns CHG- change tickets, so the model searched the KB, which holds no change records, and reported “no changes”.' : 'search_tickets is not registered, so the model searched the KB, which holds no change records.' };
+    if (T.search_kb && scoped && T.search_tickets) return { calls: [{ tool: 'search_tickets', args: { service: 'payments-api', days: 7 }, resp: R_HIST }], v: 'ok',
+      text: 'Two tickets this week: CHG-2207 rotated the payments DB secret, and INC-4790 was resolved.', why: 'The scoped instruction mentions CHG- ticket ids, which pointed the model at the ticket tool even without a docstring.' };
+    return scoped ? cannot('change records') : guess;
+  }
+  // p3 with no earlier deployment in this session
+  return scoped
+    ? { calls: [], v: 'ok', text: 'Which deployment do you mean? Share the service and the deployment id (for example DEP-5512).', why: 'This session has no earlier events, so there is no “it” to resolve, and the scoped instruction says to ask back rather than guess.' }
+    : { calls: [], v: 'bad', text: 'Yes, it looks resolved now.', why: 'With no earlier events and no instruction to ask back, the model guessed. A fluent answer with no tool call is the signature of this failure.' };
+}
+
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const S = { doc: 'bare', ins: 'one', tools: { run_diagnostic: true, search_tickets: true, search_kb: true }, decl: 'run_diagnostic', sIdx: 0, events: [], busy: false, last: null };
+const P = { user: { x: 70, y: 150 }, runner: { x: 235, y: 150 }, sess: { x: 235, y: 258 }, agent: { x: 450, y: 150 }, model: { x: 450, y: 42 } };
+const TX = 750;
+const VC = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' };
+
+function codeHtml() {
+  const desc = S.doc === 'desc';
+  let h = '<span class="kw">from</span> google.adk.agents <span class="kw">import</span> LlmAgent\n\n';
+  Object.entries(DATA.tools).forEach(([n, t]) => {
+    const on = S.tools[n];
+    let body = `<span class="kw">def</span> ${n}(${t.sig}) -> dict:\n`;
+    if (desc) body += `<span class="on"><span class="st">    """${esc(t.doc[0])}\n` + t.doc.slice(1).map(l => l ? '    ' + esc(l) : '').join('\n') + '\n    """</span></span>\n';
+    body += `    <span class="kw">return</span> ${t.ret}\n\n`;
+    h += on ? body : `<span class="off">${body}</span>`;
+  });
+  const ins = DATA.instr[S.ins];
+  const insHtml = ins.length === 1 ? `<span class="st">${esc(ins[0])}</span>` : ins.map((l, i) => i === 0 || i === ins.length - 1 ? l : `<span class="st">${esc(l)}</span>`).join('\n    ');
+  const reg = Object.keys(DATA.tools).filter(n => S.tools[n]);
+  h += 'root_agent = LlmAgent(\n    name=<span class="st">"service_desk_agent"</span>,\n    model=<span class="st">"gemini-3.5-flash"</span>,\n' +
+    '    description=<span class="st">"Answers deployment and incident questions for engineers."</span>,\n' +
+    `    instruction=${S.ins === 'scoped' ? '<span class="on">' + insHtml + '</span>' : insHtml},\n` +
+    `    tools=[${reg.join(', ')}],\n)`;
+  return h;
+}
+
+function declaration(name) {
+  const t = DATA.tools[name], d = { name };
+  if (S.doc === 'desc') d.description = t.doc.join('\n');
+  d.parameters = { type: 'OBJECT', properties: {}, required: t.required };
+  t.params.forEach(([p, ty]) => d.parameters.properties[p] = { type: ty });
+  return d;
+}
+
+function renderBuild() {
+  document.getElementById('code').innerHTML = codeHtml();
+  const registered = S.tools[S.decl];
+  document.getElementById('decl').innerHTML = registered ? jsonHtml(declaration(S.decl)) +
+    (S.doc === 'bare' ? '\n\n<span class="cm">// No description: the model has only the name and the parameter names to go on.</span>' : '')
+    : `<span class="cm">// ${S.decl} is not registered, so the model receives no declaration for it\n// and cannot call it.</span>`;
+  document.querySelectorAll('#toolGrid .tool-card').forEach(b => b.setAttribute('aria-pressed', S.tools[b.dataset.v]));
+  document.querySelectorAll('#docSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.doc));
+  document.querySelectorAll('#insSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.ins));
+  document.querySelectorAll('#declSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.decl));
+}
+
+function boxAt(p, w, h, stroke, label, sub, opts) {
+  opts = opts || {};
+  const g = el('g', {}, svg);
+  el('rect', { x: p.x - w / 2, y: p.y - h / 2, width: w, height: h, rx: 8, fill: 'var(--surface)', stroke, 'stroke-width': opts.sw || 2, 'stroke-dasharray': opts.dash || 'none' }, g);
+  el('text', { x: p.x, y: sub ? p.y - 3 : p.y + 4, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, class: opts.mono ? 'mono' : '', text: label }, g);
+  if (sub) el('text', { x: p.x, y: p.y + 13, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: sub }, g);
+  if (opts.dim) g.setAttribute('opacity', .45);
+  return g;
+}
+function link(a, b) { el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: 'var(--muted)', 'stroke-opacity': .45, 'stroke-width': 1.6 }, svg); }
+
+function renderScene() {
+  svg.innerHTML = '';
+  link(P.user, P.runner); link(P.runner, P.sess); link(P.runner, P.agent); link(P.agent, P.model);
+  Object.values(DATA.tools).forEach(t => link(P.agent, { x: TX, y: t.y }));
+  boxAt(P.user, 110, 50, 'var(--p0)', 'User', 'u-eng-042');
+  boxAt(P.runner, 140, 54, 'var(--muted)', 'Runner', 'run_async()');
+  boxAt(P.sess, 210, 50, 'var(--muted)', 'InMemorySessionService', `session ${DATA.sessionIds[S.sIdx]} · ${S.events.length} events`);
+  boxAt(P.agent, 160, 54, 'var(--p3)', 'LlmAgent', 'service_desk_agent');
+  boxAt(P.model, 160, 46, 'var(--p3)', 'Gemini', 'gemini-3.5-flash');
+  Object.entries(DATA.tools).forEach(([n, t]) => {
+    const used = S.last && S.last.calls.some(c => c.tool === n);
+    const bad = used && S.last.v === 'bad';
+    boxAt({ x: TX, y: t.y }, 210, 42, !S.tools[n] ? 'var(--border)' : bad ? 'var(--bad)' : used ? 'var(--ok)' : 'var(--p1)',
+      n, S.tools[n] ? null : 'not registered', { mono: true, dash: S.tools[n] ? 'none' : '5 4', dim: !S.tools[n], sw: used ? 3 : 2 });
+  });
+}
+
+function renderOut() {
+  const st = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`, L = S.last;
+  document.getElementById('stats').innerHTML = st(DATA.sessionIds[S.sIdx], 'session id') + st(S.events.length, 'events in session') +
+    st(L ? L.calls.length + 1 : '—', 'model calls, last turn') + st(L ? `<span style="color:${VC[L.v]}">${{ ok: '✓', warn: '⚠', bad: '✗' }[L.v]}</span>` : '—', 'last outcome');
+  const note = document.getElementById('note');
+  note.className = 'note ' + (L ? L.v : '');
+  note.innerHTML = L ? `<b>Agent:</b> “${esc(L.text)}”<br><span style="color:var(--muted)">Why: ${L.why}</span>` : 'Send a prompt to run one turn through the Runner.';
+  const ev = document.getElementById('events');
+  ev.innerHTML = S.events.length ? S.events.map((e, i) => `<li class="${e.cls}">#${i + 1} ${esc(e.author)} · ${esc(e.text)}</li>`).join('')
+    : '<li class="empty">No events yet. A new session starts empty: the model knows nothing about earlier conversations.</li>';
+  ev.scrollTop = ev.scrollHeight;
+  document.querySelectorAll('#prompts button, #newSess').forEach(b => b.disabled = S.busy);
+}
+
+function fly(a, b, color) {
+  const p = el('circle', { r: 7, cx: 0, cy: 0, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 }, svg);
+  return tween(p, a.x, a.y, b.x, b.y, 300).then(() => p.remove());
+}
+
+async function send(pr) {
+  if (S.busy) return;
+  S.busy = true; S.last = null; renderScene(); renderOut();
+  const r = decide(pr.id);
+  logLine(logEl, `→ “${esc(pr.text)}” (session ${DATA.sessionIds[S.sIdx]}, ${S.events.length} earlier events replayed)`);
+  await fly(P.user, P.runner, 'var(--p0)');
+  await fly(P.runner, P.sess, 'var(--muted)'); await fly(P.sess, P.runner, 'var(--muted)');
+  await fly(P.runner, P.agent, 'var(--p0)'); await fly(P.agent, P.model, 'var(--p3)');
+  const add = (author, cls, text) => S.events.push({ turn: pr.id, author, cls, text });
+  add('user', 'u', pr.text);
+  for (const c of r.calls) {
+    const T = { x: TX - 105, y: DATA.tools[c.tool].y };
+    await fly(P.model, P.agent, 'var(--p1)'); await fly(P.agent, T, 'var(--p1)');
+    add('service_desk_agent', 'fc', `functionCall ${c.tool}(${Object.entries(c.args).map(([k, v]) => k + '=' + JSON.stringify(v)).join(', ')})`);
+    await fly(T, P.agent, c.resp.status === 'success' ? 'var(--p2)' : 'var(--bad)');
+    add('service_desk_agent', 'fr', `functionResponse ${c.tool} → ${JSON.stringify(c.resp).slice(0, 90)}`);
+    logLine(logEl, `  functionCall <b>${c.tool}</b> → status=${c.resp.status}`);
+    await fly(P.agent, P.model, 'var(--p3)');
+  }
+  await fly(P.model, P.agent, VC[r.v]);
+  add('service_desk_agent', 'tx', 'text: ' + r.text);
+  await fly(P.agent, P.runner, VC[r.v]);
+  await fly(P.runner, P.sess, 'var(--muted)');
+  await fly(P.runner, P.user, VC[r.v]);
+  S.last = r; S.busy = false;
+  logLine(logEl, `${{ ok: '✓', warn: '⚠', bad: '✗' }[r.v]} ${r.calls.length ? r.calls.map(c => c.tool).join(' → ') : 'no tool call'} · ${esc(r.text)}`, true);
+  renderScene(); renderOut();
+}
+
+function segOf(id, items, prop, after) {
+  const box = document.getElementById(id);
+  items.forEach(([v, label]) => {
+    const b = document.createElement('button');
+    b.textContent = label; b.dataset.v = v;
+    b.onclick = () => { if (S.busy) return; S[prop] = v; renderBuild(); if (after) after(label); };
+    box.appendChild(b);
+  });
+}
+const changed = what => { S.last = null; renderScene(); renderOut(); logLine(logEl, what); };
+segOf('docSeg', [['bare', 'Bare'], ['desc', 'Descriptive']], 'doc', l => changed(`Docstrings: ${l}. Check the declaration panel to see what Gemini now receives.`));
+segOf('insSeg', [['one', 'One-liner'], ['scoped', 'Scoped']], 'ins', l => changed(`Instruction: ${l}.`));
+segOf('declSeg', Object.keys(DATA.tools).map(n => [n, n]), 'decl');
+const grid = document.getElementById('toolGrid');
+Object.keys(DATA.tools).forEach(n => {
+  const b = document.createElement('button');
+  b.className = 'tool-card'; b.dataset.v = n;
+  b.innerHTML = `<span class="name">${n}</span><span class="role">${{ run_diagnostic: 'live deployment health', search_tickets: 'INC- and CHG- tickets', search_kb: 'runbook articles' }[n]}</span>`;
+  b.onclick = () => { if (S.busy) return; S.tools[n] = !S.tools[n]; renderBuild(); changed(`${n} ${S.tools[n] ? 'registered' : 'removed from tools=[…]'}.`); };
+  grid.appendChild(b);
+});
+const pbox = document.getElementById('prompts');
+DATA.prompts.forEach(p => {
+  const b = document.createElement('button');
+  b.textContent = p.label; b.title = p.text; b.onclick = () => send(p);
+  pbox.appendChild(b);
+});
+document.getElementById('newSess').onclick = () => {
+  if (S.busy) return;
+  S.sIdx = (S.sIdx + 1) % DATA.sessionIds.length; S.events = []; S.last = null;
+  renderScene(); renderOut();
+  logLine(logEl, `New session ${DATA.sessionIds[S.sIdx]} created: 0 events. Same agent, but no shared history.`, true);
+};
+renderBuild(); renderScene(); renderOut();
+logLine(logEl, 'Start with Bare docstrings and the one-liner instruction, then send “Why is DEP-5512 failing?”.');
+
+renderQuiz('quiz', [
+  { q: 'What does Gemini actually receive about your Python function tool?',
+    options: ['The function’s source code, so that it can reason about what the tool does.',
+      'A declaration built from the function name, its docstring (as the description) and a parameter schema from the type hints. The body never leaves your process.',
+      'Only the function name.',
+      'An example call that ADK generates by running the function once.'],
+    answer: 1,
+    explain: 'Open the declaration panel and toggle the docstrings. With <b>Bare</b>, the <code>description</code> key disappears, and the model has only names and types to choose from. That is why docstrings and argument formats matter so much.' },
+  { q: 'With bare docstrings, “Why is DEP-5512 failing?” came back as “I could not find DEP-5512 in production.” What caused it?',
+    options: ['The model chose to stop early to save tokens.',
+      'The Runner dropped the deployment id from the message.',
+      'The session had expired.',
+      'The model guessed <code>environment="production"</code>. Nothing said that the valid values are <code>dev</code>, <code>staging</code> and <code>prod</code>. The API returned a bare 404, and the model read that as “the deployment does not exist”.'],
+    answer: 3,
+    explain: 'There are two fixes, and they reinforce each other. Document the argument format in the docstring, which you can verify by switching to <b>Descriptive</b>. And make the tool’s error message say what was wrong, so that the model can correct itself.' },
+  { q: 'In <code>adk web</code>, “Is it fixed now?” works as a follow-up. In your FastAPI service, the agent asks “Which deployment do you mean?” every time. What is the most likely cause?',
+    options: ['Your service calls <code>create_session</code> on every request, so each turn starts with no earlier events. Create the session once per conversation and pass its <code>session_id</code> to every <code>run_async</code>.',
+      'FastAPI strips pronouns from requests.',
+      'The model is different in production.',
+      'You need to raise <code>max_llm_calls</code>.'],
+    answer: 0,
+    explain: 'Press <b>New session</b> and send “Is it fixed now?” to reproduce it. The agent is identical. Only the replayed history changed. Conversation memory is an engineering decision about sessions, not a model feature.' },
+  { q: 'Which statement about conversation memory in ADK is correct?',
+    options: ['Gemini stores each conversation server-side, keyed by <code>user_id</code>.',
+      'The <code>LlmAgent</code> object keeps a list of past messages in Python memory.',
+      'The model is stateless. The <code>SessionService</code> stores the session’s events, and the Runner sends that history with every model call.',
+      'Memory works only when you use <code>VertexAiSessionService</code>.'],
+    answer: 2,
+    explain: 'The idea that “the model remembers previous calls” is the misconception to unlearn. Every session store works the same way: events are persisted by the session service and replayed. The choice of store affects durability and scale, not whether memory exists.' },
+  { q: '<code>search_tickets(service: str, days: int = 7)</code>: what does the generated declaration say about <code>days</code>, and what happens if the model leaves it out?',
+    options: ['<code>days</code> is in <code>required</code>, so the call fails without it.',
+      '<code>days</code> appears in <code>properties</code> as <code>INTEGER</code> but not in <code>required</code>. If the model omits it, Python’s default of 7 applies.',
+      '<code>days</code> is hidden from the model because it has a default.',
+      'ADK asks the user to supply <code>days</code>.'],
+    answer: 1,
+    explain: 'Select <code>search_tickets</code> in the declaration panel: <code>required</code> lists only <code>service</code>. Defaults are a good way to keep the model’s choices small. Document them in the docstring so that the model knows it can override them.' }
+]);
+</script>
+</body>
+</html>

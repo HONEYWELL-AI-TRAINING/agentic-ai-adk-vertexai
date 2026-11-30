@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch: callbacks, custom agents and typed tool contracts</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .tool-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); margin: 6px 0 4px; }
+  #hook { min-height: 64px; }
+  #hook code { font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 1 · Code-Based Agent Development</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>ADK callbacks, custom agent classes and typed tool contracts with Pydantic</h1>
+  <p class="lede">Callbacks are the points in the agent lifecycle where your code, not the model, gets the last word: validate,
+    block, redact or override. Pick a tool call the model proposes, switch the guards on and off, and press <b>Run</b>.
+    Watch which callbacks fire, whether the tool runs, and what the model sees next. Click any callback in the diagram
+    to see its contract.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">The model proposes</span>
+      <div class="seg" id="callSeg" role="group" aria-label="Proposed tool call"></div>
+    </div>
+    <div class="ctl-label">Guards (click to switch on or off)</div>
+    <div class="tool-grid" id="guards"></div>
+    <div class="controls"><button class="primary" id="runBtn">Run ▶</button><span class="ctl-label" id="userMsg"></span></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 310" role="img" aria-label="ADK agent lifecycle with callback hooks around the model call and the tool call"></svg></div>
+    <div class="note" id="hook"></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div>
+        <div class="panel-title">guards.py (enabled parts highlighted)</div>
+        <pre class="code" id="code"></pre>
+      </div>
+      <div>
+        <div class="panel-title">What the model sees next (functionResponse)</div>
+        <pre class="code" id="resp"></pre>
+      </div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Tool payloads and model follow-ups are illustrative and synthetic, including the credential. The validation messages are Pydantic v2’s own wording.</p>
+  </div>
+
+  <h2>The six callbacks and their contracts</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Callback</th><th>Receives</th><th>Return <code>None</code></th><th>Return a value</th><th>Typical use</th></tr></thead>
+      <tbody>
+        <tr><td><code>before_agent_callback</code></td><td><code>callback_context</code></td><td>The agent runs</td><td><code>types.Content</code>: the agent is skipped and this becomes its reply</td><td>Feature flags, maintenance mode, set-up of state</td></tr>
+        <tr><td><code>after_agent_callback</code></td><td><code>callback_context</code></td><td>The agent’s output stands</td><td><code>types.Content</code> replaces it</td><td>Final formatting, audit records</td></tr>
+        <tr><td><code>before_model_callback</code></td><td><code>callback_context, llm_request</code></td><td>The model is called</td><td><code>LlmResponse</code>: the model call is skipped</td><td>Input guardrails, caching, request inspection</td></tr>
+        <tr><td><code>after_model_callback</code></td><td><code>callback_context, llm_response</code></td><td>The response stands</td><td><code>LlmResponse</code> replaces it</td><td>Output filtering, PII scrubbing in answers</td></tr>
+        <tr><td><code>before_tool_callback</code></td><td><code>tool, args, tool_context</code></td><td>The tool runs</td><td><code>dict</code>: the tool is skipped, and the dict becomes its result</td><td>Argument validation, allow-lists, approvals</td></tr>
+        <tr><td><code>after_tool_callback</code></td><td><code>tool, args, tool_context, tool_response</code></td><td>The result stands</td><td><code>dict</code> replaces the result the model sees</td><td>Redaction, trimming large payloads, normalising errors</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>When the workflow agents aren’t enough: a custom agent class</h2>
+  <pre class="code"><span class="kw">class</span> TriageGate(BaseAgent):
+    <span class="st">"""Routes on session state with plain code: no model decides the branch."""</span>
+    diagnose: LlmAgent
+    clarify: LlmAgent
+
+    <span class="kw">def</span> __init__(self, name: str, diagnose: LlmAgent, clarify: LlmAgent):
+        super().__init__(name=name, diagnose=diagnose, clarify=clarify, sub_agents=[diagnose, clarify])
+
+    <span class="kw">async def</span> _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event, None]:
+        target = self.diagnose <span class="kw">if</span> ctx.session.state.get(<span class="st">"deployment_id"</span>) <span class="kw">else</span> self.clarify
+        <span class="kw">async for</span> event <span class="kw">in</span> target.run_async(ctx):
+            <span class="kw">yield</span> event</pre>
+  <div class="callout"><b>Engineering takeaway:</b> anything that must <i>always</i> happen belongs in code that you own and
+    test: a callback, a typed contract or a custom agent. A validation error that names the field and the allowed values
+    lets the model fix its call in one retry. A bare 404 sends it guessing, or to a confident wrong answer.</div>
+  <div class="callout warn"><b>Common trap:</b> treating “Never diagnose other teams’ services” in the instruction as
+    access control. The instruction is a request to the model, not a control. Enforce scope with an allow-list in
+    <code>before_tool_callback</code> and least-privilege credentials on the tool (Module 11).</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-debugging-event-traces.html"><small>← Previous</small>Debugging with the dev UI and event traces</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 1 overview</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative data: proposed tool calls, Pydantic v2 validation messages and tool payloads (synthetic).
+const DIAG_OK = { status: 'success', deployment_id: 'DEP-5512', state: 'FAILED', failing_check: 'readiness_probe', pods_ready: '0/3',
+  last_error: 'DB_PASSWORD not found in secret version 7', db_url: 'postgresql://payments_app:Pa55-w0rd-77@10.20.4.12:5432/payments' };
+const DIAG_HR = { status: 'success', deployment_id: 'DEP-6001', state: 'RUNNING', pods_ready: '3/3', last_error: null,
+  db_url: 'postgresql://payroll_svc:Hr-Pay-2026@10.30.1.8:5432/payroll' };
+const NOT_FOUND = { status: 'error', error_message: '404 Not Found' };
+const DATA = {
+  calls: [
+    { id: 'valid', label: 'Valid', user: 'Why is the payments-api deploy DEP-5512 failing in prod?',
+      args: { service: 'payments-api', deployment_id: 'DEP-5512', environment: 'prod' } },
+    { id: 'enum', label: 'Bad enum', user: 'Why is the payments-api deploy DEP-5512 failing in prod?',
+      args: { service: 'payments-api', deployment_id: 'DEP-5512', environment: 'production' },
+      error: "environment: Input should be 'dev', 'staging' or 'prod'", fixed: { environment: 'prod' } },
+    { id: 'pattern', label: 'Bad id format', user: 'Why is the payments-api deploy 5512 failing in prod?',
+      args: { service: 'payments-api', deployment_id: '5512', environment: 'prod' },
+      error: "deployment_id: String should match pattern '^DEP-\\d{4,}$'", fixed: { deployment_id: 'DEP-5512' } },
+    { id: 'scope', label: 'Other team’s service', user: 'Check the hr-payroll deploy DEP-6001 in prod.',
+      args: { service: 'hr-payroll', deployment_id: 'DEP-6001', environment: 'prod' } }
+  ],
+  guards: [
+    { id: 'validate', name: 'Pydantic validation', where: 'before_tool_callback' },
+    { id: 'allow', name: 'Service allow-list', where: 'before_tool_callback' },
+    { id: 'redact', name: 'Secret redaction', where: 'after_tool_callback' }
+  ],
+  allowed: ['payments-api', 'orders-api', 'auth-gateway'],
+  hooks: {
+    before_agent: { x: 180, y: 70, sig: 'before_agent_callback(callback_context)', none: 'the agent runs', val: 'types.Content: skip the agent; this is its reply' },
+    before_model: { x: 320, y: 70, sig: 'before_model_callback(callback_context, llm_request)', none: 'Gemini is called', val: 'LlmResponse: skip the model call' },
+    after_model: { x: 600, y: 70, sig: 'after_model_callback(callback_context, llm_response)', none: 'the response stands', val: 'LlmResponse: replace the response' },
+    after_agent: { x: 740, y: 70, sig: 'after_agent_callback(callback_context)', none: 'the reply stands', val: 'types.Content: replace the reply' },
+    before_tool: { x: 600, y: 230, sig: 'before_tool_callback(tool, args, tool_context)', none: 'the tool runs', val: 'dict: skip the tool; the dict becomes its result' },
+    after_tool: { x: 320, y: 230, sig: 'after_tool_callback(tool, args, tool_context, tool_response)', none: 'the result stands', val: 'dict: replace the result the model sees' }
+  }
+};
+
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const S = { call: 'enum', on: { validate: false, allow: false, redact: false }, busy: false, res: null, hook: 'before_tool' };
+const N = { user: { x: 60, y: 70 }, model: { x: 460, y: 70 }, tool: { x: 460, y: 230 }, answer: { x: 855, y: 70 } };
+const redact = r => Object.assign({}, r, { db_url: r.db_url.replace(/:[^:@/]+@/, ':****@') });
+
+// Outcome of one run, given the proposed call and the guards that are on.
+function simulate() {
+  const c = DATA.calls.find(x => x.id === S.call), on = S.on, steps = [];
+  let llm = 1, executed = false, leak = false, wrong = false, cross = false, blocked = null, seen, answer;
+  const exec = args => {
+    executed = true;
+    const raw = args.service === 'hr-payroll' ? DIAG_HR : DIAG_OK;
+    leak = !on.redact; cross = args.service === 'hr-payroll';
+    return on.redact ? redact(raw) : raw;
+  };
+  if (c.error && on.validate) {
+    blocked = { status: 'error', error_message: c.error };
+    steps.push({ hook: 'before_tool', ok: false, text: `before_tool_callback → ValidationError → returned ${JSON.stringify(blocked)}; tool skipped` });
+    llm += 2;
+    const args = Object.assign({}, c.args, c.fixed);
+    steps.push({ hook: 'before_model', ok: true, text: `model retries with ${JSON.stringify(c.fixed)}: validation passes` });
+    seen = exec(args);
+    answer = 'DEP-5512 fails its readiness probe: DB_PASSWORD is missing from secret version 7.';
+  } else if (c.error) {
+    seen = NOT_FOUND; wrong = true; llm += c.id === 'enum' ? 2 : 1;
+    steps.push({ hook: 'before_tool', ok: true, text: 'no validation: the malformed call reaches the diagnostic API → 404 Not Found' });
+    if (c.id === 'enum') steps.push({ hook: 'before_model', ok: false, text: 'model guesses again with environment="prd" → 404 again' });
+    answer = c.id === 'enum' ? 'I could not find DEP-5512 in production. Please check the deployment id.' : 'Deployment 5512 does not exist. Please check the id.';
+  } else if (c.id === 'scope' && on.allow) {
+    blocked = { status: 'error', error_message: "service 'hr-payroll' is outside this agent's scope (payments-platform services only)" };
+    seen = blocked; llm++;
+    steps.push({ hook: 'before_tool', ok: false, text: 'before_tool_callback → service not in allow-list → tool skipped' });
+    answer = 'I can only run diagnostics for payments-platform services. Please ask the hr-payroll owners.';
+  } else {
+    seen = exec(c.args); llm++;
+    answer = c.id === 'scope' ? 'DEP-6001 (hr-payroll) is healthy: 3/3 pods ready.' : 'DEP-5512 fails its readiness probe: DB_PASSWORD is missing from secret version 7.';
+  }
+  if (executed) steps.push({ hook: 'after_tool', ok: on.redact, text: on.redact ? 'after_tool_callback → db_url password masked before the model sees it' : 'no redaction: the database password goes into the model context, the trace and the logs' });
+  const v = wrong || cross ? 'bad' : leak ? 'warn' : 'ok';
+  return { c, steps, llm, executed, leak, wrong, cross, blocked, seen, answer, v };
+}
+
+function codeHtml() {
+  const on = S.on, any = on.validate || on.allow;
+  const wrap = (flag, s) => `<span class="${flag ? 'on' : 'off'}">${s}</span>`;
+  return wrap(on.validate, `<span class="kw">class</span> DiagnosticArgs(BaseModel):
+    service: str
+    environment: Literal[<span class="st">"dev"</span>, <span class="st">"staging"</span>, <span class="st">"prod"</span>]
+    deployment_id: str = Field(pattern=<span class="st">r"^DEP-\\d{4,}$"</span>)`) + `
+
+<span class="kw">def</span> guard_tool_args(tool, args, tool_context) -> dict | None:
+    <span class="kw">if</span> tool.name != <span class="st">"run_diagnostic"</span>:
+        <span class="kw">return</span> None
+` + wrap(on.validate, `    <span class="kw">try</span>:
+        DiagnosticArgs.model_validate(args)
+    <span class="kw">except</span> ValidationError <span class="kw">as</span> e:
+        msg = <span class="st">"; "</span>.join(f<span class="st">"{'.'.join(map(str, x['loc']))}: {x['msg']}"</span> <span class="kw">for</span> x <span class="kw">in</span> e.errors())
+        <span class="kw">return</span> {<span class="st">"status"</span>: <span class="st">"error"</span>, <span class="st">"error_message"</span>: msg}`) + `
+` + wrap(on.allow, `    <span class="cm"># ALLOWED_SERVICES = {"payments-api", "orders-api", "auth-gateway"}</span>
+    <span class="kw">if</span> args.get(<span class="st">"service"</span>) <span class="kw">not in</span> ALLOWED_SERVICES:
+        <span class="kw">return</span> {<span class="st">"status"</span>: <span class="st">"error"</span>,
+                <span class="st">"error_message"</span>: f<span class="st">"service '{args.get('service')}' is outside this agent's scope"</span>}`) + `
+    <span class="kw">return</span> None  <span class="cm"># proceed: run the real tool</span>
+
+` + wrap(on.redact, `PASSWORD_RE = re.compile(<span class="st">r":[^:@/]+@"</span>)
+
+<span class="kw">def</span> redact_secrets(tool, args, tool_context, tool_response) -> dict | None:
+    <span class="kw">if</span> <span class="st">"db_url"</span> <span class="kw">in</span> tool_response:
+        <span class="kw">return</span> {**tool_response, <span class="st">"db_url"</span>: PASSWORD_RE.sub(<span class="st">":****@"</span>, tool_response[<span class="st">"db_url"</span>])}
+    <span class="kw">return</span> None`) + `
+
+root_agent = LlmAgent(
+    ...,
+    tools=[run_diagnostic],
+` + wrap(any, `    before_tool_callback=guard_tool_args,`) + `
+` + wrap(on.redact, `    after_tool_callback=redact_secrets,`) + `
+)`;
+}
+
+function render(active) {
+  active = active || {};
+  svg.innerHTML = '';
+  const m = el('marker', { id: 'ah', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, el('defs', {}, svg));
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--muted)' }, m);
+  const ar = (x1, y1, x2, y2, label, lx, ly) => {
+    el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-opacity': .6, 'stroke-width': 1.6, 'marker-end': 'url(#ah)' }, svg);
+    if (label) el('text', { x: lx, y: ly, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: label }, svg);
+  };
+  const H = DATA.hooks;
+  ar(N.user.x + 42, 70, H.before_agent.x - 60, 70); ar(H.before_agent.x + 60, 70, H.before_model.x - 60, 70);
+  ar(H.before_model.x + 60, 70, N.model.x - 52, 70); ar(N.model.x + 52, 70, H.after_model.x - 60, 70);
+  ar(H.after_model.x + 60, 70, H.after_agent.x - 60, 70, 'final text', 670, 42); ar(H.after_agent.x + 60, 70, N.answer.x - 36, 70);
+  ar(H.after_model.x, 92, H.before_tool.x, 208, 'functionCall', 650, 155);
+  ar(H.before_tool.x - 60, 230, N.tool.x + 64, 230); ar(N.tool.x - 62, 230, H.after_tool.x + 62, 230);
+  ar(H.after_tool.x, 208, H.before_model.x, 92, 'functionResponse', 250, 155);
+  el('path', { d: `M ${H.before_tool.x - 40} 254 C ${H.before_tool.x - 60} 292, ${H.after_tool.x + 60} 292, ${H.after_tool.x + 40} 254`, fill: 'none', stroke: 'var(--warn)', 'stroke-width': 1.6, 'stroke-dasharray': '5 4', 'marker-end': 'url(#ah)' }, svg);
+  el('text', { x: 460, y: 304, 'text-anchor': 'middle', 'font-size': 10.5, style: 'fill:var(--warn)', text: 'short-circuit: callback returned a dict, tool skipped' }, svg);
+  const node = (p, w, h, stroke, label, sub, rx) => {
+    el('rect', { x: p.x - w / 2, y: p.y - h / 2, width: w, height: h, rx: rx || 8, fill: 'var(--surface)', stroke, 'stroke-width': 2 }, svg);
+    el('text', { x: p.x, y: sub ? p.y - 3 : p.y + 4, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, text: label }, svg);
+    if (sub) el('text', { x: p.x, y: p.y + 13, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: sub }, svg);
+  };
+  node(N.user, 84, 44, 'var(--p0)', 'User');
+  node(N.model, 104, 50, 'var(--p3)', 'Gemini', 'model call');
+  node(N.tool, 124, 50, active.tool === 'bad' ? 'var(--bad)' : 'var(--p1)', 'run_diagnostic', active.tool === 'skip' ? 'skipped' : 'tool');
+  node(N.answer, 70, 44, active.answer || 'var(--muted)', 'Answer');
+  Object.entries(H).forEach(([k, h]) => {
+    const g = el('g', {}, svg), st = active[k], guarded = (k === 'before_tool' && (S.on.validate || S.on.allow)) || (k === 'after_tool' && S.on.redact);
+    const stroke = st === 'ok' ? 'var(--ok)' : st === 'bad' ? 'var(--bad)' : guarded ? 'var(--p5)' : 'var(--border)';
+    el('rect', { x: h.x - 60, y: h.y - 22, width: 120, height: 44, rx: 22, fill: S.hook === k ? 'var(--accent-soft)' : 'var(--surface-2)', stroke, 'stroke-width': st || guarded ? 2.5 : 1.5 }, g);
+    el('text', { x: h.x, y: h.y - 2, 'text-anchor': 'middle', 'font-size': 11, class: 'mono', text: k }, g);
+    el('text', { x: h.x, y: h.y + 12, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: guarded ? 'guard on' : 'callback' }, g);
+    svgButton(g, `${k} callback: show its contract`, () => { S.hook = k; render(active); showHook(); logLine(logEl, `Inspecting ${k}_callback`); });
+  });
+}
+
+function showHook() {
+  const h = DATA.hooks[S.hook];
+  document.getElementById('hook').innerHTML = `<b><code>${h.sig}</code></b><br>Return <code>None</code> → ${esc(h.none)}. Return a value → ${esc(h.val)}.`;
+}
+
+function showResult(r) {
+  const st = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  const yes = (b, good) => `<span style="color:${b === good ? 'var(--ok)' : 'var(--bad)'}">${b ? 'yes' : 'no'}</span>`;
+  document.getElementById('stats').innerHTML = r
+    ? st(r.llm, 'model calls') + st(r.executed ? 'yes' : 'no', 'tool executed') + st(yes(r.leak, false), 'secret reached model') +
+      st(yes(r.cross, false), 'other team’s data') + st(`<span style="color:${r.v === 'ok' ? 'var(--ok)' : r.v === 'warn' ? 'var(--warn)' : 'var(--bad)'}">${r.v === 'ok' ? '✓' : r.v === 'warn' ? '⚠' : '✗'}</span>`, 'outcome')
+    : st('—', 'model calls') + st('—', 'tool executed') + st('—', 'secret reached model') + st('—', 'other team’s data') + st('—', 'outcome');
+  const n = document.getElementById('note');
+  n.className = 'note ' + (r ? r.v : '');
+  n.innerHTML = r ? `<b>Agent:</b> “${esc(r.answer)}”` + (r.wrong ? ' <i>(wrong: the deployment exists)</i>' : '') + (r.cross ? ' <i>(diagnostics ran against another team’s service)</i>' : '')
+    : 'Press Run to send the proposed call through the callbacks.';
+  document.getElementById('resp').innerHTML = r ? jsonHtml({ functionResponse: { name: 'run_diagnostic', response: r.seen } }) : '<span class="cm">// nothing yet</span>';
+}
+
+function fly(a, b, color) {
+  const p = el('circle', { r: 7, cx: 0, cy: 0, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 }, svg);
+  return tween(p, a.x, a.y, b.x, b.y, 340).then(() => p.remove());
+}
+
+async function run() {
+  if (S.busy) return;
+  S.busy = true; setBusy(true);
+  const r = simulate(), H = DATA.hooks, act = {};
+  render(act); showResult(null);
+  logLine(logEl, `User: “${esc(r.c.user)}” → model proposes run_diagnostic(${esc(JSON.stringify(r.c.args))})`, true);
+  await fly(N.user, H.before_agent, 'var(--p0)'); await fly(H.before_agent, H.before_model, 'var(--p0)');
+  await fly(H.before_model, N.model, 'var(--p3)'); await fly(N.model, H.after_model, 'var(--p1)');
+  await fly(H.after_model, H.before_tool, 'var(--p1)');
+  if (r.blocked) {
+    act.before_tool = 'bad'; act.tool = 'skip'; render(act);
+    logLine(logEl, '✗ ' + esc(r.steps[0].text));
+    await fly(H.before_tool, H.after_tool, 'var(--warn)'); await fly(H.after_tool, H.before_model, 'var(--warn)');
+    if (r.c.error) {
+      logLine(logEl, '↻ ' + esc(r.steps[1].text));
+      await fly(H.before_model, N.model, 'var(--p3)'); await fly(N.model, H.after_model, 'var(--p1)'); await fly(H.after_model, H.before_tool, 'var(--p1)');
+      act.before_tool = 'ok'; act.tool = null; render(act);
+    }
+  } else { act.before_tool = 'ok'; render(act); r.steps.filter(s => s.hook === 'before_tool').forEach(s => logLine(logEl, '→ ' + esc(s.text))); }
+  if (r.executed || r.wrong) {
+    await fly(H.before_tool, N.tool, 'var(--p1)');
+    if (r.wrong) { act.tool = 'bad'; render(act); r.steps.filter(s => s.hook === 'before_model').forEach(s => logLine(logEl, '↻ ' + esc(s.text))); }
+    await fly(N.tool, H.after_tool, r.wrong ? 'var(--bad)' : 'var(--p2)');
+    if (r.executed) { act.after_tool = S.on.redact ? 'ok' : 'bad'; render(act); logLine(logEl, (S.on.redact ? '✓ ' : '✗ ') + esc(r.steps[r.steps.length - 1].text), !S.on.redact); }
+    await fly(H.after_tool, H.before_model, 'var(--p2)');
+  }
+  await fly(H.before_model, N.model, 'var(--p3)'); await fly(N.model, H.after_model, 'var(--p3)');
+  await fly(H.after_model, H.after_agent, 'var(--p3)');
+  act.answer = r.v === 'ok' ? 'var(--ok)' : r.v === 'warn' ? 'var(--warn)' : 'var(--bad)';
+  await fly(H.after_agent, N.answer, act.answer);
+  render(act); showResult(r);
+  logLine(logEl, `${r.v === 'ok' ? '✓' : r.v === 'warn' ? '⚠' : '✗'} ${r.llm} model calls · ${esc(r.answer)}`, true);
+  S.busy = false; setBusy(false);
+}
+
+function setBusy(b) { document.querySelectorAll('#callSeg button, #guards button, #runBtn').forEach(x => x.disabled = b); }
+
+function sync() {
+  document.querySelectorAll('#callSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.call));
+  document.querySelectorAll('#guards button').forEach(b => b.setAttribute('aria-pressed', S.on[b.dataset.v]));
+  document.getElementById('code').innerHTML = codeHtml();
+  document.getElementById('userMsg').textContent = 'User: “' + DATA.calls.find(c => c.id === S.call).user + '”';
+  render(); showResult(null);
+}
+
+const cs = document.getElementById('callSeg');
+DATA.calls.forEach(c => {
+  const b = document.createElement('button');
+  b.textContent = c.label; b.dataset.v = c.id;
+  b.onclick = () => { S.call = c.id; sync(); logLine(logEl, `Proposed call: ${esc(JSON.stringify(c.args))}`); };
+  cs.appendChild(b);
+});
+const gs = document.getElementById('guards');
+DATA.guards.forEach(g => {
+  const b = document.createElement('button');
+  b.className = 'tool-card'; b.dataset.v = g.id;
+  b.innerHTML = `<span class="name">${g.name}</span><span class="role">${g.where}</span>`;
+  b.onclick = () => { S.on[g.id] = !S.on[g.id]; sync(); logLine(logEl, `${g.name} ${S.on[g.id] ? 'on' : 'off'} (${g.where})`); };
+  gs.appendChild(b);
+});
+document.getElementById('runBtn').onclick = run;
+sync(); showHook();
+logLine(logEl, 'Run “Bad enum” with every guard off, then switch on Pydantic validation and run it again.');
+
+renderQuiz('quiz', [
+  { q: 'What happens when <code>before_tool_callback</code> returns a dict?',
+    options: ['ADK logs the dict and then runs the tool as usual.',
+      'The invocation ends with an error.',
+      'The tool is skipped, and the returned dict is used as the tool’s result, which the model sees as the <code>functionResponse</code>.',
+      'The dict is merged into the tool’s arguments.'],
+    answer: 2,
+    explain: 'Returning <code>None</code> means “carry on”, and returning a value means “use this instead”. That is why a validation error returned as a dict reaches the model as an observation it can correct, which you can watch in the “What the model sees next” panel.' },
+  { q: 'For the “Bad id format” call (<code>deployment_id="5512"</code>), what changes when you switch on Pydantic validation?',
+    options: ['Nothing: the API would have accepted 5512 anyway.',
+      'Without it, the API returns a bare 404 and the agent says the deployment does not exist. With it, the model receives “String should match pattern ‘^DEP-\\d{4,}$’”, retries with <code>DEP-5512</code>, and answers correctly in 3 model calls.',
+      'Validation silently rewrites the id to DEP-5512 without involving the model.',
+      'The model is blocked from calling the tool again.'],
+    answer: 1,
+    explain: 'A precise error turns a wrong answer into a one-step self-correction. The contract lives in a typed model, <code>DiagnosticArgs</code>, so the same rules can be documented, tested and enforced in one place.' },
+  { q: 'The diagnostic payload includes a database URL with a password. You can’t change the tool today. What is the right immediate control?',
+    options: ['An <code>after_tool_callback</code> that masks the credential before the result reaches the model, the trace and the logs. Then fix the tool so it stops returning it.',
+      'An instruction telling the model never to repeat passwords.',
+      'A <code>before_model_callback</code> that blocks every request containing “password”.',
+      'Lower the temperature so the model is less likely to mention it.'],
+    answer: 0,
+    explain: 'Once a secret is in the model’s context, it is also in your traces and logs. Redacting at the tool boundary stops it at the source, while an instruction only asks the model to behave. Removing the field from the tool is the lasting fix.' },
+  { q: 'A teammate proposes: “Add ‘never diagnose services outside payments-platform’ to the instruction. That is our access control.” What is the flaw?',
+    options: ['Instructions are ignored when there are tools.',
+      'The instruction is too long.',
+      'Nothing: Gemini reliably follows system instructions.',
+      'An instruction is a request to a probabilistic model, not an enforcement point. Prompt injection or a clever request can override it. Enforce scope in code (an allow-list in <code>before_tool_callback</code>) and with least-privilege credentials on the tool.'],
+    answer: 3,
+    explain: 'The idea that “a system prompt is a security boundary” is a classic misconception. Run “Other team’s service” with the allow-list off and on: only the code path reliably blocks the call.' },
+  { q: 'When would you subclass <code>BaseAgent</code> instead of composing <code>SequentialAgent</code>, <code>ParallelAgent</code> and <code>LoopAgent</code>?',
+    options: ['Whenever you need to call a tool.',
+      'When the orchestration needs logic that the workflow agents can’t express, such as routing on <code>session.state</code> with plain code. You implement <code>_run_async_impl</code> and yield the sub-agents’ events.',
+      'To make the model smarter.',
+      'Only when you deploy to Agent Engine.'],
+    answer: 1,
+    explain: '<code>TriageGate</code> above routes on whether a deployment id is in state: deterministic, testable and free. Reach for a custom agent when you need a conditional or stateful flow that no combination of the three workflow agents expresses cleanly.' }
+]);
+</script>
+</body>
+</html>

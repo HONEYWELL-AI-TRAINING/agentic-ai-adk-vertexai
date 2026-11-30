@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents vs chains vs workflows</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .fit th, .fit td { text-align: center; vertical-align: middle; }
+  .fit th:first-child, .fit td:first-child { text-align: left; }
+  .fit button { min-width: 74px; padding: 5px 8px; font-size: 13px; }
+  .fit button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .fit .v-ok { color: var(--ok); font-weight: 700; }
+  .fit .v-warn { color: var(--warn); font-weight: 700; }
+  .fit .v-bad { color: var(--bad); font-weight: 700; }
+  .req-text { font-size: 15px; margin: 2px 0 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 1 · Code-Based Agent Development</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Agents vs chains vs workflows: choose the lightest design</h1>
+  <p class="lede">An agent lets the model choose each next step. That buys flexibility, and you pay for it in model calls,
+    latency and repeatability. Pick a Service Desk request, switch between a chain, a workflow and an agent, and press
+    <b>Run</b>. Then fill the fit matrix to find the lightest design that still solves each request.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Request</span>
+      <div class="seg" id="reqSeg" role="group" aria-label="Request"></div>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Design</span>
+      <div class="seg" id="designSeg" role="group" aria-label="Design"></div>
+      <button class="primary" id="runBtn">Run ▶</button>
+    </div>
+    <p class="req-text" id="reqText"></p>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="The selected design drawn as steps, with a token moving through them when run"></svg></div>
+    <div class="legend">
+      <span><i style="background:var(--p0)"></i>user input</span>
+      <span><i style="background:var(--p1)"></i>tool call</span>
+      <span><i style="background:var(--p3)"></i>model call</span>
+      <span><i style="background:var(--p5)"></i>code step</span>
+      <span><i style="background:var(--ok)"></i>/<i style="background:var(--warn);margin-left:4px"></i>/<i style="background:var(--bad);margin-left:4px"></i>result</span>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+
+    <div class="panel-title" id="fitTitle">Fit matrix</div>
+    <div class="table-wrap"><table class="fit" id="fit"></table></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Token counts, latencies and run outcomes are illustrative, recorded from a scripted Service Desk scenario. Nothing here calls a live model.</p>
+  </div>
+
+  <h2>One question separates the three: who decides the next step?</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Design</th><th>Who picks the next step</th><th>Repeatability</th><th>Cost and latency</th><th>Reach for it when</th><th>In ADK</th></tr></thead>
+      <tbody>
+        <tr><td><b>Chain</b></td><td>Your code, in a fixed line</td><td>Highest: same steps every run</td><td>Lowest: usually one model call</td><td>The task is a fixed transform: summarise, extract, classify, draft</td><td>A single <code>LlmAgent</code> without tools, or a plain <code>google-genai</code> call</td></tr>
+        <tr><td><b>Workflow</b></td><td>Your code, with branches, fan-out and loops that you designed</td><td>High: code picks the path from data</td><td>Low to medium; parallel steps cut latency</td><td>The steps are known up front but include branches, parallel lookups or bounded retries</td><td><code>SequentialAgent</code>, <code>ParallelAgent</code>, <code>LoopAgent</code> (Topic 4); a LangGraph graph</td></tr>
+        <tr><td><b>Agent</b></td><td>The model, one tool call at a time (Topic 2)</td><td>Lower: the path can differ between runs</td><td>Highest: one model call per step, and the whole history is re-sent each time</td><td>The next step depends on what a tool returns, or the request may need clarifying</td><td><code>LlmAgent</code> with tools (Topic 3)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> start with the lightest design that passes your benchmark. Move up a level
+    only when a request fails for a structural reason: the path depends on tool results, or the request needs clarifying.
+    In the matrix, only the deployment-failure and ambiguous requests justify an agent. Production systems are usually
+    hybrids, such as a workflow that calls an agent for the one open-ended step.</div>
+  <div class="callout warn"><b>Common trap:</b> making everything one agent because “it can do it all”. On the summary
+    request the agent was correct, but it used 3 model calls and about 3.5× the tokens (7,400 vs 2,100). At tens of
+    thousands of summaries a day, that difference decides your budget, so ship the chain.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-react-loop.html"><small>Next →</small>The ReAct loop in practice</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative data: Service Desk requests run through three designs (synthetic scenario, no live model).
+// cols: columns of "kind:label" nodes, left to right; a column with two nodes runs in parallel.
+// tools: for the agent, the tool calls the model chose, in order, before its final answer.
+const DATA = {
+  requests: [
+    { id: 'sum',  label: 'Summarise',        text: '“Summarise INC-4821 for the shift handover note.”' },
+    { id: 'risk', label: 'Change risk',      text: '“Run the change-risk check for CHG-2207 before tonight’s release window.”' },
+    { id: 'dep',  label: 'DEP-5512 failing', text: '“Why is my deployment DEP-5512 failing?”' },
+    { id: 'amb',  label: 'Ambiguous',        text: '“It’s failing again, why?”' }
+  ],
+  designs: [ { id: 'chain', label: 'Chain' }, { id: 'workflow', label: 'Workflow' }, { id: 'agent', label: 'Agent' } ],
+  outcomes: {
+    sum: {
+      chain:    { cols: [['in:Request'], ['tool:get INC-4821'], ['llm:Summarise'], ['out:Handover note']], calls: 1, tokens: 2100, secs: 1.8, v: 'ok',
+                  note: 'Correct summary from one model call. The path never changes, so there is nothing for a model to decide.' },
+      workflow: { cols: [['in:Request'], ['code:Route on type'], ['tool:get INC-4821'], ['llm:Summarise'], ['out:Handover note']], calls: 1, tokens: 2100, secs: 1.9, v: 'ok',
+                  note: 'Same answer. The routing node is extra code to maintain, and it adds no value for a single fixed path.' },
+      agent:    { tools: ['search_tickets', 'search_kb'], out: 'Correct summary', calls: 3, tokens: 7400, secs: 5.6, v: 'warn',
+                  note: 'Correct, but the model also chose to search the KB “for context”: 3 model calls and about 3.5× the tokens for the same summary.' }
+    },
+    risk: {
+      chain:    { cols: [['in:Request'], ['tool:get CHG-2207'], ['tool:open incidents'], ['tool:service status'], ['llm:Score + note'], ['out:Auto-approved']], calls: 1, tokens: 3000, secs: 4.1, v: 'bad',
+                  note: 'The three lookups run one after another, and a chain has no branch. The note correctly says “high risk”, but the change is still auto-approved because nothing can route it to an approval step.' },
+      workflow: { cols: [['in:Request'], ['tool:get CHG-2207'], ['tool:open incidents', 'tool:service status'], ['llm:Score risk'], ['code:risk = high?'], ['out:Held for approval']], calls: 1, tokens: 3000, secs: 2.6, v: 'ok',
+                  note: 'The independent lookups run in parallel, one model call scores the risk, and a coded branch holds high-risk changes for approval. The path is the same on every run.' },
+      agent:    { tools: ['search_tickets', 'search_tickets', 'run_diagnostic'], out: 'Recommends hold', calls: 4, tokens: 9800, secs: 9.8, v: 'warn',
+                  note: 'Right in 4 of 5 benchmark runs. In one run it skipped the incident lookup and rated the change low risk. It is slower, costlier and less repeatable than the workflow for a path you already know.' }
+    },
+    dep: {
+      chain:    { cols: [['in:Request'], ['tool:search KB'], ['llm:Answer'], ['out:Wrong cause']], calls: 1, tokens: 2300, secs: 2.2, v: 'bad',
+                  note: 'It retrieves the most similar KB article (KB-0877, ImagePullBackOff) and answers confidently, without ever looking at the deployment.' },
+      workflow: { cols: [['in:Request'], ['tool:run diagnostic'], ['tool:search KB'], ['llm:Answer'], ['out:Partial answer']], calls: 1, tokens: 3400, secs: 3.9, v: 'warn',
+                  note: 'It finds the readiness-probe failure and KB-1032. The hard-coded path never reads ticket history, though, so it misses that CHG-2207 rotated the database secret yesterday.' },
+      agent:    { tools: ['run_diagnostic', 'search_tickets', 'search_kb'], out: 'Root cause found', calls: 4, tokens: 8700, secs: 8.4, v: 'ok',
+                  note: 'The diagnostic shows the readiness probe failing on DB_PASSWORD. Ticket history then shows that CHG-2207 rotated the secret, and KB-1032 gives the fix. The model chose each step from the previous result.' }
+    },
+    amb: {
+      chain:    { cols: [['in:Request'], ['tool:search KB'], ['llm:Answer'], ['out:Confident guess']], calls: 1, tokens: 2200, secs: 2.0, v: 'bad',
+                  note: 'It answers about whatever the KB returns for “failing again”, with no idea which service the user means.' },
+      workflow: { cols: [['in:Request'], ['code:Parse deploy id'], ['out:ValueError']], calls: 0, tokens: 0, secs: 0.1, v: 'bad',
+                  note: 'The parse step finds no deployment id, and the workflow raises. To handle this, you would have to design an explicit clarification branch.' },
+      agent:    { tools: [], out: 'Asks back', calls: 1, tokens: 1300, secs: 1.3, v: 'ok',
+                  note: 'It asks back: “Which service and environment, or which deployment id?” That is one cheap model call with no tool calls.' }
+    }
+  }
+};
+
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const S = { req: 'dep', design: 'agent', explored: new Set(), running: false };
+const KC = { in: 'var(--p0)', tool: 'var(--p1)', llm: 'var(--p3)', code: 'var(--p5)' };
+const SUB = { in: 'user', tool: 'tool call', llm: 'model call', code: 'code', out: 'result' };
+const VC = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' };
+const VI = { ok: '✓', warn: '⚠', bad: '✗' };
+const VT = { ok: 'Solves it', warn: 'Works, at a cost', bad: 'Fails' };
+const AG = { U: { x: 90, y: 130 }, H: { x: 380, y: 130 }, O: { x: 380, y: 262 },
+  T: { run_diagnostic: { x: 690, y: 50 }, search_tickets: { x: 690, y: 130 }, search_kb: { x: 690, y: 210 } } };
+let cols = [];
+
+const cur = () => DATA.outcomes[S.req][S.design];
+const key = () => S.req + '/' + S.design;
+const fmt = n => n.toLocaleString('en-GB');
+
+function box(x, y, w, h, color, label, sub, mono) {
+  const g = el('g', {}, svg);
+  el('rect', { x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 8, fill: 'var(--surface)', stroke: color, 'stroke-width': 2 }, g);
+  el('text', { x, y: sub ? y - 3 : y + 4, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, class: mono ? 'mono' : '', text: label }, g);
+  if (sub) el('text', { x, y: y + 13, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: sub }, g);
+  return g;
+}
+function line(x1, y1, x2, y2, head) {
+  el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-opacity': .55, 'stroke-width': 1.6, 'marker-end': head ? 'url(#ah)' : '' }, svg);
+}
+
+function render() {
+  svg.innerHTML = '';
+  const m = el('marker', { id: 'ah', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, el('defs', {}, svg));
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--muted)' }, m);
+  const o = cur();
+  if (S.design === 'agent') renderAgent(o); else renderPipeline(o);
+  document.getElementById('reqText').innerHTML = '<b>Request:</b> ' + DATA.requests.find(r => r.id === S.req).text;
+  renderStats();
+}
+
+function renderPipeline(o) {
+  const n = o.cols.length, x0 = 75, x1 = 825, step = (x1 - x0) / (n - 1), w = Math.min(132, step - 24);
+  cols = o.cols.map((col, i) => col.map((_, j) => ({ x: x0 + i * step, y: 140 + (j - (col.length - 1) / 2) * 76 })));
+  for (let i = 0; i < n - 1; i++) {
+    const a = cols[i], b = cols[i + 1];
+    for (let j = 0; j < Math.max(a.length, b.length); j++) {
+      const s = a[Math.min(j, a.length - 1)], t = b[Math.min(j, b.length - 1)];
+      line(s.x + w / 2, s.y, t.x - w / 2 - 3, t.y, true);
+    }
+  }
+  o.cols.forEach((col, i) => col.forEach((spec, j) => {
+    const k = spec.slice(0, spec.indexOf(':')), label = spec.slice(spec.indexOf(':') + 1), p = cols[i][j];
+    box(p.x, p.y, w, 48, k === 'out' ? VC[o.v] : KC[k], label, SUB[k]);
+  }));
+  el('text', { x: 450, y: 272, 'text-anchor': 'middle', 'font-size': 12, class: 'muted',
+    text: S.design === 'chain' ? 'Chain: your code fixes every step in advance.' : 'Workflow: your code fixes the steps, branches and fan-out.' }, svg);
+}
+
+function renderAgent(o) {
+  const { U, H, O, T } = AG;
+  line(U.x + 60, U.y, H.x - 54, H.y, true);
+  Object.values(T).forEach(t => line(H.x + 50, H.y + (t.y - H.y) * .3, t.x - 88, t.y));
+  line(H.x, H.y + 52, O.x, O.y - 22, true);
+  box(U.x, U.y, 120, 48, 'var(--p0)', 'Request', 'user');
+  const hub = el('g', {}, svg);
+  el('circle', { cx: H.x, cy: H.y, r: 50, fill: 'var(--surface)', stroke: 'var(--p3)', 'stroke-width': 2.5 }, hub);
+  el('text', { x: H.x, y: H.y - 2, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, text: 'Gemini' }, hub);
+  el('text', { x: H.x, y: H.y + 15, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: 'decides next step' }, hub);
+  Object.entries(T).forEach(([name, t]) => {
+    const used = o.tools.includes(name);
+    const g = box(t.x, t.y, 176, 40, used ? 'var(--p1)' : 'var(--border)', name, null, true);
+    if (!used) g.setAttribute('opacity', .55);
+  });
+  const seen = {};
+  o.tools.forEach((name, i) => {
+    const t = T[name]; seen[name] = (seen[name] || 0) + 1;
+    const cx = t.x + 100 + (seen[name] - 1) * 22;
+    el('circle', { cx, cy: t.y, r: 10, fill: 'var(--p1)' }, svg);
+    el('text', { x: cx, y: t.y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: '#fff', style: 'fill:#fff', text: i + 1 }, svg);
+  });
+  box(O.x, O.y, 200, 40, VC[o.v], o.out, null);
+  el('text', { x: 700, y: 290, 'text-anchor': 'middle', 'font-size': 12, class: 'muted',
+    text: o.tools.length ? 'Numbers show the order in which the model chose tools.' : 'The model chose no tools: it asked back.' }, svg);
+}
+
+function renderStats() {
+  const o = cur(), done = S.explored.has(key());
+  const st = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  document.getElementById('stats').innerHTML = done
+    ? st(o.calls, 'model calls') + st(fmt(o.tokens), 'tokens') + st(o.secs.toFixed(1) + ' s', 'latency') +
+      st(`<span style="color:${VC[o.v]}">${VI[o.v]} ${VT[o.v]}</span>`, 'verdict')
+    : st('—', 'model calls') + st('—', 'tokens') + st('—', 'latency') + st('—', 'verdict');
+  const note = document.getElementById('note');
+  note.className = 'note' + (done ? ' ' + o.v : '');
+  note.innerHTML = done ? o.note : 'Press <b>Run</b> to execute this design on the request.';
+}
+
+function renderFit() {
+  const t = document.getElementById('fit');
+  let h = '<thead><tr><th>Request</th>' + DATA.designs.map(d => `<th>${d.label}</th>`).join('') + '<th>Lightest that works</th></tr></thead><tbody>';
+  DATA.requests.forEach(r => {
+    h += `<tr><td>${r.label}</td>`;
+    DATA.designs.forEach(d => {
+      const k = r.id + '/' + d.id, o = DATA.outcomes[r.id][d.id], done = S.explored.has(k);
+      const sel = S.req === r.id && S.design === d.id;
+      h += `<td><button data-r="${r.id}" data-d="${d.id}" aria-pressed="${sel}" aria-label="${r.label}, ${d.label}${done ? ': ' + VT[o.v] : ': not run yet'}">` +
+        (done ? `<span class="v-${o.v}">${VI[o.v]}</span> ${o.calls} call${o.calls === 1 ? '' : 's'}` : '·') + '</button></td>';
+    });
+    const all = DATA.designs.every(d => S.explored.has(r.id + '/' + d.id));
+    const best = DATA.designs.find(d => DATA.outcomes[r.id][d.id].v === 'ok');
+    h += `<td>${all ? '★ <b>' + best.label + '</b>' : '<span style="color:var(--muted)">run all three</span>'}</td></tr>`;
+  });
+  t.innerHTML = h + '</tbody>';
+  t.querySelectorAll('button').forEach(b => b.onclick = () => { if (!S.running) { S.req = b.dataset.r; S.design = b.dataset.d; syncSegs(); render(); renderFit(); } });
+  document.getElementById('fitTitle').textContent = `Fit matrix · ${S.explored.size} / 12 combinations run`;
+}
+
+function fly(a, b, color) {
+  const p = el('circle', { r: 8, cx: 0, cy: 0, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 }, svg);
+  return tween(p, a.x, a.y, b.x, b.y, 420).then(() => p.remove());
+}
+
+async function run() {
+  if (S.running) return;
+  S.running = true; setBusy(true); render();
+  const o = cur();
+  if (S.design === 'agent') {
+    const { U, H, O, T } = AG;
+    await fly(U, H, 'var(--p0)');
+    for (const t of o.tools) { await fly(H, T[t], 'var(--p1)'); await fly(T[t], H, 'var(--p2)'); }
+    await fly(H, O, VC[o.v]);
+  } else {
+    for (let i = 0; i < cols.length - 1; i++) {
+      const a = cols[i], b = cols[i + 1], jobs = [];
+      for (let j = 0; j < Math.max(a.length, b.length); j++) jobs.push(fly(a[Math.min(j, a.length - 1)], b[Math.min(j, b.length - 1)], 'var(--p0)'));
+      await Promise.all(jobs);
+    }
+  }
+  S.explored.add(key());
+  const r = DATA.requests.find(x => x.id === S.req), d = DATA.designs.find(x => x.id === S.design);
+  logLine(logEl, `<b>${d.label}</b> · ${r.label} → ${VI[o.v]} ${o.calls} model call${o.calls === 1 ? '' : 's'} · ${fmt(o.tokens)} tokens · ${o.secs.toFixed(1)} s`, o.v !== 'bad');
+  renderStats(); renderFit();
+  S.running = false; setBusy(false);
+}
+
+function setBusy(b) { document.querySelectorAll('#reqSeg button, #designSeg button, #runBtn').forEach(x => x.disabled = b); }
+
+function makeSeg(id, items, prop) {
+  const seg = document.getElementById(id);
+  items.forEach(it => {
+    const b = document.createElement('button');
+    b.textContent = it.label; b.dataset.v = it.id;
+    b.onclick = () => { S[prop] = it.id; syncSegs(); render(); renderFit(); };
+    seg.appendChild(b);
+  });
+}
+function syncSegs() {
+  document.querySelectorAll('#reqSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.req));
+  document.querySelectorAll('#designSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.design));
+}
+
+makeSeg('reqSeg', DATA.requests, 'req');
+makeSeg('designSeg', DATA.designs, 'design');
+document.getElementById('runBtn').onclick = run;
+syncSegs(); render(); renderFit();
+logLine(logEl, 'Pick a request and a design, then press Run. Each run adds a cell to the fit matrix.');
+
+renderQuiz('quiz', [
+  { q: 'What is the defining difference between a workflow and an agent?',
+    options: ['A workflow uses an LLM and an agent does not.',
+      'In a workflow your code decides the next step; in an agent the model decides it at run time from what it has seen so far.',
+      'Agents can call tools and workflows cannot.',
+      'Workflows are for batch jobs and agents are for chat.'],
+    answer: 1,
+    explain: 'Both can call models and tools. The difference is control flow. A workflow’s path is fixed by code, even when that code branches on data. An agent hands the “what next?” decision to the model on every iteration.' },
+  { q: 'In the simulator, why did the chain fail on “Why is my deployment DEP-5512 failing?”',
+    options: ['The chain ran out of tokens before it could answer.',
+      'Chains cannot call tools, so it answered from memory.',
+      'It followed a fixed path (search the KB, then answer) and never ran the diagnostic, so it answered from the most similar article, KB-0877, which describes the wrong failure.',
+      'The model was too small for a diagnostic question.'],
+    answer: 2,
+    explain: 'The chain did call a tool: the KB search. The failure is structural. The right second step (ticket history) depends on what the diagnostic returns, and a fixed path cannot adapt to that.' },
+  { q: 'The handover-note summariser will run tens of thousands of times a day, and the agent version gave correct summaries. What should you ship?',
+    options: ['The agent, because it was correct and the flexibility comes free.',
+      'The chain. The task is a fixed transform, and the agent used 3 model calls and about 3.5× the tokens (7,400 vs 2,100) for the same summary.',
+      'A LoopAgent that regenerates the summary until it is perfect.',
+      'The workflow with the routing node, so that it can grow later.'],
+    answer: 1,
+    explain: 'Correctness is the floor, not the decision. When the chain and the agent both pass, the lighter design wins on cost, latency and repeatability. Add structure when a real request needs it, not in advance.' },
+  { q: 'A colleague says: “Make everything an agent. It can do anything a chain or workflow can, so it is the safe default.” What is wrong with that?',
+    options: ['Nothing: agents are a strict superset, so they are always safe.',
+      'Agents cannot call more than one tool per request.',
+      'Agents only work with fine-tuned models.',
+      'Every decision the model makes costs another model call and is a chance to take a different path. On the change-risk check, the agent skipped a lookup in 1 of 5 runs, while the workflow took the same path every time.'],
+    answer: 3,
+    explain: 'The idea that more capable means safer comes from conventional software, where a general function behaves the same way every time. An agent’s generality is exactly what makes its path vary. When you already know the path, encode it.' },
+  { q: 'For “It’s failing again, why?”, why does the workflow raise an error while the agent succeeds?',
+    options: ['The workflow’s parse step expects a deployment id that is not there, and there is no clarification branch unless you design one. The agent can choose to ask back in one model call, without any tools.',
+      'The workflow has a bug that a retry would fix.',
+      'The agent automatically looked up the user’s last deployment.',
+      'Agents always ask a clarifying question before they use any tool.'],
+    answer: 0,
+    explain: 'Ambiguity is an input your workflow designer has to anticipate. An agent can handle it without a hand-built branch, because asking back is just another possible next step. It is not automatic, though: Topic 3 shows that the instruction has to tell the agent when to ask.' }
+]);
+</script>
+</body>
+</html>

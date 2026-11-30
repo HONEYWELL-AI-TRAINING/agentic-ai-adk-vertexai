@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From prompt engineering to context engineering</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #sample { max-height: 230px; white-space: pre-wrap; word-break: break-word; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 2 · Context Engineering &amp; Memory</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>From prompt engineering to context engineering: the context window as working memory</h1>
+  <p class="lede">Gemini remembers nothing between calls. On every call, ADK rebuilds the request from your instruction,
+    the tool declarations, the session's events and every tool result so far, and that request is all the model knows.
+    Drag through the 300-message INC-2041 incident thread and watch the request grow. Compare what you wrote, what a
+    naive agent sends and what an engineered agent sends, and click any segment to see what is in it.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">View</span>
+      <div class="seg" id="viewSeg" role="group" aria-label="View"></div>
+    </div>
+    <div class="controls">
+      <label class="range">Thread message <input type="range" id="msg" min="0" max="300" step="10" value="300" aria-label="Thread message"> <b id="msgVal">300</b></label>
+      <button class="primary" id="sendBtn">Send to Gemini ▶</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 328" role="img" aria-label="The model request as a stacked bar of token segments, a clickable legend, and the path from ADK to a stateless Gemini model"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="panel-title" id="sampleTitle">Segment contents</div>
+    <pre class="code" id="sample"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative and synthetic. Token counts are fixed per item
+      (55 per chat message, 2,400 per log paste, 1,100 per raw tool result) and the rate is an illustrative $0.50 per 1M
+      input tokens; check the current Vertex AI pricing page. Tool and memory shapes follow the Module 1 toolkit and ADK 2.15.1.</p>
+  </div>
+
+  <h2>Prompt engineering vs context engineering</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Prompt engineering</th><th>Context engineering</th></tr></thead>
+      <tbody>
+        <tr><td>Unit of work</td><td>One instruction string</td><td>The whole request, rebuilt on every model call</td></tr>
+        <tr><td>When it changes</td><td>At design time</td><td>Every turn, as the session, tool results and memory change</td></tr>
+        <tr><td>Main question</td><td>How should I word this?</td><td>What should the model see now, and what should stay out?</td></tr>
+        <tr><td>Typical failure</td><td>Vague or contradictory wording</td><td>Too much, stale, conflicting or poisoned context (Topic 2)</td></tr>
+        <tr><td>What you measure</td><td>Answer quality on examples</td><td>Tokens per call, quality per token, cost and latency (Topics 3 and 5)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Where each segment comes from in ADK</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Segment</th><th>Who puts it there</th><th>ADK mechanism</th><th>Grows with</th></tr></thead>
+      <tbody>
+        <tr><td>System instruction</td><td>You</td><td><code>LlmAgent(instruction=…)</code>, <code>static_instruction</code>; <code>{state}</code> templates (Topic 5)</td><td>Fixed, unless templated from state</td></tr>
+        <tr><td>Tool declarations</td><td>You (function names, type hints, docstrings)</td><td><code>tools=[…]</code>, built into <code>FunctionDeclaration</code>s</td><td>Number of tools</td></tr>
+        <tr><td>Conversation history</td><td>The runtime</td><td>Session events replayed by the flow; <code>include_contents='none'</code> turns it off</td><td>Every turn</td></tr>
+        <tr><td>Tool results</td><td>Your tools</td><td><code>functionResponse</code> parts stored as session events</td><td>Every tool call</td></tr>
+        <tr><td>Memory</td><td>A memory service</td><td><code>preload_memory</code> or <code>load_memory</code> with <code>VertexAiMemoryBankService</code> (Topic 4)</td><td>Per query</td></tr>
+        <tr><td>Retrieved documents</td><td>Your retrieval tool</td><td>A function tool that returns sections, not whole documents (Module 3)</td><td>Per query</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> treat the context window as working memory that you assemble on every call,
+    not as a prompt you write once. Start by measuring the request's composition; the largest low-value segment is
+    where the first token savings are.</div>
+  <div class="callout warn"><b>Common trap:</b> reading a long context window as permission to fill it. A 59k-token request
+    fits, but the ReAct loop resends it on every model call, so a three-call answer bills about three times that,
+    and quality drops as the window fills (Topic 2).</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-context-failures.html"><small>Next →</small>How context fails</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative data: the INC-2041 incident thread (payments-api, DEP-8812). Synthetic; no live model.
+const DATA = {
+  rate: 0.50,                       // illustrative $ per 1M input tokens
+  tok: { instr: 650, decl: 380, q: 40, msg: 55, log: 2400, toolOut: 1100 },
+  scaleMax: 60000,
+  views: [['mine', 'What you wrote'], ['naive', 'Naive agent'], ['eng', 'Engineered agent']]
+};
+const SAMPLE = {
+  instr: () => esc(`You are Ops Copilot for the payments-platform on-call team.
+Use search_tickets, search_kb and run_diagnostic to gather evidence before you answer,
+and cite ticket and KB ids. POL-004: you are read-only. Restarts, rollbacks and config
+changes need an approved change request and are performed by a human.
+Ask back when the service or deployment is unclear.
+… (650 tokens in total)`),
+  decl: () => '<span class="cm"># One of three FunctionDeclarations ADK builds from your functions (plus search_tickets, search_kb)</span>\n' + jsonHtml({
+    name: 'run_diagnostic',
+    description: "Run one read-only diagnostic check against a service's latest deployment.\n\nArgs:\n    service: Service name exactly as in the service catalogue.\n    check: Which check to run: \"pipeline\", \"config\" or \"dependencies\".",
+    parameters: { type: 'OBJECT', properties: { service: { type: 'STRING' }, check: { type: 'STRING', enum: ['pipeline', 'config', 'dependencies'] } }, required: ['service', 'check'] }
+  }),
+  chat: () => esc(`[msg 291] eng-104: probe still failing on all 3 new pods
+[msg 292] eng-221: is it the image pull again, like INC-2017?
+[msg 293] eng-104: no, the image pulled fine. It's readiness
+[msg 294] eng-317: orders-api is retrying a lot, could that be related?
+[msg 296] eng-221: who owns the change request for the probe?
+… every chat message since msg 1, about 55 tokens each`),
+  logs: () => esc(`[msg 275] eng-221 pasted 96 lines from kubectl describe and the pod logs:
+Warning  Unhealthy  pod/payments-api-7c9f8-2xkq  Readiness probe failed: Get "http://10.4.2.17:8080/ready": context deadline exceeded
+2026-11-28T10:41:07Z INFO  cache-warmup: loading merchant tables (step 3/9)
+2026-11-28T10:41:35Z INFO  cache-warmup: complete in 35.2s
+2026-11-28T10:41:42Z INFO  http: listening on :8080
+2026-11-28T10:41:43Z WARN  orders-api client: retry 3/5 POST /v1/payments
+… 90 more lines; each paste is about 2,400 tokens`),
+  toolout: () => '<span class="cm"># Raw search_tickets result, resent on every later call</span>\n' + jsonHtml({
+    status: 'success', service: 'payments-api', days: 7, tickets: [
+      { id: 'INC-2041', title: 'DEP-8812 rollout stuck: pods never become ready', status: 'open', priority: 'P2', opened: '2026-11-28', deployment: 'DEP-8812', resolution: null },
+      { id: 'INC-2017', title: 'ImagePullBackOff after registry credential rotation', status: 'resolved', priority: 'P3', opened: '2026-11-24', deployment: 'DEP-8790', resolution: 'Updated the imagePullSecret with the rotated credential (KB-0193).' }]
+  }) + '\n<span class="cm"># … plus run_diagnostic and search_kb results, about 1,100 tokens each</span>',
+  q: () => esc('@ops-copilot why is DEP-8812 still failing, and what do we do next?'),
+  summary: () => esc(`incident_summary (session state, rewritten after each turn):
+INC-2041 · payments-api · DEP-8812 rollout stalled at 0/3 ready.
+Verified: readiness probe times out at 30 s; start-up takes ~41 s after the new
+~35 s cache warm-up (run_diagnostic config, msg 37). KB-0207 applies.
+Ruled out: image pull (not INC-2017), dependencies healthy.
+Open: change request for a startupProbe; owner eng-104.`),
+  last10: () => esc(`[msg 291] eng-104: probe still failing on all 3 new pods
+… the last 10 chat messages only, verbatim`),
+  finding: () => '<span class="cm"># Returned by a log-analyst sub-agent that read the raw pastes in its own context</span>\n' + jsonHtml({
+    service: 'payments-api', deployment: 'DEP-8812',
+    finding: 'Each new pod finishes cache warm-up at ~35 s and listens at ~41 s; the readiness probe times out at 30 s.',
+    evidence: ['msg 175', 'msg 225', 'msg 275'], unrelated: 'orders-api retries are a symptom, not the cause'
+  }),
+  trimmed: () => '<span class="cm"># after_tool_callback kept only the latest result per check</span>\n' + jsonHtml({
+    status: 'success', service: 'payments-api', deployment: 'DEP-8812', check: 'config',
+    finding: 'readinessProbe timeoutSeconds=30 and initialDelaySeconds=0; DEP-8812 added a cache warm-up of about 35 s to start-up.'
+  }),
+  runbook: () => esc(`KB-0207 Readiness probe timeouts on cold start
+§2 Measure start-up time: compare the pod's "listening" log line with its start time.
+§3 Fix: add a startupProbe, or raise readinessProbe timeoutSeconds and
+   initialDelaySeconds above the measured start-up time, then redeploy.
+(Two of five sections; the selector skipped §1, §4 and §5.)`),
+  prefs: () => '<span class="cm"># Injected by preload_memory (the format ADK 2.15.1 uses)</span>\n' + esc(`The following content is from your previous conversations with the user.
+They may be useful for answering the user's current query.
+<PAST_CONVERSATIONS>
+Time: 2026-11-24T15:02:11+00:00
+user: Prefers kubectl commands over console steps for incident fixes.
+Time: 2026-11-24T15:03:40+00:00
+user: The payments-platform change window is Tuesday and Thursday, 14:00–16:00 UTC.
+</PAST_CONVERSATIONS>`)
+};
+
+const S = { view: 'naive', m: 300, sel: 'logs', calls: 0, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function seg(key, label, tok, color, mine, op) { return { key, label, tok, color, mine: !!mine, op: op || 1 }; }
+function segments(view, m) {
+  const t = DATA.tok, logs = Math.floor(m / 25), chat = m - logs, calls = Math.floor(m / 50) * 2;
+  if (view === 'eng') return [
+    seg('instr', 'System instruction', t.instr, 'var(--p3)', true),
+    seg('decl', 'Tool declarations (3)', t.decl, 'var(--p1)', true),
+    seg('summary', 'Running summary (state)', m > 10 ? 900 : 0, 'var(--p2)'),
+    seg('last10', `Last ${Math.min(m, 10)} messages`, Math.min(m, 10) * t.msg, 'var(--p5)'),
+    seg('finding', 'Log-analyst finding', m >= 25 ? 350 : 0, 'var(--warn)'),
+    seg('trimmed', 'Trimmed tool results', m >= 50 ? 600 : 0, 'var(--p1)', false, .55),
+    seg('runbook', 'Runbook KB-0207 §2–3', 1200, 'var(--p2)', false, .55),
+    seg('prefs', 'Team preferences (memory)', 120, 'var(--p4)'),
+    seg('q', 'User question', t.q, 'var(--p0)')
+  ].filter(s => s.tok > 0);
+  return [
+    seg('instr', 'System instruction', t.instr, 'var(--p3)', true),
+    seg('decl', 'Tool declarations (3)', t.decl, 'var(--p1)', true),
+    seg('chat', `Thread messages (${chat})`, chat * t.msg, 'var(--p5)'),
+    seg('logs', `Log pastes (${logs})`, logs * t.log, 'var(--warn)'),
+    seg('toolout', `Raw tool results (${calls})`, calls * t.toolOut, 'var(--p1)', false, .55),
+    seg('q', 'User question', t.q, 'var(--p0)')
+  ].filter(s => s.tok > 0);
+}
+const total = segs => segs.reduce((a, s) => a + s.tok, 0);
+
+function render() {
+  svg.innerHTML = '';
+  const segs = segments(S.view, S.m), tot = total(segs), x0 = 40, W = 820, k = W / DATA.scaleMax;
+  if (!segs.some(s => s.key === S.sel)) S.sel = segs[segs.length - 1].key;
+  const title = { mine: 'What you wrote, inside the naive request', naive: 'Naive agent: everything since message 1', eng: 'Engineered agent: assembled to a budget' }[S.view];
+  el('text', { x: x0, y: 22, 'font-size': 14, 'font-weight': 600, text: `${title} · message ${S.m} · ${fmt(tot)} tokens` }, svg);
+  el('rect', { x: x0, y: 34, width: W, height: 44, rx: 6, fill: 'var(--surface-2)', stroke: 'var(--border)' }, svg);
+  let x = x0;
+  segs.forEach(s => {
+    const w = Math.max(2, s.tok * k), faded = S.view === 'mine' && !s.mine;
+    const g = svgButton(el('g', {}, svg), `${s.label}: ${fmt(s.tok)} tokens`, () => select(s.key));
+    el('rect', { x, y: 34, width: w, height: 44, fill: s.color, 'fill-opacity': faded ? .15 : s.op, stroke: S.sel === s.key ? 'var(--text)' : 'var(--surface)', 'stroke-width': S.sel === s.key ? 2 : 1 }, g);
+    if (w > 58 && !faded) el('text', { x: x + w / 2, y: 61, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: '#fff', text: fmt(s.tok) }, g);
+    x += w;
+  });
+  if (S.view === 'mine') {
+    const mine = DATA.tok.instr + DATA.tok.decl, w = mine * k;
+    el('text', { x: x0 + w + 8, y: 61, 'font-size': 12.5, fill: 'var(--p3)', 'font-weight': 700, text: `◀ you wrote ${fmt(mine)} tokens (${(100 * mine / tot).toFixed(1)}%); the faded rest was assembled for you` }, svg);
+  }
+  [0, 15000, 30000, 45000, 60000].forEach(v => {
+    el('line', { x1: x0 + v * k, x2: x0 + v * k, y1: 80, y2: 86, stroke: 'var(--muted)' }, svg);
+    el('text', { x: x0 + v * k, y: 98, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: v ? `${v / 1000}k` : '0' }, svg);
+  });
+  segs.forEach((s, i) => {
+    const col = i < 5 ? 0 : 1, row = i % 5, lx = x0 + col * 430, ly = 108 + row * 23;
+    const g = svgButton(el('g', {}, svg), `Show ${s.label}`, () => select(s.key));
+    el('rect', { x: lx - 4, y: ly, width: 410, height: 21, rx: 5, fill: S.sel === s.key ? 'var(--accent-soft)' : 'transparent', stroke: 'none' }, g);
+    el('rect', { x: lx + 2, y: ly + 5, width: 11, height: 11, rx: 3, fill: s.color, 'fill-opacity': s.op }, g);
+    el('text', { x: lx + 20, y: ly + 15, 'font-size': 12.5, text: s.label }, g);
+    el('text', { x: lx + 400, y: ly + 15, 'text-anchor': 'end', 'font-size': 12, class: 'muted', text: `${fmt(s.tok)} · ${(100 * s.tok / tot).toFixed(1)}%` }, g);
+  });
+  const boxes = [[40, 'Sources', 'your code, the session, memory', 'var(--p1)'], [340, 'ADK flow', 'rebuilds the LlmRequest for this call', 'var(--p3)'], [640, 'Gemini', 'stateless: reads only this request', 'var(--p3)']];
+  boxes.forEach(([bx, h, sub, c], i) => {
+    el('rect', { x: bx, y: 252, width: 220, height: 54, rx: 10, fill: 'var(--surface)', stroke: c, 'stroke-width': 1.5 }, svg);
+    el('text', { x: bx + 110, y: 274, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, text: h }, svg);
+    el('text', { x: bx + 110, y: 293, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: sub }, svg);
+    if (i < 2) el('path', { d: `M${bx + 226} 279 h68`, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)' }, svg);
+  });
+  const defs = el('defs', {}, svg), mk = el('marker', { id: 'ah', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, defs);
+  el('path', { d: 'M0 0 L10 5 L0 10 z', fill: 'var(--muted)' }, mk);
+  el('text', { x: 860, y: 322, 'text-anchor': 'end', 'font-size': 11, class: 'muted', text: `calls sent so far: ${S.calls}` }, svg);
+  renderStats(segs, tot);
+  showSample();
+}
+
+function renderStats(segs, tot) {
+  const mine = DATA.tok.instr + DATA.tok.decl, big = segs.slice().sort((a, b) => b.tok - a.tok)[0];
+  const naive = total(segments('naive', S.m)), eng = total(segments('eng', S.m));
+  const cost = tot * 1000 * DATA.rate / 1e6;
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${fmt(tot)}</b><span>input tokens this call</span></div>` +
+    `<div class="stat"><b>${(100 * mine / tot).toFixed(1)}%</b><span>written by you</span></div>` +
+    `<div class="stat"><b>${(100 * big.tok / tot).toFixed(0)}%</b><span>largest: ${esc(big.label)}</span></div>` +
+    `<div class="stat"><b>$${cost.toFixed(2)}</b><span>per 1,000 calls (illustrative)</span></div>` +
+    `<div class="stat"><b>${(naive / eng).toFixed(1)}×</b><span>naive ÷ engineered</span></div>`;
+  const note = document.getElementById('note');
+  if (S.view === 'mine') {
+    note.className = 'note';
+    note.innerHTML = `Prompt engineering polishes these <b>${fmt(mine)}</b> tokens. At message ${S.m} they are <b>${(100 * mine / tot).toFixed(1)}%</b> of what Gemini reads; ADK assembled the other ${(100 - 100 * mine / tot).toFixed(1)}% from the session and your tools.`;
+  } else if (S.view === 'naive') {
+    note.className = S.m >= 150 ? 'note bad' : 'note warn';
+    note.innerHTML = `Every message, log paste and tool result since message 1 is resent on <b>every</b> call. ${S.m >= 25 ? `Log pastes are ${(100 * segments('naive', S.m).find(s => s.key === 'logs').tok / tot).toFixed(0)}% of the request and mostly noise.` : 'Early on this looks harmless.'}`;
+  } else {
+    note.className = naive < eng ? 'note warn' : 'note ok';
+    note.innerHTML = naive < eng ? `At message ${S.m} the engineered request (<b>${fmt(tot)}</b> tokens) is <i>larger</i> than the naive one: it always carries two runbook sections and the team preferences. The saving appears as the thread grows; drag the slider right.` : `The engineered agent sends <b>${fmt(tot)}</b> tokens: a running summary instead of the thread, one finding instead of raw logs, trimmed tool results and two runbook sections. That is <b>${(naive / eng).toFixed(1)}×</b> smaller than the naive request at the same point (Topic 3 builds it).`;
+  }
+}
+
+function showSample() {
+  const s = segments(S.view, S.m).find(x => x.key === S.sel);
+  document.getElementById('sampleTitle').textContent = `Segment contents · ${s.label} · ${fmt(s.tok)} tokens`;
+  document.getElementById('sample').innerHTML = SAMPLE[s.key]();
+}
+function select(key) { S.sel = key; render(); }
+
+async function send() {
+  if (S.busy) return;
+  S.busy = true;
+  const tot = total(segments(S.view, S.m));
+  const pk = el('g', {}, svg);
+  el('rect', { x: -44, y: -12, width: 88, height: 24, rx: 12, fill: 'var(--accent)' }, pk);
+  el('text', { x: 0, y: 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: '#fff', text: `${fmt(tot)} tok` }, pk);
+  await tween(pk, 150, 236, 450, 236, 600);
+  await tween(pk, 450, 236, 750, 236, 600);
+  S.calls++;
+  S.busy = false;
+  render();
+  logLine(logEl, `Call ${S.calls} at message ${S.m} (${DATA.views.find(v => v[0] === S.view)[1].toLowerCase()}): <b>${fmt(tot)}</b> input tokens. Gemini starts from zero; the next call resends all of it plus anything new.`, true);
+}
+
+const viewSeg = document.getElementById('viewSeg');
+DATA.views.forEach(([k, label]) => {
+  const b = document.createElement('button');
+  b.textContent = label; b.dataset.k = k;
+  b.onclick = () => {
+    S.view = k;
+    viewSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k));
+    if (k === 'mine') S.sel = 'instr';
+    render();
+    logLine(logEl, `View: ${label} · ${fmt(total(segments(k, S.m)))} tokens at message ${S.m}`);
+  };
+  b.setAttribute('aria-pressed', k === S.view);
+  viewSeg.appendChild(b);
+});
+document.getElementById('msg').oninput = e => {
+  S.m = +e.target.value;
+  document.getElementById('msgVal').textContent = S.m;
+  render();
+};
+document.getElementById('msg').onchange = () => logLine(logEl, `Message ${S.m}: naive ${fmt(total(segments('naive', S.m)))} tokens · engineered ${fmt(total(segments('eng', S.m)))} tokens`);
+document.getElementById('sendBtn').onclick = send;
+render();
+logLine(logEl, 'INC-2041 thread loaded: 300 messages, 12 log pastes, 12 raw tool results. Pick a view, then send a call.');
+
+renderQuiz('quiz', [
+  { q: 'Which statement best describes the shift from prompt engineering to context engineering?',
+    options: ['Context engineering means writing a longer, more detailed system instruction',
+      'On every model call you decide which instruction, history, tool results, memory and retrieved text go into the window, not just how the instruction is worded',
+      'Context engineering is a Gemini feature that the model switches on automatically',
+      'It applies only to retrieval systems, not to agents'],
+    answer: 1,
+    explain: 'The instruction is one segment among many. The request is rebuilt every call from sources that change every turn, so the engineering work is choosing and shaping all of them.' },
+  { q: 'At message 300, about what share of the naive request is the text you wrote yourself (instruction plus tool declarations)?',
+    options: ['About 1.7%', 'About 17%', 'About half', 'Almost all of it'],
+    answer: 0,
+    explain: '1,030 of 58,910 tokens. The rest is chat history, log pastes and raw tool results that ADK replays from the session. Polishing the instruction cannot fix what the other 98% does.' },
+  { q: 'A teammate says: “Gemini already saw messages 1–290 on earlier calls, so we only need to send the new ones.” What is wrong with this?',
+    options: ['Nothing; Gemini keeps a per-session cache of earlier calls',
+      'The model is stateless: every call starts from zero, so anything left out of the request does not exist for that call',
+      'It is only wrong when context caching is turned off',
+      'Gemini remembers earlier calls, but only for 24 hours'],
+    answer: 1,
+    explain: 'ADK replays the session events into each request precisely because the model keeps no memory between calls. Context caching (Topic 5) changes the price of a repeated prefix, not what the model can see.' },
+  { q: 'The naive agent is too expensive at message 300. Which single change removes the most tokens?',
+    options: ['Halve the system instruction', 'Remove the tool declarations',
+      'Replace the 12 raw log pastes with one log-analyst finding', 'Shorten the user question'],
+    answer: 2,
+    explain: 'The log pastes are 28,800 tokens (49% of the request), and a finding is 350. Halving the instruction saves 325 tokens, and removing the tool declarations breaks tool calling. Measure the composition before you cut.' },
+  { q: 'At message 300, about how much smaller is the engineered request than the naive one?',
+    options: ['About 2×', 'About 5×', 'About 12×', 'About 50×'],
+    answer: 2,
+    explain: '58,910 ÷ 4,790 ≈ 12.3. The engineered agent keeps a running summary, the last 10 messages, one finding, trimmed results, two runbook sections and the team preferences, so it still carries everything the answer needs.' }
+]);
+</script>
+</body>
+</html>

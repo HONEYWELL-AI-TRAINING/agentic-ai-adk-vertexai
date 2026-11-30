@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context budgeting: write, select, compress, isolate</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .slot { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin: 8px 0; }
+  .slot .seg button { font-size: 13px; padding: 6px 10px; }
+  .slot .seg button small { display: block; font-size: 11px; opacity: .8; }
+  @media (max-width: 560px) { .slot { grid-template-columns: 1fr; } }
+  #mix td:nth-child(n+3) { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 2 · Context Engineering &amp; Memory</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Context budgeting by token cost and quality contribution: write, select, compress, isolate</h1>
+  <p class="lede">Every item in the window costs tokens on every call and earns some quality, and the two are barely related.
+    Here you pack the window for the INC-2041 question at message 300. Each slot offers the naive choice and choices built
+    with the four techniques. Start from <b>Naive</b>, change one slot at a time and watch your point move on the
+    cost–quality chart. Then tighten the budget and let the optimiser choose.</p>
+
+  <div class="card">
+    <div id="slots"></div>
+    <div class="controls">
+      <label class="range">Budget per call <input type="range" id="budget" min="2000" max="64000" step="250" value="8000" aria-label="Token budget per call"> <b id="budgetVal">8,000</b></label>
+      <button id="naiveBtn">Naive</button>
+      <button id="engBtn">Engineered</button>
+      <button class="primary" id="optBtn">Optimise within budget</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 340" role="img" aria-label="Composition of the current window, and a scatter of all 288 configurations by tokens and quality with the budget line and the best-value frontier"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="table-wrap" style="margin-top:10px"><table id="mix"></table></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Quality is a 0–100 score: a base of 40 plus each item's
+      contribution, measured by removing it from the window and re-running a question set (ablation), minus a rot penalty as the
+      window grows (−2 above 8k tokens, −5 above 16k, −8 above 32k, −12 above 64k). The rate is an illustrative $0.50 per
+      1M input tokens. Fixed in every configuration: the instruction (650), tool declarations (380) and the question (40).</p>
+  </div>
+
+  <h2>The four techniques</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Technique</th><th>What it does</th><th>ADK mechanism</th><th>In INC-2041</th><th>Risk</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill tech">write</span></td><td>Saves information outside the window for later turns</td><td><code>output_key</code>, <code>tool_context.state[…]</code>, artefacts, <code>add_session_to_memory()</code></td><td>The running <code>incident_summary</code>; team preferences in Memory Bank</td><td>Poisoned state if you write guesses (Topic 2)</td></tr>
+        <tr><td><span class="pill tech">select</span></td><td>Pulls back in only what this call needs</td><td><code>{state}</code> templates, <code>preload_memory</code> / <code>load_memory</code>, retrieval tools that return sections</td><td>The last 10 messages; KB-0207 §2–3 instead of five articles</td><td>Missing a fact the answer needed</td></tr>
+        <tr><td><span class="pill tech">compress</span></td><td>Keeps the meaning in fewer tokens</td><td><code>EventsCompactionConfig</code>, trimming in <code>after_tool_callback</code></td><td>Error lines instead of log pastes; the latest result per check</td><td>Lossy: a summary can drop the one detail that mattered</td></tr>
+        <tr><td><span class="pill tech">isolate</span></td><td>Splits work across separate context windows</td><td>A sub-agent via <code>AgentTool</code>, with <code>include_contents='none'</code>; <code>temp:</code> state</td><td>A log-analyst sub-agent reads the pastes and returns one finding</td><td>Extra calls and hand-off design; tokens move, they do not vanish</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="margin:16px 0 6px">The Solution Build's <b>context policy</b> writes these choices down so callbacks can enforce them. This is
+    your own configuration, not an ADK API:</p>
+  <pre class="code"><span class="cm"># context_policy.py: read by your before_model_callback and after_tool_callback</span>
+CONTEXT_POLICY = {
+    <span class="st">"budget_tokens"</span>: 8000,                                  <span class="cm"># hard cap per model call</span>
+    <span class="st">"history"</span>: {<span class="st">"mode"</span>: <span class="st">"summary+last_n"</span>, <span class="st">"last_n"</span>: 10},        <span class="cm"># write + compress + select</span>
+    <span class="st">"tool_results"</span>: {<span class="st">"keep"</span>: <span class="st">"latest_per_check"</span>, <span class="st">"max_tokens_each"</span>: 300},
+    <span class="st">"logs"</span>: {<span class="st">"mode"</span>: <span class="st">"isolate"</span>, <span class="st">"agent"</span>: <span class="st">"log_analyst"</span>},
+    <span class="st">"runbooks"</span>: {<span class="st">"mode"</span>: <span class="st">"sections"</span>, <span class="st">"top_k"</span>: 2},
+    <span class="st">"memory"</span>: {<span class="st">"tool"</span>: <span class="st">"preload_memory"</span>, <span class="st">"scopes"</span>: [<span class="st">"user"</span>, <span class="st">"team"</span>]},
+}</pre>
+  <div class="callout"><b>Production baseline:</b> give every model call a token budget, and measure each context item's
+    quality contribution by ablation on a fixed question set (the Module 1 benchmark is the start of one). Cut by value per
+    token, not by size alone: the largest item here is also the least valuable per token.</div>
+  <div class="callout warn"><b>Common trap:</b> assuming isolation makes tokens free. The log-analyst sub-agent still reads
+    about 29,000 tokens in its own call. What you save is resending them on every later call of the main agent.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-context-failures.html"><small>← Previous</small>How context fails</a>
+    <a class="next" href="04-session-vs-memory.html"><small>Next →</small>Session state vs long-term memory</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative ablation data for the INC-2041 question at message 300. Synthetic; no live model.
+const DATA = {
+  fixed: 1070, base: 40, rate: 0.50,
+  slots: [
+    { id: 'A', name: 'History', color: 'var(--p5)', opts: [
+      { id: 'full', label: 'Full thread', tok: 15840, q: 14, tech: [] },
+      { id: 'last10', label: 'Last 10 messages', tok: 550, q: 8, tech: ['select'] },
+      { id: 'summary', label: 'Summary + last 10', tok: 1450, q: 15, tech: ['write', 'compress', 'select'] },
+      { id: 'none', label: 'None', tok: 0, q: 0, tech: [] }] },
+    { id: 'B', name: 'Logs', color: 'var(--warn)', opts: [
+      { id: 'raw', label: '12 raw pastes', tok: 28800, q: 4, tech: [] },
+      { id: 'errors', label: 'Error lines only', tok: 1400, q: 7, tech: ['compress'] },
+      { id: 'sub', label: 'Sub-agent finding', tok: 350, q: 8, tech: ['isolate'], off: 29150 },
+      { id: 'none', label: 'None', tok: 0, q: 0, tech: [] }] },
+    { id: 'C', name: 'Tool results', color: 'var(--p1)', opts: [
+      { id: 'raw', label: 'All 12 raw', tok: 13200, q: 9, tech: [] },
+      { id: 'trim', label: 'Latest per check', tok: 600, q: 9, tech: ['compress', 'select'] },
+      { id: 'none', label: 'None', tok: 0, q: 2, tech: [] }] },
+    { id: 'D', name: 'Runbook', color: 'var(--p2)', opts: [
+      { id: 'none', label: 'None', tok: 0, q: 0, tech: [] },
+      { id: 'all', label: 'All 5 KB articles', tok: 6200, q: 8, tech: [] },
+      { id: 'sec', label: 'KB-0207 §2–3', tok: 1200, q: 10, tech: ['select'] }] },
+    { id: 'E', name: 'Memory', color: 'var(--p4)', opts: [
+      { id: 'none', label: 'None', tok: 0, q: 0, tech: [] },
+      { id: 'prefs', label: 'Team preferences', tok: 120, q: 5, tech: ['write', 'select'] }] }
+  ],
+  naive: ['full', 'raw', 'raw', 'none', 'none'],
+  eng: ['summary', 'sub', 'trim', 'sec', 'prefs']
+};
+const S = { pick: DATA.naive.slice(), budget: 8000 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+const opt = (i, id) => DATA.slots[i].opts.find(o => o.id === id);
+function penalty(t) { return t > 64000 ? 12 : t > 32000 ? 8 : t > 16000 ? 5 : t > 8000 ? 2 : 0; }
+function evaluate(pick) {
+  const items = pick.map((id, i) => opt(i, id));
+  const tok = DATA.fixed + items.reduce((a, o) => a + o.tok, 0);
+  const q = DATA.base + items.reduce((a, o) => a + o.q, 0) - penalty(tok);
+  return { tok, q, off: items.reduce((a, o) => a + (o.off || 0), 0) };
+}
+const ALL = [];
+(function enumerate(i, acc) {
+  if (i === DATA.slots.length) { ALL.push({ pick: acc.slice(), ...evaluate(acc) }); return; }
+  DATA.slots[i].opts.forEach(o => { acc.push(o.id); enumerate(i + 1, acc); acc.pop(); });
+})(0, []);
+const FRONTIER = ALL.filter(a => !ALL.some(b => (b.tok <= a.tok && b.q > a.q) || (b.tok < a.tok && b.q >= a.q)))
+  .sort((a, b) => a.tok - b.tok).filter((a, i, arr) => !i || a.tok !== arr[i - 1].tok);
+function best(budget) {
+  return ALL.filter(a => a.tok <= budget).sort((a, b) => b.q - a.q || a.tok - b.tok)[0];
+}
+
+const X = t => 70 + 800 * Math.log2(Math.max(1000, t) / 1000) / 6;
+const Y = q => 306 - (q - 40) / 50 * 220;
+
+function render() {
+  svg.innerHTML = '';
+  const cur = evaluate(S.pick), nv = evaluate(DATA.naive), en = evaluate(DATA.eng);
+  el('text', { x: 20, y: 18, 'font-size': 12, 'font-weight': 600, text: `Current window · ${fmt(cur.tok)} tokens` }, svg);
+  let x = 20; const W = 860, parts = [{ tok: DATA.fixed, color: 'var(--p3)', name: 'Fixed' }].concat(S.pick.map((id, i) => ({ tok: opt(i, id).tok, color: DATA.slots[i].color, name: DATA.slots[i].name })));
+  parts.forEach(p => { if (!p.tok) return; const w = W * p.tok / cur.tok;
+    el('rect', { x, y: 26, width: Math.max(1, w - 1), height: 22, rx: 3, fill: p.color }, svg);
+    if (w > 70) el('text', { x: x + 6, y: 41, 'font-size': 11, 'font-weight': 600, fill: '#fff', text: `${p.name} ${fmt(p.tok)}` }, svg);
+    x += w; });
+  [40, 50, 60, 70, 80, 90].forEach(q => { el('line', { x1: 70, x2: 870, y1: Y(q), y2: Y(q), stroke: 'var(--border)' }, svg);
+    el('text', { x: 62, y: Y(q) + 4, 'text-anchor': 'end', 'font-size': 11, class: 'muted', text: q }, svg); });
+  [1000, 2000, 4000, 8000, 16000, 32000, 64000].forEach(t => el('text', { x: X(t), y: 324, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: `${t / 1000}k` }, svg));
+  el('text', { x: 470, y: 338, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'tokens per call (log scale) →' }, svg);
+  el('text', { x: 16, y: 72, 'font-size': 11, class: 'muted', text: 'quality' }, svg);
+  const bx = X(S.budget);
+  el('rect', { x: bx, y: 76, width: 870 - bx, height: 232, fill: 'var(--bad-soft)', opacity: .5 }, svg);
+  el('line', { x1: bx, x2: bx, y1: 70, y2: 308, stroke: 'var(--warn)', 'stroke-width': 2, 'stroke-dasharray': '5 4' }, svg);
+  el('text', { x: bx + (bx > 760 ? -6 : 6), y: 84, 'text-anchor': bx > 760 ? 'end' : 'start', 'font-size': 11, fill: 'var(--warn)', 'font-weight': 600, text: `budget ${fmt(S.budget)}` }, svg);
+  ALL.forEach(a => el('circle', { cx: X(a.tok), cy: Y(a.q), r: 3, fill: 'var(--muted)', 'fill-opacity': .35 }, svg));
+  el('path', { d: FRONTIER.map((a, i) => (i ? 'L' : 'M') + X(a.tok).toFixed(1) + ' ' + Y(a.q).toFixed(1)).join(' '), fill: 'none', stroke: 'var(--ok)', 'stroke-width': 1.5 }, svg);
+  FRONTIER.forEach(a => {
+    const g = svgButton(el('g', {}, svg), `Load frontier configuration: ${fmt(a.tok)} tokens, quality ${a.q}`, () => { S.pick = a.pick.slice(); sync(); logLine(logEl, `Loaded a frontier point: ${fmt(a.tok)} tokens, quality ${a.q}`); });
+    el('circle', { cx: X(a.tok), cy: Y(a.q), r: 6, fill: 'var(--ok)', 'fill-opacity': .25, stroke: 'var(--ok)' }, g);
+  });
+  [[nv, 'naive', 'var(--bad)'], [en, 'engineered', 'var(--ok)']].forEach(([p, name, c]) => {
+    el('text', { x: X(p.tok), y: Y(p.q) + 20, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: c, text: name }, svg);
+  });
+  el('circle', { cx: X(cur.tok), cy: Y(cur.q), r: 9, fill: 'var(--accent)', stroke: 'var(--surface)', 'stroke-width': 2.5 }, svg);
+  el('text', { x: X(cur.tok) + (cur.tok > 30000 ? -14 : 14), y: Y(cur.q) - 10, 'text-anchor': cur.tok > 30000 ? 'end' : 'start', 'font-size': 12, 'font-weight': 700, text: `you: ${fmt(cur.tok)} · ${cur.q}` }, svg);
+  renderStats(cur, nv);
+}
+
+function renderStats(cur, nv) {
+  const over = cur.tok > S.budget, b = best(S.budget);
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${fmt(cur.tok)}</b><span>tokens per call</span></div>` +
+    `<div class="stat"><b>${cur.q}</b><span>quality (illustrative)</span></div>` +
+    `<div class="stat"><b>${(cur.q / (cur.tok / 1000)).toFixed(1)}</b><span>quality per 1k tokens</span></div>` +
+    `<div class="stat"><b>$${(cur.tok * 1000 * DATA.rate / 1e6).toFixed(2)}</b><span>per 1,000 calls</span></div>` +
+    `<div class="stat"><b>${fmt(cur.off)}</b><span>off-window tokens (sub-agent, once)</span></div>`;
+  const note = document.getElementById('note');
+  note.className = over ? 'note bad' : cur.q >= b.q ? 'note ok' : 'note warn';
+  note.innerHTML = over ? `<b>Over budget</b> by ${fmt(cur.tok - S.budget)} tokens. The best configuration within ${fmt(S.budget)} scores <b>${b ? b.q : '—'}</b> with ${b ? fmt(b.tok) : '—'} tokens.` :
+    cur.q >= b.q ? `Within budget, and as good as anything that fits: <b>${cur.q}</b> with ${fmt(cur.tok)} tokens (${(100 * cur.tok / nv.tok).toFixed(0)}% of the naive window).` :
+    `Within budget, but <b>${b.q - cur.q}</b> points below the best that fits (${b.q} with ${fmt(b.tok)} tokens). Try the optimiser.`;
+  const rows = S.pick.map((id, i) => { const o = opt(i, id); return `<tr><td>${DATA.slots[i].name}</td><td>${o.label}</td><td>${fmt(o.tok)}</td><td>+${o.q}</td><td>${o.tok ? (o.q / (o.tok / 1000)).toFixed(1) : '—'}</td><td>${o.tech.map(t => `<span class="pill tech">${t}</span>`).join(' ') || '<span style="color:var(--muted)">naive</span>'}</td></tr>`; }).join('');
+  document.getElementById('mix').innerHTML = `<thead><tr><th>Slot</th><th>Choice</th><th>Tokens</th><th>Quality</th><th>Quality per 1k</th><th>Technique</th></tr></thead><tbody>${rows}<tr><td>Fixed</td><td>Instruction, tool declarations, question</td><td>${fmt(DATA.fixed)}</td><td>base ${DATA.base}</td><td></td><td></td></tr><tr><td>Rot penalty</td><td>Window size ${fmt(cur.tok)}</td><td></td><td>−${penalty(cur.tok)}</td><td></td><td></td></tr></tbody>`;
+}
+
+function sync() {
+  document.querySelectorAll('#slots .seg').forEach((seg, i) => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === S.pick[i])));
+  render();
+}
+
+const slotsEl = document.getElementById('slots');
+DATA.slots.forEach((slot, i) => {
+  const row = document.createElement('div'); row.className = 'slot';
+  row.innerHTML = `<span class="ctl-label"><b style="color:${slot.color}">■</b> ${slot.name}</span>`;
+  const seg = document.createElement('div'); seg.className = 'seg'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', slot.name);
+  slot.opts.forEach(o => {
+    const b = document.createElement('button'); b.dataset.id = o.id;
+    b.innerHTML = `${o.label}<small>${fmt(o.tok)} tok · +${o.q}</small>`;
+    b.onclick = () => {
+      const before = evaluate(S.pick);
+      S.pick[i] = o.id; sync();
+      const after = evaluate(S.pick);
+      logLine(logEl, `${slot.name} → ${o.label}${o.tech.length ? ' (' + o.tech.join(', ') + ')' : ''}: ${fmt(before.tok)} → <b>${fmt(after.tok)}</b> tokens, quality ${before.q} → <b>${after.q}</b>`, after.q > before.q);
+    };
+    seg.appendChild(b);
+  });
+  row.appendChild(seg); slotsEl.appendChild(row);
+});
+document.getElementById('budget').oninput = e => { S.budget = +e.target.value; document.getElementById('budgetVal').textContent = fmt(S.budget); render(); };
+document.getElementById('budget').onchange = () => { const b = best(S.budget); logLine(logEl, `Budget ${fmt(S.budget)}: best that fits scores ${b ? b.q : '—'} with ${b ? fmt(b.tok) : '—'} tokens`); };
+document.getElementById('naiveBtn').onclick = () => { S.pick = DATA.naive.slice(); sync(); logLine(logEl, `Naive: ${fmt(evaluate(S.pick).tok)} tokens, quality ${evaluate(S.pick).q}`); };
+document.getElementById('engBtn').onclick = () => { S.pick = DATA.eng.slice(); sync(); logLine(logEl, `Engineered: ${fmt(evaluate(S.pick).tok)} tokens, quality ${evaluate(S.pick).q}`, true); };
+document.getElementById('optBtn').onclick = () => {
+  const b = best(S.budget);
+  if (!b) { logLine(logEl, 'Nothing fits this budget.', true); return; }
+  S.pick = b.pick.slice(); sync();
+  logLine(logEl, `Optimiser (budget ${fmt(S.budget)}): ${S.pick.map((id, i) => DATA.slots[i].name + '=' + opt(i, id).label).join(', ')} → <b>${fmt(b.tok)}</b> tokens, quality <b>${b.q}</b>`, true);
+};
+sync();
+logLine(logEl, `${ALL.length} configurations scored. You start from the naive window: ${fmt(evaluate(S.pick).tok)} tokens, quality ${evaluate(S.pick).q}.`);
+
+renderQuiz('quiz', [
+  { q: 'A log-analyst sub-agent reads the raw log pastes in its own context and returns one 350-token finding to the main agent. Which technique is this?',
+    options: ['Write', 'Select', 'Compress', 'Isolate'],
+    answer: 3,
+    explain: 'Isolation splits work across separate context windows. The sub-agent’s window holds the noisy logs, and the main agent’s window holds only the result. The finding is also a compression, but what makes it work is the separate window.' },
+  { q: 'Compared with the naive window, what does the engineered configuration achieve?',
+    options: ['The same quality with half the tokens', 'About 8% of the tokens and 28 points more quality (87 vs 59)',
+      'More tokens but higher quality', 'Fewer tokens at the cost of 10 points of quality'],
+    answer: 1,
+    explain: '4,790 vs 58,910 tokens, and 87 vs 59. The naive window pays for low-value bulk (raw logs at 0.1 points per 1k tokens) and also takes the rot penalty for its size.' },
+  { q: 'You set the budget to 4,000 tokens and press Optimise. What does it give up compared with the engineered configuration?',
+    options: ['The runbook sections', 'The team preferences',
+      'The running summary: it keeps only the last 10 messages and everything else, and scores 80', 'The trimmed tool results'],
+    answer: 2,
+    explain: 'The engineered set needs 4,790 tokens. Dropping the 900-token summary costs 7 points (80 with 3,890 tokens), which is cheaper than losing the runbook sections (10 points) or the tool results (7 points and still over budget with the summary).' },
+  { q: 'Why does the naive window score lower than windows with far less context?',
+    options: ['The model ignores anything after the first 32k tokens',
+      'Bulk items add little quality per token, and the larger window takes a bigger rot penalty',
+      'Naive windows are truncated by ADK', 'Raw tool results are invalid JSON'],
+    answer: 1,
+    explain: 'More context is not more quality. 28,800 tokens of raw logs add 4 points, while the 350-token finding adds 8, and the size of the window costs another 8 points of rot (Topic 2).' },
+  { q: 'With the sub-agent finding selected, how many tokens does the logs work really cost?',
+    options: ['350: the finding is all that is ever read', 'About 29,150 in the sub-agent’s own call, once, plus 350 in every main-agent call',
+      'Nothing; sub-agents run free of charge', '28,800 in every main-agent call, as before'],
+    answer: 1,
+    explain: 'Isolation moves tokens; it does not delete them. The sub-agent still reads the pastes, but once and outside the main window, which is resent on every later call of the main agent.' }
+]);
+</script>
+</body>
+</html>

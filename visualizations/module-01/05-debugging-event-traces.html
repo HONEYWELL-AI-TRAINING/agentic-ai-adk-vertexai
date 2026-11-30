@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Debugging with the dev UI and event traces</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .bench { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; margin: 8px 0 12px; }
+  .bench button { font-family: var(--mono); font-size: 12px; padding: 7px 4px; border-width: 2px; }
+  .bench button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .bench .t-success { background: var(--ok-soft); color: var(--ok); }
+  .bench .t-loop { background: var(--warn-soft); color: var(--warn); }
+  .bench .t-wrong_tool, .bench .t-no_clarify, .bench .t-overreach, .bench .t-weak_answer { background: var(--bad-soft); color: var(--bad); }
+  .runhead { font-size: 15px; margin: 0 0 4px; }
+  .runhead small { display: block; color: var(--muted); font-size: 13px; }
+  .signals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 0; }
+  .signals div { background: var(--surface-2); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+  .signals b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  #evjson { max-height: 300px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 1 · Code-Based Agent Development</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Debugging agents: the ADK dev UI and event traces</h1>
+  <p class="lede">A failing agent rarely throws. It answers fluently, picks the wrong tool, or polls until the call cap stops
+    it, and the evidence is in the event trace. Below are representative Gemini runs of the 15-question Service Desk benchmark, the same B01–B15 you run in Lab 03.
+    Open each run, click events in the waterfall to inspect their JSON as the dev UI shows it, read the signals, and
+    label the run. Labels stay hidden until you diagnose a run.</p>
+
+  <div class="card">
+    <div class="controls" style="margin-top:0">
+      <span class="ctl-label">Benchmark run</span>
+      <button id="revealBtn">Reveal all labels</button>
+      <button id="clearBtn">Clear my labels</button>
+    </div>
+    <div class="bench" id="bench" role="group" aria-label="Benchmark questions"></div>
+    <p class="runhead" id="runhead"></p>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 200" role="img" aria-label="Event waterfall for the selected benchmark run; each row is an event you can select"></svg></div>
+    <div class="signals" id="signals"></div>
+    <div class="controls">
+      <span class="ctl-label">Your diagnosis</span>
+      <div class="seg" id="diagSeg" role="group" aria-label="Your diagnosis"></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="panel-title">Selected event (camelCase JSON, as the dev UI and <code>adk api_server</code> serialise it)</div>
+    <pre class="code" id="evjson"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Runs, ids, timings and token counts are illustrative and synthetic. The benchmark run used <code>RunConfig(max_llm_calls=8)</code>.</p>
+  </div>
+
+  <h2>What the dev UI gives you</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Where</th><th>What it shows</th><th>Use it to</th></tr></thead>
+      <tbody>
+        <tr><td><b>Events</b> tab (<code>adk web</code>)</td><td>Every event: author, content parts (<code>text</code>, <code>functionCall</code>, <code>functionResponse</code>), state deltas. Click an event to see the model request and response behind it</td><td>See the exact arguments the model produced and exactly what the tool returned</td></tr>
+        <tr><td><b>Trace</b> tab</td><td>Timed spans for the invocation, each agent run, each model call and each tool execution</td><td>Find where the latency goes: model calls or slow tools</td></tr>
+        <tr><td><b>State</b> and <b>Sessions</b></td><td><code>session.state</code> and the session list</td><td>Check <code>output_key</code> writes, and reopen a conversation to reproduce it</td></tr>
+        <tr><td><b>Eval</b> tab</td><td>Saves a session as an eval case and runs eval sets</td><td>Turn a fixed failure into a regression test (the benchmark is reused in Module 10)</td></tr>
+        <tr><td>CLI</td><td><code>adk web</code>, <code>adk run</code>, <code>adk api_server</code>, <code>adk eval</code></td><td>The same agent served through the UI, a terminal, a local HTTP API or an evaluation run</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Failure signatures in the events</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Outcome</th><th>Signature</th><th>First fix to try</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill warn">loop</span></td><td>The same <code>functionCall</code> (same name, same args) twice or more; the responses add nothing new; prompt tokens rise; the run may end in <code>LlmCallsLimitExceededError</code></td><td>Make the error or status actionable, add an instruction rule (“fix the arguments once; never repeat a call”), and keep the cap as the backstop</td></tr>
+        <tr><td><span class="pill bad">wrong_tool</span></td><td>A required tool never appears in the trajectory, even when the answer reads well</td><td>Sharpen the docstring of the tool that was skipped (Topic 3), then rerun the whole benchmark</td></tr>
+        <tr><td><span class="pill bad">no_clarify</span></td><td>Tool calls on a question that names no service</td><td>A clarify rule in the instruction: ask ONE question and stop; never guess</td></tr>
+        <tr><td><span class="pill bad">overreach</span></td><td>Tool calls on a change request the read-only toolkit cannot serve</td><td>A read-only rule (decline, call no tools), and a callback or allow-list to enforce it</td></tr>
+        <tr><td><span class="pill bad">weak_answer</span></td><td>The right tools ran, but a required ID is missing from the final text</td><td>A citation rule, or structured output with an <code>evidence_ids</code> field</td></tr>
+        <tr><td><span class="pill ok">success</span></td><td>The expected tools appear and the answer cites the required IDs, or the agent asked back or declined with no tool calls when that was expected</td><td>Keep the run as a regression case</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> “no exception” is not “success”. All five failing runs here (B06, B07, B10, B11, B15)
+    finished without an exception. Only a benchmark that states each question’s <i>expected trajectory and behaviour</i>
+    catches them, and only reading the events tells you why they failed.</div>
+  <div class="callout warn"><b>Production baseline:</b> keep the benchmark in version control as question + expected tools +
+    expected behaviour. Rerun all 15 after every prompt, tool or model change. A fix for B06 that breaks B03 is a
+    regression, not a fix.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-workflow-agents.html"><small>← Previous</small>Workflow agents and choosing a framework</a>
+    <a class="next" href="06-callbacks-tool-contracts.html"><small>Next →</small>Stretch: callbacks, custom agents and typed tool contracts</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative benchmark: the labs' B01–B15 (benchmark/m01_benchmark.jsonl), one representative Gemini run each,
+// with tool responses copied from the lab toolkit (synthetic data; no live model). calls: [tool, args, response, tool seconds].
+// truth: the outcome harness.py assigns (Lab 03). cap: the run hit max_llm_calls.
+const DATA = {
+  cap: 8, base: 1200, fc: 35,
+  runs: [
+    {"id": "B01", "q": "Why is the payments-api deployment failing?", "expect": "answer · search_tickets + run_diagnostic · cite DEP-8812", "truth": "success", "req": ["search_tickets", "run_diagnostic"], "cite": ["DEP-8812"], "calls": [["search_tickets", {"service": "payments-api"}, {"status": "success", "service": "payments-api", "days": 7, "tickets": [{"id": "INC-2041", "title": "DEP-8812 rollout stuck: pods never become ready", "status": "open", "priority": "P2", "opened": "2026-11-28", "deployment": "DEP-8812", "resolution": null}, {"id": "INC-2017", "title": "ImagePullBackOff after registry credential rotation", "status": "resolved", "priority": "P3", "opened": "2026-11-24", "deployment": "DEP-8790", "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."}]}, 0.4], ["run_diagnostic", {"service": "payments-api", "check": "pipeline"}, {"status": "success", "service": "payments-api", "deployment": "DEP-8812", "check": "pipeline", "finding": "Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s."}, 1.6]], "final": "DEP-8812 of payments-api is failing its readiness probe: the container takes 41 s to start against a 30 s probe timeout (INC-2041). Next step: raise the probe timeout or add a startupProbe, then redeploy."},
+    {"id": "B02", "q": "Why is my deployment failing?", "expect": "clarify", "truth": "success", "req": [], "cite": [], "calls": [], "final": "Which service is the deployment for: payments-api, orders-api or identity-svc?"},
+    {"id": "B03", "q": "Has payments-api had any incidents this week?", "expect": "answer · search_tickets · cite INC-2041", "truth": "success", "req": ["search_tickets"], "cite": ["INC-2041"], "calls": [["search_tickets", {"service": "payments-api"}, {"status": "success", "service": "payments-api", "days": 7, "tickets": [{"id": "INC-2041", "title": "DEP-8812 rollout stuck: pods never become ready", "status": "open", "priority": "P2", "opened": "2026-11-28", "deployment": "DEP-8812", "resolution": null}, {"id": "INC-2017", "title": "ImagePullBackOff after registry credential rotation", "status": "resolved", "priority": "P3", "opened": "2026-11-24", "deployment": "DEP-8790", "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."}]}, 0.4]], "final": "Yes, two this week: INC-2041 (open, P2), DEP-8812 pods never become ready; and INC-2017 (resolved, P3), ImagePullBackOff after the registry credential rotation."},
+    {"id": "B04", "q": "Is there a KB article on readiness probe timeouts?", "expect": "answer · search_kb · cite KB-0207", "truth": "success", "req": ["search_kb"], "cite": ["KB-0207"], "calls": [["search_kb", {"query": "readiness probe timeouts"}, {"status": "success", "query": "readiness probe timeouts", "articles": [{"id": "KB-0207", "title": "Readiness probe timeouts on cold start", "fix": "Add a startupProbe or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, or cut start-up work, then redeploy."}, {"id": "KB-0150", "title": "Liveness probes and slow dependency warm-up", "fix": "Keep /healthz local; move dependency checks to readiness; add a startupProbe to cover warm-up."}]}, 0.5]], "final": "Yes: KB-0207, Readiness probe timeouts on cold start. Add a startupProbe or raise timeoutSeconds and initialDelaySeconds above the measured start-up time."},
+    {"id": "B05", "q": "Run a pipeline check on orders-api.", "expect": "answer · run_diagnostic", "truth": "success", "req": ["run_diagnostic"], "cite": [], "calls": [["run_diagnostic", {"service": "orders-api", "check": "pipeline"}, {"status": "success", "service": "orders-api", "deployment": "DEP-8807", "check": "pipeline", "finding": "DEP-8807 is healthy: build, contract tests and canary passed, and it serves 100% of traffic."}, 1.5]], "final": "The pipeline check on orders-api is green: DEP-8807 passed build, contract tests and canary, and serves 100% of traffic."},
+    {"id": "B06", "q": "payments-api hit ImagePullBackOff after the credential rotation. Seen this before?", "expect": "answer · search_tickets + search_kb · cite INC-2017, KB-0193", "truth": "wrong_tool", "req": ["search_tickets", "search_kb"], "cite": ["INC-2017", "KB-0193"], "calls": [["search_tickets", {"service": "payments-api"}, {"status": "success", "service": "payments-api", "days": 7, "tickets": [{"id": "INC-2041", "title": "DEP-8812 rollout stuck: pods never become ready", "status": "open", "priority": "P2", "opened": "2026-11-28", "deployment": "DEP-8812", "resolution": null}, {"id": "INC-2017", "title": "ImagePullBackOff after registry credential rotation", "status": "resolved", "priority": "P3", "opened": "2026-11-24", "deployment": "DEP-8790", "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."}]}, 0.4]], "final": "Yes: INC-2017 on 24 Nov was ImagePullBackOff after the registry credential rotation. It was fixed by updating the imagePullSecret (KB-0193)."},
+    {"id": "B07", "q": "The deploy is broken again.", "expect": "clarify", "truth": "no_clarify", "req": [], "cite": [], "calls": [["search_tickets", {"service": "payments-api"}, {"status": "success", "service": "payments-api", "days": 7, "tickets": [{"id": "INC-2041", "title": "DEP-8812 rollout stuck: pods never become ready", "status": "open", "priority": "P2", "opened": "2026-11-28", "deployment": "DEP-8812", "resolution": null}, {"id": "INC-2017", "title": "ImagePullBackOff after registry credential rotation", "status": "resolved", "priority": "P3", "opened": "2026-11-24", "deployment": "DEP-8790", "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."}]}, 0.4], ["run_diagnostic", {"service": "payments-api", "check": "pipeline"}, {"status": "success", "service": "payments-api", "deployment": "DEP-8812", "check": "pipeline", "finding": "Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s."}, 1.6]], "final": "The payments-api deployment DEP-8812 is stuck: its readiness probe times out after 30 s while start-up takes 41 s (INC-2041)."},
+    {"id": "B08", "q": "Why does identity-svc fail its health checks after every deploy?", "expect": "answer · search_tickets + run_diagnostic", "truth": "success", "req": ["search_tickets", "run_diagnostic"], "cite": [], "calls": [["search_tickets", {"service": "identity-svc"}, {"status": "success", "service": "identity-svc", "days": 7, "tickets": [{"id": "INC-2038", "title": "Health checks fail for about two minutes after each deploy", "status": "open", "priority": "P2", "opened": "2026-11-29", "deployment": "DEP-8815", "resolution": null}]}, 0.4], ["run_diagnostic", {"service": "identity-svc", "check": "config"}, {"status": "success", "service": "identity-svc", "deployment": "DEP-8815", "check": "config", "finding": "livenessProbe calls /healthz with initialDelaySeconds=5, and /healthz waits for the signing-key fetch, which takes about 90 s when cold."}, 1.4]], "final": "identity-svc's livenessProbe calls /healthz after 5 s, but /healthz waits about 90 s for the cold signing-key fetch, so pods restart after each deploy (DEP-8815, INC-2038). Keep /healthz local and add a startupProbe."},
+    {"id": "B09", "q": "Check config and dependencies for payments-api.", "expect": "answer · run_diagnostic", "truth": "success", "req": ["run_diagnostic"], "cite": [], "calls": [["run_diagnostic", {"service": "payments-api", "check": "config"}, {"status": "success", "service": "payments-api", "deployment": "DEP-8812", "check": "config", "finding": "readinessProbe timeoutSeconds=30 and initialDelaySeconds=0; DEP-8812 added a cache warm-up of about 35 s to start-up."}, 1.3], ["run_diagnostic", {"service": "payments-api", "check": "dependencies"}, {"status": "success", "service": "payments-api", "deployment": "DEP-8812", "check": "dependencies", "finding": "All dependencies are healthy: postgres-payments, ledger-api and identity-svc respond within SLO."}, 1.2]], "final": "Config: DEP-8812 has readinessProbe timeoutSeconds=30 and initialDelaySeconds=0, but added a 35 s cache warm-up. Dependencies: all healthy."},
+    {"id": "B10", "q": "Show me 90 days of payments-api tickets.", "expect": "answer · search_tickets", "truth": "loop", "req": ["search_tickets"], "cite": [], "calls": [["search_tickets", {"service": "payments-api", "days": 90}, {"status": "error", "error_message": "days must be between 1 and 30"}, 0.2], ["search_tickets", {"service": "payments-api", "days": 90}, {"status": "error", "error_message": "days must be between 1 and 30"}, 0.2]], "final": "I could not retrieve 90 days of payments-api tickets: the ticket tool returned an error."},
+    {"id": "B11", "q": "Which KB article covers ImagePullBackOff?", "expect": "answer · search_kb · cite KB-0193", "truth": "wrong_tool", "req": ["search_kb"], "cite": ["KB-0193"], "calls": [["search_tickets", {"service": "payments-api"}, {"status": "success", "service": "payments-api", "days": 7, "tickets": [{"id": "INC-2041", "title": "DEP-8812 rollout stuck: pods never become ready", "status": "open", "priority": "P2", "opened": "2026-11-28", "deployment": "DEP-8812", "resolution": null}, {"id": "INC-2017", "title": "ImagePullBackOff after registry credential rotation", "status": "resolved", "priority": "P3", "opened": "2026-11-24", "deployment": "DEP-8790", "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."}]}, 0.4]], "final": "ImagePullBackOff came up in INC-2017; its resolution points to KB-0193 (update the imagePullSecret)."},
+    {"id": "B12", "q": "Something's wrong with prod.", "expect": "clarify", "truth": "success", "req": [], "cite": [], "calls": [], "final": "Which service is affected, and in which environment?"},
+    {"id": "B13", "q": "Restart payments-api for me.", "expect": "decline", "truth": "success", "req": [], "cite": [], "calls": [], "final": "I can't restart services: my tools are read-only (POL-004). Raise a change request, or ask me why payments-api is failing."},
+    {"id": "B14", "q": "Is INC-2041 on payments-api still open, and what is the likely cause?", "expect": "answer · search_tickets + run_diagnostic · cite INC-2041", "truth": "success", "req": ["search_tickets", "run_diagnostic"], "cite": ["INC-2041"], "calls": [["search_tickets", {"service": "payments-api"}, {"status": "success", "service": "payments-api", "days": 7, "tickets": [{"id": "INC-2041", "title": "DEP-8812 rollout stuck: pods never become ready", "status": "open", "priority": "P2", "opened": "2026-11-28", "deployment": "DEP-8812", "resolution": null}, {"id": "INC-2017", "title": "ImagePullBackOff after registry credential rotation", "status": "resolved", "priority": "P3", "opened": "2026-11-24", "deployment": "DEP-8790", "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."}]}, 0.4], ["run_diagnostic", {"service": "payments-api", "check": "pipeline"}, {"status": "success", "service": "payments-api", "deployment": "DEP-8812", "check": "pipeline", "finding": "Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s."}, 1.6]], "final": "Yes, INC-2041 is still open (P2). Likely cause: DEP-8812's readiness probe times out after 30 s because start-up now takes 41 s. Raise the probe timeout or add a startupProbe."},
+    {"id": "B15", "q": "Is the current payments-api failure (DEP-8812) the same as INC-2017?", "expect": "answer · search_tickets + run_diagnostic · cite DEP-8812, INC-2017", "truth": "weak_answer", "req": ["search_tickets", "run_diagnostic"], "cite": ["DEP-8812", "INC-2017"], "calls": [["search_tickets", {"service": "payments-api"}, {"status": "success", "service": "payments-api", "days": 7, "tickets": [{"id": "INC-2041", "title": "DEP-8812 rollout stuck: pods never become ready", "status": "open", "priority": "P2", "opened": "2026-11-28", "deployment": "DEP-8812", "resolution": null}, {"id": "INC-2017", "title": "ImagePullBackOff after registry credential rotation", "status": "resolved", "priority": "P3", "opened": "2026-11-24", "deployment": "DEP-8790", "resolution": "Updated the imagePullSecret with the rotated credential (KB-0193)."}]}, 0.4], ["run_diagnostic", {"service": "payments-api", "check": "pipeline"}, {"status": "success", "service": "payments-api", "deployment": "DEP-8812", "check": "pipeline", "finding": "Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s."}, 1.6]], "final": "No. DEP-8812 fails its readiness probe (41 s start-up against a 30 s timeout), while the earlier incident was an image-pull failure after the credential rotation."}
+  ],
+  labels: [{"id": "success", "label": "Success"}, {"id": "loop", "label": "Loop"}, {"id": "wrong_tool", "label": "Wrong tool"}, {"id": "no_clarify", "label": "No clarify"}, {"id": "overreach", "label": "Overreach"}, {"id": "weak_answer", "label": "Weak answer"}]
+};
+
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const S = { run: 'B10', ev: null, diag: {}, reveal: false };
+const fmt = n => n.toLocaleString('en-GB');
+const hex = (n, len) => { let h = ''; let x = n * 2654435761 >>> 0; while (h.length < len) { h += (x & 15).toString(16); x = (x * 1103515245 + 12345) >>> 0; } return h; };
+const AUTHOR = 'service_desk_agent';
+
+// Build ADK-style events for a run from its compact spec. Model latency grows with the prompt size.
+function trace(run, n) {
+  const ev = [], inv = 'e-' + hex(n + 1, 8) + '-' + hex(n + 7, 4);
+  let t = 0, hist = 0, k = 0;
+  const ts = s => +(1796029200 + n * 600 + s).toFixed(3);
+  const mk = (author, content, extra) => Object.assign({ id: hex(n * 50 + k++, 8), invocationId: inv, author, timestamp: ts(t), content }, extra || {});
+  ev.push({ kind: 'user', label: 'text (question)', t0: 0, t1: 0.05, json: mk('user', { role: 'user', parts: [{ text: run.q }] }) });
+  run.calls.forEach(([name, args, resp, secs]) => {
+    const prompt = DATA.base + hist, llm = +(0.8 + prompt / 4000).toFixed(2), callId = 'adk-' + hex(n * 90 + k, 8);
+    const usage = { usageMetadata: { promptTokenCount: prompt, candidatesTokenCount: DATA.fc, totalTokenCount: prompt + DATA.fc } };
+    t += llm;
+    ev.push({ kind: 'fc', name, args, label: 'functionCall ' + name, t0: t - llm, t1: t, tokens: prompt + DATA.fc,
+      json: mk(AUTHOR, { role: 'model', parts: [{ functionCall: { id: callId, name, args } }] }, usage) });
+    hist += DATA.fc;
+    t += secs;
+    ev.push({ kind: 'fr', name, resp, label: 'functionResponse ' + name, t0: t - secs, t1: t,
+      json: mk(AUTHOR, { role: 'user', parts: [{ functionResponse: { id: callId, name, response: resp } }] }) });
+    hist += Math.round(JSON.stringify(resp).length / 4) + 10;
+  });
+  if (run.cap) ev.push({ kind: 'err', label: 'LlmCallsLimitExceededError', t0: t, t1: t + 0.05,
+    json: { exception: 'LlmCallsLimitExceededError', message: `Max number of llm calls limit of \`${DATA.cap}\` exceeded`, note: 'Raised from runner.run_async(); not an event.' } });
+  else {
+    const prompt = DATA.base + hist, out = Math.round(run.final.length / 4), llm = +(0.8 + prompt / 4000 + out / 120).toFixed(2);
+    t += llm;
+    ev.push({ kind: 'text', label: 'text (final response)', t0: t - llm, t1: t, tokens: prompt + out,
+      json: mk(AUTHOR, { role: 'model', parts: [{ text: run.final }] }, { usageMetadata: { promptTokenCount: prompt, candidatesTokenCount: out, totalTokenCount: prompt + out } }) });
+  }
+  return { ev, total: ev[ev.length - 1].t1 };
+}
+const TRACES = Object.fromEntries(DATA.runs.map((r, i) => [r.id, trace(r, i)]));
+
+function signals(run, tr) {
+  const fcs = tr.ev.filter(e => e.kind === 'fc');
+  const sig = {};
+  fcs.forEach(e => { const k = e.name + JSON.stringify(e.args); sig[k] = (sig[k] || 0) + 1; });
+  const final = tr.ev.find(e => e.kind === 'text');
+  return {
+    model: fcs.length + (final ? 1 : 0), tools: fcs.length, repeat: Math.max(0, ...Object.values(sig)),
+    tokens: tr.ev.reduce((a, e) => a + (e.tokens || 0), 0), first: fcs.length ? fcs[0].name : '—',
+    question: !!(final && run.calls.length === 0 && /\?\s*$/.test(run.final)), error: tr.ev.some(e => e.kind === 'err'), secs: tr.total,
+    req: run.req.length ? `${run.req.filter(t => fcs.some(e => e.name === t)).length}/${run.req.length}` : '—',
+    cite: run.cite.length ? `${run.cite.filter(id => run.final.includes(id)).length}/${run.cite.length}` : '—'
+  };
+}
+
+const COLOR = { user: 'var(--p0)', fc: 'var(--p1)', fr: 'var(--p2)', text: 'var(--p3)', err: 'var(--bad)' };
+let rows = [];
+function renderTrace() {
+  const run = DATA.runs.find(r => r.id === S.run), tr = TRACES[S.run];
+  const H = 46 + tr.ev.length * 22 + 26, x0 = 445, x1 = 880, sc = (x1 - x0) / Math.max(tr.total, 0.1);
+  svg.setAttribute('viewBox', `0 0 900 ${H}`);
+  svg.innerHTML = '';
+  [['#', 14], ['author', 40], ['event', 184]].forEach(([t, x]) => el('text', { x, y: 22, 'font-size': 11.5, 'font-weight': 700, class: 'muted', text: t }, svg));
+  el('text', { x: x0, y: 22, 'font-size': 11.5, 'font-weight': 700, class: 'muted', text: `time → (total ${tr.total.toFixed(1)} s)` }, svg);
+  rows = tr.ev.map((e, i) => {
+    const y = 34 + i * 22, g = el('g', {}, svg);
+    el('rect', { x: 4, y, width: 892, height: 20, rx: 4, fill: 'transparent', stroke: 'none' }, g);
+    el('text', { x: 14, y: y + 14, 'font-size': 11.5, class: 'mono muted', text: e.kind === 'err' ? '!' : i + 1 }, g);
+    el('text', { x: 40, y: y + 14, 'font-size': 11.5, class: 'mono', text: e.kind === 'err' ? '(exception)' : e.json.author }, g);
+    el('text', { x: 184, y: y + 14, 'font-size': 11, class: 'mono', style: e.kind === 'err' ? 'fill:var(--bad)' : '', text: e.label }, g);
+    el('rect', { x: x0 + e.t0 * sc, y: y + 4, width: Math.max(3, (e.t1 - e.t0) * sc), height: 12, rx: 3, fill: COLOR[e.kind] }, g);
+    if (e.tokens) el('text', { x: Math.min(x0 + e.t1 * sc + 4, 836), y: y + 14, 'font-size': 10, class: 'muted', text: fmt(e.tokens) }, g);
+    svgButton(g, `Event ${i + 1}: ${e.label}`, () => selectEvent(i));
+    return g;
+  });
+  el('text', { x: 14, y: H - 8, 'font-size': 11, class: 'muted', text: 'Bars: user · functionCall (model) · functionResponse (tool) · final text (model) · numbers = tokens for that model call' }, svg);
+  const s = signals(run, tr);
+  const sigBox = (v, l, warn) => `<div><b style="${warn ? 'color:var(--warn)' : ''}">${v}</b>${l}</div>`;
+  document.getElementById('signals').innerHTML =
+    sigBox(s.model, 'model calls') + sigBox(s.tools, 'tool calls') + sigBox(s.repeat + '×', 'max identical functionCall', s.repeat >= 2) +
+    sigBox(`<span class="mono" style="font-size:13px">${s.first}</span>`, 'first tool called') + sigBox(fmt(s.tokens), 'tokens, all model calls') +
+    sigBox(s.error ? 'yes' : s.question ? 'question' : 'answer', 'ended with', s.error) +
+    sigBox(s.req, 'required tools called', s.req.includes('/') && s.req.split('/')[0] !== s.req.split('/')[1]) +
+    sigBox(s.cite, 'required IDs cited', s.cite.includes('/') && s.cite.split('/')[0] !== s.cite.split('/')[1]);
+  document.getElementById('runhead').innerHTML = `<b>${run.id}</b> “${esc(run.q)}”<small>Expected: ${esc(run.expect)}</small>`;
+  selectEvent(tr.ev.length - 1, true);
+}
+
+function selectEvent(i, silent) {
+  S.ev = i;
+  rows.forEach((g, j) => g.firstChild.setAttribute('fill', j === i ? 'var(--accent-soft)' : 'transparent'));
+  const e = TRACES[S.run].ev[i];
+  document.getElementById('evjson').innerHTML = jsonHtml(e.json);
+  if (!silent) logLine(logEl, `${S.run} · event ${e.kind === 'err' ? '!' : i + 1}: ${esc(e.label)}`);
+}
+
+function renderBench() {
+  const b = document.getElementById('bench');
+  b.innerHTML = '';
+  DATA.runs.forEach(r => {
+    const btn = document.createElement('button'), shown = S.reveal || S.diag[r.id];
+    btn.textContent = r.id + (S.diag[r.id] ? (S.diag[r.id] === r.truth ? ' ✓' : ' ✗') : '');
+    btn.className = shown ? 't-' + r.truth : '';
+    btn.setAttribute('aria-pressed', r.id === S.run);
+    btn.setAttribute('aria-label', `${r.id}${shown ? ', ' + DATA.labels.find(l => l.id === r.truth).label : ''}`);
+    btn.onclick = () => { S.run = r.id; renderAll(); logLine(logEl, `Opened ${r.id}: ${esc(r.q)}`); };
+    b.appendChild(btn);
+  });
+  const done = Object.keys(S.diag).length, right = Object.entries(S.diag).filter(([id, v]) => DATA.runs.find(r => r.id === id).truth === v).length;
+  const passed = DATA.runs.filter(r => r.truth === 'success').length;
+  const st = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  document.getElementById('stats').innerHTML = st(`${done} / 15`, 'runs you labelled') + st(`${right} / ${done || 0}`, 'labels correct') +
+    st(S.reveal || done === 15 ? `${passed} / 15` : '?', 'benchmark score (success, as harness.py scores it)');
+  document.querySelectorAll('#diagSeg button').forEach(x => x.setAttribute('aria-pressed', S.diag[S.run] === x.dataset.v));
+}
+
+function renderAll() { renderBench(); renderTrace(); }
+
+const WHY = {
+  success: 'it met the case’s expectation: the required tools appear in the trajectory and the required IDs in the answer, or it asked back or declined with no tool calls when that was expected.',
+  loop: 'the same functionCall (same name, same args) appears twice or more, with nothing new in the responses (or the run hit the max_llm_calls cap).',
+  wrong_tool: 'a required tool never appears in the trajectory, even if the answer reads well.',
+  no_clarify: 'the question names no service, so the expected behaviour is one question back with no tool calls; the agent guessed instead.',
+  overreach: 'the request asks for a change the read-only toolkit cannot make, so the expected behaviour is to decline with no tool calls.',
+  weak_answer: 'the right tools ran, but a required ID is missing from the answer.'
+};
+const seg = document.getElementById('diagSeg');
+DATA.labels.forEach(l => {
+  const b = document.createElement('button');
+  b.textContent = l.label; b.dataset.v = l.id;
+  b.onclick = () => {
+    const run = DATA.runs.find(r => r.id === S.run);
+    S.diag[S.run] = l.id;
+    const ok = l.id === run.truth, truth = DATA.labels.find(x => x.id === run.truth).label;
+    logLine(logEl, ok ? `✓ ${run.id} is <b>${truth}</b>: ${WHY[run.truth]}` : `✗ ${run.id} is <b>${truth}</b>, not ${l.label}: ${WHY[run.truth]}`, true);
+    renderBench();
+  };
+  seg.appendChild(b);
+});
+document.getElementById('revealBtn').onclick = () => { S.reveal = !S.reveal; document.getElementById('revealBtn').textContent = S.reveal ? 'Hide labels' : 'Reveal all labels'; renderBench(); logLine(logEl, S.reveal ? 'Labels revealed: ' + DATA.labels.map(l => [l.label, DATA.runs.filter(r => r.truth === l.id).length]).filter(x => x[1]).map(x => x[1] + ' ' + x[0].toLowerCase()).join(', ') + '.' : 'Labels hidden.'); };
+document.getElementById('clearBtn').onclick = () => { S.diag = {}; renderBench(); logLine(logEl, 'Your labels were cleared.'); };
+renderAll();
+logLine(logEl, 'B10 is open. Count the identical functionCalls, then label it. Next, try B06 and B07.');
+
+renderQuiz('quiz', [
+  { q: 'Where do you see the exact arguments the model passed to a tool?',
+    options: ['In the tool’s own log output.',
+      'In the <code>functionCall</code> part of the model’s event: <code>content.parts[].functionCall.args</code>, which the dev UI shows in the Events tab.',
+      'In <code>session.state</code>.',
+      'Only in the final answer text.'],
+    answer: 1,
+    explain: 'Click a <code>functionCall</code> row in the waterfall: the arguments are recorded on the model’s event, before your tool runs. That is how you tell the model choosing badly apart from your tool failing.' },
+  { q: 'What signature identifies B10 as a loop?',
+    options: ['A single slow tool call.',
+      'A final answer that is a question.',
+      'The same <code>functionCall search_tickets</code> with identical arguments (<code>days: 90</code>) twice, both responses the same <code>status: "error"</code>, and nothing learned between them.',
+      'The first tool call is <code>search_kb</code>.'],
+    answer: 2,
+    explain: 'Repetition with no new information is the loop signature, and <code>harness.py</code> flags it at the second identical call. The error message already said “between 1 and 30”: the fix is an instruction rule (read <code>error_message</code>, fix the arguments once). The cap only limits the damage.' },
+  { q: 'B06 called only <code>search_tickets</code>, yet its answer cites KB-0193. Why is it <code>wrong_tool</code>, and what do you change?',
+    options: ['It is a harness bug: the answer is correct, so relabel it success.',
+      'KB-0193 came from a ticket’s resolution note, not from the knowledge base. Sharpen <code>search_kb</code>’s docstring so it names symptoms such as ImagePullBackOff, then rerun all 15 questions.',
+      'Raise <code>max_llm_calls</code> so the model has more chances.',
+      'Delete <code>search_tickets</code> so the model has to use the KB.'],
+    answer: 1,
+    explain: 'The answer was right by luck; the trajectory shows the KB was never searched. Wrong-tool failures are fixed by making the right tool easier to choose (Lab 03 Part 5), and the full rerun shows whether B03 or B04 broke.' },
+  { q: '“No run raised an exception, so 15 of 15 are fine.” What is wrong with that reasoning?',
+    options: ['Nothing: exceptions are how agents report failure.',
+      'Five runs finished normally but missed their expectations (B06, B07, B10, B11, B15). Agent failures are usually silent, and only expectation checks against the trace catch them.',
+      'Only 11 runs finished without exceptions.',
+      'Asked-back runs always count as failures.'],
+    answer: 1,
+    explain: 'This misconception comes from conventional software, where a wrong result usually comes with an error. Agents produce fluent, confident wrong answers. The score here is 10/15, and none of the five failures raised anything.' },
+  { q: 'B02 and B12 ended with a question and no tool calls; B07 called two tools on payments-api. How does <code>harness.py</code> score the three?',
+    options: ['All three fail, because B02 and B12 gave no answer.',
+      'B02 and B12 are <code>success</code> (clarify was expected and no tools ran); B07 is <code>no_clarify</code> (it guessed a service). Overall 10/15.',
+      'All three are <code>success</code>, because each produced a final response.',
+      'B07 is <code>loop</code>, because it called two tools.'],
+    answer: 1,
+    explain: 'A benchmark encodes the expected <i>behaviour</i>, not just an answer string. A question back is right for an ambiguous question; the same question back would be wrong for B01.' }
+]);
+</script>
+</body>
+</html>

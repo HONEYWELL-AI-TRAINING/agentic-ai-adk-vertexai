@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The ReAct loop in practice</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .ctx { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12px; }
+  .ctx li { display: flex; justify-content: space-between; gap: 10px; padding: 4px 8px; border-radius: 6px; }
+  .ctx li + li { margin-top: 3px; }
+  .ctx li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctx li span:last-child { color: var(--muted); flex: none; }
+  .ctx .sys { background: var(--surface-2); }
+  .ctx .usr { background: var(--accent-soft); }
+  .ctx .fc { background: var(--warn-soft); }
+  .ctx .fr { background: var(--ok-soft); }
+  .ctx .tot { font-weight: 700; border-top: 1px solid var(--border); border-radius: 0; margin-top: 6px; padding-top: 6px; }
+  #lastPart { max-height: 230px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 1 · Code-Based Agent Development</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>The ReAct loop in practice: tool selection, iteration limits, errors and retries</h1>
+  <p class="lede">The loop is what makes an agent. On each iteration the model either requests a tool call or answers.
+    ADK runs the tool and sends the whole history back to the model. The same loop is also how an agent picks the wrong
+    tool, polls forever, or dies on a flaky tool. Step through each scenario, change how the tool handles errors, and
+    lower <code>max_llm_calls</code> until the run is cut off.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Scenario</span>
+      <div class="seg" id="scenSeg" role="group" aria-label="Scenario"></div>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Tool error handling</span>
+      <div class="seg" id="polSeg" role="group" aria-label="Tool error handling"></div>
+    </div>
+    <div class="controls">
+      <label class="range">max_llm_calls <input type="range" id="max" min="2" max="8" value="6" aria-label="max_llm_calls"> <b id="maxVal">6</b></label>
+      <button class="primary" id="stepBtn">Step ▶</button>
+      <button id="runBtn">Run all ⏩</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+    <p style="margin:2px 0 10px;font-size:15px"><b>User:</b> <span id="question"></span></p>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 320" role="img" aria-label="ReAct loop: the user, the Gemini model and three tools, with a meter of model calls used"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div>
+        <div class="panel-title">Context sent on the next model call</div>
+        <ul class="ctx" id="ctx"></ul>
+      </div>
+      <div>
+        <div class="panel-title">Last part exchanged</div>
+        <pre class="code" id="lastPart"></pre>
+      </div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Tool payloads and token counts are illustrative. The part shapes follow Gemini’s <code>functionCall</code> / <code>functionResponse</code> parts as ADK records them.</p>
+  </div>
+
+  <h2>Where the loop breaks, and the control you own</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Failure mode</th><th>What you see in the loop</th><th>Control in ADK</th></tr></thead>
+      <tbody>
+        <tr><td><b>Wrong tool</b></td><td>A plausible but wrong <code>functionCall</code> (for example, the KB search for a live-status question), followed by a confident answer</td><td>Precise tool names, docstrings and typed parameters, and an instruction that says when to use each tool (Topic 3)</td></tr>
+        <tr><td><b>No progress / polling</b></td><td>The same tool with the same arguments again and again, while the prompt tokens climb</td><td><code>RunConfig(max_llm_calls=…)</code> caps model calls per invocation (the default is 500). Have the tool wait or return a clear “stop” status, and tell the model what to do with it</td></tr>
+        <tr><td><b>Tool raises</b></td><td>The exception escapes <code>runner.run_async()</code> and the invocation ends with no answer</td><td>Catch it inside the tool and return <code>{"status": "error", "error_message": …}</code> that the model can act on</td></tr>
+        <tr><td><b>Transient error</b></td><td>Timeouts and 503s that succeed on a second try</td><td>Retry with back-off <em>inside</em> the tool, for idempotent reads only, and return a structured error once retries run out</td></tr>
+        <tr><td><b>Ambiguous request</b></td><td>No service, environment or deployment id in the question</td><td>An instruction to ask back rather than guess. A final text answer with no tool call is a valid end to the loop</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <pre class="code"><span class="cm"># Transient errors are handled inside the tool; the model only sees a structured result.</span>
+<span class="kw">async def</span> run_diagnostic(service: str, deployment_id: str, environment: str) -> dict:
+    <span class="st">"""Run health checks on a deployment and return its status. ..."""</span>
+    <span class="kw">for</span> attempt <span class="kw">in</span> range(3):
+        <span class="kw">try</span>:
+            <span class="kw">return</span> {<span class="st">"status"</span>: <span class="st">"success"</span>, **<span class="kw">await</span> diag_client.check(service, deployment_id, environment)}
+        <span class="kw">except</span> TimeoutError:
+            <span class="kw">await</span> asyncio.sleep(0.5 * 2 ** attempt)   <span class="cm"># idempotent read: safe to retry</span>
+    <span class="kw">return</span> {<span class="st">"status"</span>: <span class="st">"error"</span>,
+            <span class="st">"error_message"</span>: <span class="st">"Diagnostic service timed out 3 times. Ask the user to retry later."</span>}
+
+<span class="cm"># The loop guard is set per invocation (from google.adk.agents.run_config import RunConfig).</span>
+<span class="kw">async for</span> event <span class="kw">in</span> runner.run_async(user_id=user_id, session_id=session_id, new_message=msg,
+                                    run_config=RunConfig(max_llm_calls=6)):
+    ...</pre>
+  <div class="callout"><b>Engineering takeaway:</b> the model can react only to errors it can see. A raised exception ends the
+    run. A structured error dict becomes an observation that the model can reason about. Transient faults belong in
+    the tool’s own retry loop, so they never cost a model call.</div>
+  <div class="callout warn"><b>Common trap:</b> retrying actions with side effects as if they were reads. A blind retry of
+    <code>create_ticket</code> or <code>restart_service</code> after a timeout can apply the action twice. Retry only
+    idempotent calls, or pass an idempotency key.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-agents-chains-workflows.html"><small>← Previous</small>Agents vs chains vs workflows</a>
+    <a class="next" href="03-adk-building-blocks.html"><small>Next →</small>Google ADK building blocks</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative traces for the Service Desk Agent (synthetic data; no live model).
+// base: system instruction + 3 tool declarations + the user question, in tokens. fc: tokens per functionCall part.
+// rt: tokens the functionResponse adds to the history. ot: tokens in a final text answer.
+const ARGS = { service: 'payments-api', deployment_id: 'DEP-5512', environment: 'prod' };
+const R_DIAG = { status: 'success', deployment_id: 'DEP-5512', state: 'FAILED', failing_check: 'readiness_probe', pods_ready: '0/3', last_error: 'DB_PASSWORD not found in secret version 7' };
+const R_HIST = { status: 'success', tickets: [{ id: 'CHG-2207', type: 'change', summary: 'Rotated payments DB secret', closed: '2026-11-29' }, { id: 'INC-4790', type: 'incident', summary: 'Slow checkout, resolved', closed: '2026-11-27' }] };
+const R_KB = { status: 'success', results: [{ id: 'KB-1032', title: 'Readiness probe failures after secret rotation', score: 0.91 }, { id: 'KB-0877', title: 'ImagePullBackOff: registry permissions', score: 0.62 }] };
+const FINAL = 'DEP-5512 fails its readiness probe because the pods cannot read DB_PASSWORD. CHG-2207 rotated the payments DB secret yesterday, and the deployment still pins secret version 7. Fix: point the deployment at the latest secret version and redeploy (KB-1032).';
+const OK_TAIL = [
+  { call: 'search_tickets', args: { service: 'payments-api', days: 3 }, resp: R_HIST, rt: 210 },
+  { call: 'search_kb', args: { query: 'readiness probe failing after DB secret rotation' }, resp: R_KB, rt: 260 },
+  { final: FINAL, ot: 120 }
+];
+const PENDING = { call: 'run_diagnostic', args: ARGS, resp: { status: 'pending', message: 'Health checks in progress' }, rt: 30 };
+const DATA = {
+  base: 1200, fc: 35,
+  question: 'Why is the payments-api deploy DEP-5512 failing in prod?',
+  scenarios: [
+    { id: 'happy', label: 'Happy path', steps: [{ call: 'run_diagnostic', args: ARGS, resp: R_DIAG, rt: 150 }, ...OK_TAIL] },
+    { id: 'ambiguous', label: 'Ambiguous', question: 'It’s failing again, why?',
+      steps: [{ final: 'Which service and environment do you mean? If you have the deployment id (for example DEP-5512), share it and I will run the diagnostic.', ot: 45, asked: true }] },
+    { id: 'wrong', label: 'Vague tool docs',
+      steps: [{ call: 'search_kb', args: { query: 'deployment failing' }, resp: { status: 'success', results: [{ id: 'KB-0877', title: 'ImagePullBackOff: registry permissions', score: 0.48 }] }, rt: 90, wrong: true },
+              { final: 'DEP-5512 is probably failing because the cluster cannot pull its image. Check the registry permissions (KB-0877).', ot: 60, wrong: true }] },
+    { id: 'flaky', label: 'Flaky tool', byPolicy: {
+      raise: [{ call: 'run_diagnostic', args: ARGS, raise: 'TimeoutError: diagnostic service did not respond within 10 s' }],
+      dict: [{ call: 'run_diagnostic', args: ARGS, resp: { status: 'error', error_message: 'Diagnostic service timed out after 10 s. Transient: safe to retry.' }, rt: 40 },
+             { call: 'run_diagnostic', args: ARGS, resp: R_DIAG, rt: 150 }, ...OK_TAIL],
+      retry: [{ call: 'run_diagnostic', args: ARGS, resp: R_DIAG, rt: 150, retried: 'attempt 1 timed out → waited 0.5 s → attempt 2 succeeded' }, ...OK_TAIL] } },
+    { id: 'pending', label: 'Pending status', steps: Array(10).fill(PENDING) }
+  ],
+  policies: [ { id: 'raise', label: 'Raise exception' }, { id: 'dict', label: 'Return error dict' }, { id: 'retry', label: 'Retry in tool' } ],
+  tools: { run_diagnostic: { y: 80 }, search_tickets: { y: 170 }, search_kb: { y: 260 } }
+};
+
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const U = { x: 85, y: 170 }, H = { x: 370, y: 170 }, TX = 700;
+const S = { scen: 'happy', policy: 'raise', max: 6, busy: false };
+const fmt = n => n.toLocaleString('en-GB');
+const scen = () => DATA.scenarios.find(s => s.id === S.scen);
+const steps = () => scen().byPolicy ? scen().byPolicy[S.policy] : scen().steps;
+const promptTokens = () => DATA.base + S.history.reduce((a, h) => a + h.tok, 0);
+const short = o => Object.entries(o).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+
+function reset() {
+  Object.assign(S, { i: 0, calls: 0, toolCalls: 0, history: [], billed: 0, lastPrompt: 0, done: false, outcome: null, answer: '', counts: {}, last: null, toolState: {}, part: null });
+  render();
+}
+
+function render() {
+  svg.innerHTML = '';
+  const m = el('marker', { id: 'ah', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, el('defs', {}, svg));
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--muted)' }, m);
+  // model-call meter
+  el('text', { x: 20, y: 30, 'font-size': 12.5, class: 'mono', text: `RunConfig(max_llm_calls=${S.max})` }, svg);
+  for (let k = 0; k < S.max; k++) {
+    const used = k < S.calls;
+    el('rect', { x: 260 + k * 40, y: 16, width: 32, height: 20, rx: 4, fill: used ? 'var(--p3)' : 'var(--surface)', stroke: 'var(--p3)', 'stroke-width': 1.5 }, svg);
+    el('text', { x: 276 + k * 40, y: 30, 'text-anchor': 'middle', 'font-size': 11, style: used ? 'fill:#fff' : '', text: k + 1 }, svg);
+  }
+  if (S.outcome === 'capped') {
+    el('rect', { x: 260 + S.max * 40, y: 16, width: 32, height: 20, rx: 4, fill: 'var(--bad)' }, svg);
+    el('text', { x: 276 + S.max * 40, y: 30, 'text-anchor': 'middle', 'font-size': 12, style: 'fill:#fff', text: '✗' }, svg);
+  }
+  // links
+  el('line', { x1: U.x + 62, y1: U.y, x2: H.x - 62, y2: H.y, stroke: 'var(--muted)', 'stroke-opacity': .5, 'stroke-width': 1.6, 'marker-end': 'url(#ah)' }, svg);
+  Object.values(DATA.tools).forEach(t => el('line', { x1: H.x + 58, y1: H.y + (t.y - H.y) * .35, x2: TX - 98, y2: t.y, stroke: 'var(--muted)', 'stroke-opacity': .5, 'stroke-width': 1.6 }, svg));
+  // user
+  el('rect', { x: U.x - 60, y: U.y - 26, width: 120, height: 52, rx: 8, fill: 'var(--surface)', stroke: 'var(--p0)', 'stroke-width': 2 }, svg);
+  el('text', { x: U.x, y: U.y - 2, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, text: 'User' }, svg);
+  el('text', { x: U.x, y: U.y + 14, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: 'via Runner' }, svg);
+  // model hub
+  el('circle', { cx: H.x, cy: H.y, r: 58, fill: 'var(--surface)', stroke: 'var(--p3)', 'stroke-width': 2.5 }, svg);
+  el('text', { x: H.x, y: H.y - 8, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 700, text: 'Gemini' }, svg);
+  el('text', { x: H.x, y: H.y + 10, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'LlmAgent' }, svg);
+  el('text', { x: H.x, y: H.y + 26, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: S.calls ? `model call ${S.calls}` : 'idle' }, svg);
+  // tools
+  Object.entries(DATA.tools).forEach(([name, t]) => {
+    const st = S.toolState[name], stroke = st === 'bad' ? 'var(--bad)' : st === 'warn' ? 'var(--warn)' : 'var(--p1)';
+    el('rect', { x: TX - 95, y: t.y - 21, width: 190, height: 42, rx: 8, fill: 'var(--surface)', stroke, 'stroke-width': st ? 2.5 : 1.8 }, svg);
+    el('text', { x: TX, y: t.y + 4, 'text-anchor': 'middle', 'font-size': 12.5, class: 'mono', text: name }, svg);
+    if (S.counts[name]) {
+      el('circle', { cx: TX + 112, cy: t.y, r: 13, fill: 'var(--p1)' }, svg);
+      el('text', { x: TX + 112, y: t.y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, style: 'fill:#fff', text: '×' + S.counts[name] }, svg);
+    }
+  });
+  const status = { answered: ['✓ Answered', 'var(--ok)'], asked: ['✓ Asked back', 'var(--ok)'], wrong: ['✗ Answered, but with the wrong cause', 'var(--bad)'],
+    error: ['✗ Invocation failed: exception escaped run_async()', 'var(--bad)'], capped: ['✗ LlmCallsLimitExceededError', 'var(--bad)'] }[S.outcome];
+  el('text', { x: 450, y: 308, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600,
+    style: status ? `fill:${status[1]}` : '', class: status ? '' : 'muted', text: status ? status[0] : 'Press Step to make the next model call.' }, svg);
+  renderPanels();
+}
+
+function renderPanels() {
+  const st = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  document.getElementById('stats').innerHTML = st(`${S.calls} / ${S.max}`, 'model calls') + st(S.toolCalls, 'tool calls') +
+    st(fmt(S.lastPrompt), 'prompt tokens, last call') + st(fmt(S.billed), 'input tokens billed, run');
+  const note = document.getElementById('note');
+  const cls = { answered: 'ok', asked: 'ok', wrong: 'bad', error: 'bad', capped: 'bad' }[S.outcome] || '';
+  note.className = 'note ' + cls;
+  note.innerHTML = S.answer || (S.done ? '' : 'Each Step is one model call. If the model requests a tool, ADK runs it and appends the result to the history.');
+  const q = scen().question || DATA.question;
+  document.getElementById('question').textContent = '“' + q + '”';
+  let h = `<li class="sys"><span>system: instruction + 3 tool declarations</span><span>${fmt(DATA.base - 20)}</span></li>` +
+    `<li class="usr"><span>user: ${esc(q)}</span><span>20</span></li>`;
+  S.history.forEach(x => {
+    h += x.kind === 'fc'
+      ? `<li class="fc"><span>model: functionCall ${x.name}(${esc(short(x.args))})</span><span>${x.tok}</span></li>`
+      : `<li class="fr"><span>user: functionResponse ${x.name} → ${esc(x.response.status)}</span><span>${x.tok}</span></li>`;
+  });
+  h += `<li class="tot"><span>${S.done ? 'final context' : 'next prompt'}</span><span>${fmt(promptTokens())} tok</span></li>`;
+  document.getElementById('ctx').innerHTML = h;
+  document.getElementById('lastPart').innerHTML = S.part ? jsonHtml(S.part) : '<span class="cm">// nothing exchanged yet</span>';
+  document.getElementById('stepBtn').disabled = S.busy || S.done;
+  document.getElementById('runBtn').disabled = S.busy || S.done;
+  document.querySelectorAll('#polSeg button').forEach(b => b.disabled = S.scen !== 'flaky' || S.busy);
+}
+
+function fly(a, b, color) {
+  const p = el('circle', { r: 8, cx: 0, cy: 0, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 }, svg);
+  return tween(p, a.x, a.y, b.x, b.y, 380).then(() => p.remove());
+}
+
+function finish(outcome, answer) { S.done = true; S.outcome = outcome; S.answer = answer || ''; }
+
+async function step() {
+  if (S.busy || S.done) return;
+  S.busy = true; renderPanels();
+  const s = steps()[S.i];
+  if (S.calls >= S.max) {
+    finish('capped', `<b>LlmCallsLimitExceededError</b>: Max number of llm calls limit of <code>${S.max}</code> exceeded. ` +
+      `ADK stopped the invocation before model call ${S.max + 1}. Without the cap (the default is 500), this run would keep burning tokens.`);
+    logLine(logEl, `✗ model call ${S.max + 1} refused: max_llm_calls=${S.max} reached`, true);
+    S.busy = false; render(); return;
+  }
+  const prompt = promptTokens();
+  S.calls++; S.lastPrompt = prompt; S.billed += prompt;
+  render();
+  if (S.calls === 1) await fly(U, H, 'var(--p0)');
+  const T = s.call ? { x: TX - 95, y: DATA.tools[s.call].y } : null;
+  if (s.call) {
+    S.history.push({ kind: 'fc', name: s.call, args: s.args, tok: DATA.fc });
+    S.part = { functionCall: { name: s.call, args: s.args } };
+    S.toolCalls++; S.counts[s.call] = (S.counts[s.call] || 0) + 1;
+    logLine(logEl, `model call ${S.calls} · prompt ${fmt(prompt)} tok → functionCall <b>${s.call}</b>(${esc(short(s.args))})`, true);
+    render(); await fly(H, T, 'var(--p1)');
+    if (s.raise) {
+      S.toolState[s.call] = 'bad';
+      S.part = { exception: s.raise };
+      finish('error', `<b>${esc(s.raise)}</b>. The exception propagated out of <code>runner.run_async()</code>, so the model never saw the failure and the user got no answer. Switch to <b>Return error dict</b> or <b>Retry in tool</b>.`);
+      logLine(logEl, `✗ ${esc(s.raise)}`, true);
+    } else {
+      S.toolState[s.call] = s.resp.status === 'success' ? (s.wrong ? 'warn' : '') : s.resp.status === 'pending' ? 'warn' : 'bad';
+      if (s.retried) logLine(logEl, `↻ inside the tool: ${s.retried}. The model never saw the timeout.`);
+      S.history.push({ kind: 'fr', name: s.call, response: s.resp, tok: s.rt });
+      S.part = { functionResponse: { name: s.call, response: s.resp } };
+      render(); await fly(T, H, s.resp.status === 'success' ? 'var(--p2)' : 'var(--warn)');
+      logLine(logEl, `tool → functionResponse ${s.call}: status=${s.resp.status} (+${s.rt} tok to history)`);
+      S.i++;
+    }
+  } else {
+    S.part = { text: s.final };
+    await fly(H, U, s.wrong ? 'var(--bad)' : 'var(--ok)');
+    finish(s.wrong ? 'wrong' : s.asked ? 'asked' : 'answered',
+      `<b>${s.wrong ? 'Final answer (wrong cause):' : s.asked ? 'Final answer (a question back):' : 'Final answer:'}</b> ${esc(s.final)}` +
+      (s.wrong ? ' The vague docstrings made the KB search look like the right tool, and the diagnostic was never called.' : ''));
+    logLine(logEl, `model call ${S.calls} · prompt ${fmt(prompt)} tok → final text (${s.ot} tok). Run used ${S.calls} model calls and billed ${fmt(S.billed)} input tokens.`, true);
+  }
+  S.busy = false; render();
+}
+
+async function runAll() { while (!S.done) { await step(); await sleep(reducedMotion ? 0 : 120); } }
+
+function seg(id, items, prop) {
+  const el2 = document.getElementById(id);
+  items.forEach(it => {
+    const b = document.createElement('button');
+    b.textContent = it.label; b.dataset.v = it.id;
+    b.onclick = () => { if (S.busy) return; S[prop] = it.id; sync(); reset(); logLine(logEl, `${prop === 'scen' ? 'Scenario' : 'Tool error handling'}: ${it.label}`); };
+    el2.appendChild(b);
+  });
+}
+function sync() {
+  document.querySelectorAll('#scenSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.scen));
+  document.querySelectorAll('#polSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.policy));
+}
+seg('scenSeg', DATA.scenarios, 'scen');
+seg('polSeg', DATA.policies, 'policy');
+const maxIn = document.getElementById('max');
+maxIn.oninput = () => { if (S.busy) { maxIn.value = S.max; return; } S.max = +maxIn.value; document.getElementById('maxVal').textContent = S.max; reset(); };
+document.getElementById('stepBtn').onclick = step;
+document.getElementById('runBtn').onclick = runAll;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) { reset(); logLine(logEl, 'Reset.'); } };
+sync(); reset();
+logLine(logEl, 'Start with the happy path, then try Flaky tool with each error-handling option, and Pending status with max_llm_calls = 3.');
+
+renderQuiz('quiz', [
+  { q: 'What happens in one iteration of the ReAct loop in ADK?',
+    options: ['The model runs the tool itself, inside Gemini, and returns the result together with its answer.',
+      'The model returns a <code>functionCall</code>. ADK executes your Python tool and appends a <code>functionResponse</code> to the history, then calls the model again with the whole history.',
+      'ADK chooses the tool from keywords in the question, and the model only writes the final answer.',
+      'The model plans every tool call up front and ADK runs them all in one batch.'],
+    answer: 1,
+    explain: 'The model only <i>requests</i> a call. Your code runs it. Each iteration is a fresh model call over the accumulated history: you can watch the “Context sent on the next model call” list grow by one call and one response per tool use.' },
+  { q: 'In the <b>Flaky tool</b> scenario with <b>Raise exception</b>, what happens, and why?',
+    options: ['The model sees the timeout and retries the tool.',
+      'ADK retries the tool three times automatically.',
+      'The exception propagates out of <code>runner.run_async()</code> and the invocation ends without an answer. The model never sees the failure, so it cannot react.',
+      'The model answers from the KB instead.'],
+    answer: 2,
+    explain: 'An unhandled exception in a tool is a crash, not an observation. To let the model reason about a failure, return it as data, such as <code>{"status": "error", "error_message": …}</code>. With <b>Return error dict</b>, the model retries and the run succeeds in 5 model calls.' },
+  { q: 'The diagnostic service times out about 1 call in 20, and a second attempt nearly always succeeds. What is the best handling?',
+    options: ['Retry with back-off inside the tool, because the call is an idempotent read, and return a structured error only after the retries run out.',
+      'Raise the exception so that the on-call engineer is paged.',
+      'Tell the model in the instruction to call the tool again whenever it fails.',
+      'Raise <code>max_llm_calls</code> so that the model has room to retry.'],
+    answer: 0,
+    explain: 'Compare <b>Retry in tool</b> (4 model calls) with <b>Return error dict</b> (5 model calls). A transient fault that the tool can absorb should never cost a model call, the extra history tokens and another chance for the model to go off course.' },
+  { q: 'A teammate says: “After the first call, Gemini remembers the diagnostic result, so later calls are cheap.” What is actually happening?',
+    options: ['They are right: Gemini caches each session’s tool results server-side.',
+      'They are right, but only within the same <code>invocation_id</code>.',
+      'Tool results are stored in the tool, not in the prompt.',
+      'The model is stateless. ADK re-sends the whole history on every call, so the 4th happy-path call alone sends 1,925 prompt tokens, and the run bills 6,140 input tokens in total.'],
+    answer: 3,
+    explain: 'The idea that “the server remembers my last request” comes from stateful services, and it does not hold here. Each model call is independent, and its cost grows with the history. That is why long loops get expensive quickly, and why Module 2 trims and compacts context.' },
+  { q: 'On the happy path (4 model calls, 3 of them requesting tools), you set <code>max_llm_calls=3</code>. What happens?',
+    options: ['The agent skips the KB search and answers after three calls.',
+      'All three tool calls run, then ADK refuses the 4th model call and raises <code>LlmCallsLimitExceededError</code>. The user gets no final answer.',
+      'Nothing: the cap counts tool calls, and there are exactly 3.',
+      'ADK warns and lets the run finish.'],
+    answer: 1,
+    explain: 'The cap counts <i>model</i> calls, and the final answer is itself a model call. Size the cap from your benchmark’s longest legitimate trajectory plus headroom, and handle the exception with a useful message to the user.' }
+]);
+</script>
+</body>
+</html>

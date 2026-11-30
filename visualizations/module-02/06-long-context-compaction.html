@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch: long context vs retrieval, and compaction</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #cmp tr.sel td { background: var(--accent-soft); }
+  #cmp td:nth-child(n+2) { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 2 · Context Engineering &amp; Memory</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: long context vs retrieval; context compaction for long-running tasks</h1>
+  <p class="lede">A long-running task can carry its whole history (long context), fetch only what each question needs
+    (retrieval), or periodically summarise old turns (compaction). None wins everywhere: it depends on how far into the
+    task you are and on whether the question needs one exact fact or the whole story. Drag through the INC-2041 thread
+    (the agent is asked something every 10 messages). Then switch the question type and change <code>top_k</code> and
+    <code>compaction_interval</code>.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Strategy</span><div class="seg" id="stratSeg" role="group" aria-label="Strategy"></div>
+      <span class="ctl-label">Question</span><div class="seg" id="qSeg" role="group" aria-label="Question type"></div>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Retrieval top_k</span><div class="seg" id="kSeg" role="group" aria-label="Retrieval top_k"></div>
+      <span class="ctl-label">compaction_interval</span><div class="seg" id="cSeg" role="group" aria-label="compaction_interval"></div>
+      <button id="pinBtn" aria-pressed="false">Pin key facts in state</button>
+    </div>
+    <div class="controls">
+      <label class="range">Thread message <input type="range" id="msg" min="10" max="300" step="10" value="300" aria-label="Thread message"> <b id="msgVal">300</b></label>
+      <button class="primary" id="playBtn">Play the thread ▶</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Tokens per model call across the 300-message thread for long context, retrieval and compaction, with a cursor at the selected message"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="table-wrap" style="margin-top:10px"><table id="cmp"></table></div>
+    <div class="panel-title">The compaction config</div>
+    <pre class="code" id="code"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Token counts use Topic 1's thread model (55 per
+      message, 2,400 per log paste, 1,100 per raw tool result, 1,070 fixed), one model call per question, 450 tokens per
+      retrieved chunk, and 600 per compaction summary. Accuracy figures are scripted to show the shape of the trade-off,
+      not measured. The rate is an illustrative $0.50 per 1M input tokens.</p>
+  </div>
+
+  <h2>Choosing between them</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th></th><th>Long context</th><th>Retrieval</th><th>Compaction</th></tr></thead>
+      <tbody>
+        <tr><td>Tokens per call</td><td>Grow with the task</td><td>Flat: <code>top_k</code> chunks plus recent turns</td><td>Sawtooth: grow, then drop to summaries</td></tr>
+        <tr><td>Best at</td><td>Short tasks; questions that need everything at once</td><td>Pinpoint facts in a large corpus or thread</td><td>Long tasks that need the storyline</td></tr>
+        <tr><td>Weak at</td><td>Rot and cost as it grows (Topic 2)</td><td>Questions whose evidence is spread across many chunks</td><td>Exact figures the summary dropped</td></tr>
+        <tr><td>Extra cost</td><td>None up front; every call pays for the full history</td><td>Chunking, embedding and an index to keep fresh</td><td>One summariser model call per compaction</td></tr>
+        <tr><td>In ADK</td><td>The default: session events are replayed</td><td>A retrieval function tool (Module 3)</td><td><code>App(events_compaction_config=EventsCompactionConfig(…))</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>EventsCompactionConfig trigger</th><th>Fields (each pair must be set together)</th><th>Fires when</th></tr></thead>
+      <tbody>
+        <tr><td>Sliding window</td><td><code>compaction_interval</code> (&gt; 0) and <code>overlap_size</code> (≥ 0)</td><td>That many new user-initiated invocations have completed; the summary also re-reads <code>overlap_size</code> earlier invocations</td></tr>
+        <tr><td>Token threshold</td><td><code>token_threshold</code> and <code>event_retention_size</code></td><td>The last prompt's token count reaches the threshold; the last <code>event_retention_size</code> raw events are kept</td></tr>
+        <tr><td>Summariser</td><td><code>summarizer</code> (optional)</td><td>Defaults to <code>LlmEventSummarizer</code> on the agent's own model</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> combine them. Compaction keeps the storyline affordable, pinned facts in
+    state protect the exact figures a summary would lose, and retrieval answers pinpoint questions from a large source.
+    Choose by the questions your benchmark asks, not by the size of the context window.</div>
+  <div class="callout warn"><b>Common trap:</b> setting only <code>compaction_interval</code>. ADK 2.15.1 rejects it with a
+    <code>ValueError</code>: “compaction_interval and overlap_size must be set together”. The same applies to
+    <code>token_threshold</code> and <code>event_retention_size</code>.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-context-in-adk.html"><small>← Previous</small>Context in ADK and context caching</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 2 overview</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative model of the INC-2041 thread (agent asked every 10 messages). Synthetic; no live model.
+const DATA = {
+  fixed: 1070, msg: 55, log: 2400, toolOut: 1100, chunk: 450, summary: 600, pin: 200, sumPrompt: 300, rate: 0.50,
+  strategies: [['long', 'Long context', 'var(--bad)'], ['rag', 'Retrieval', 'var(--p1)'], ['comp', 'Compaction', 'var(--ok)']],
+  qtypes: [['pin', 'Pinpoint fact'], ['time', 'Whole timeline']],
+  ragAcc: { 3: { pin: 86, time: 45 }, 5: { pin: 90, time: 52 }, 10: { pin: 88, time: 61 } },
+  compAcc: { pin: 80, time: 84, pinned: { pin: 88, time: 85 } }
+};
+const S = { strat: 'comp', q: 'pin', k: 5, c: 5, pinned: false, m: 300, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function thread(m) { const logs = Math.floor(m / 25); return (m - logs) * DATA.msg + logs * DATA.log + Math.floor(m / 50) * 2 * DATA.toolOut; }
+function longTok(i) { return DATA.fixed + thread(10 * i); }
+function ragTok(i) { return DATA.fixed + Math.min(10 * i, 10) * DATA.msg + S.k * DATA.chunk; }
+function compTok(i) {
+  const n = Math.floor((i - 1) / S.c), m0 = 10 * S.c * n;
+  return DATA.fixed + n * DATA.summary + (S.pinned ? DATA.pin : 0) + thread(10 * i) - thread(m0);
+}
+const TOK = { long: longTok, rag: ragTok, comp: compTok };
+function summariserTokens(i) {   // compactions completed before invocation i, each reading its range plus 1 overlap invocation
+  let t = 0; const n = Math.floor((i - 1) / S.c);
+  for (let j = 1; j <= n; j++) { const a = Math.max(0, S.c * (j - 1) - 1), b = S.c * j; t += DATA.sumPrompt + thread(10 * b) - thread(10 * a); }
+  return { n, t };
+}
+function cumulative(strat, i) {
+  let t = 0; for (let x = 1; x <= i; x++) t += TOK[strat](x);
+  return strat === 'comp' ? t + summariserTokens(i).t : t;
+}
+function accuracy(strat, i, q) {
+  const L = TOK[strat](i);
+  if (strat === 'long') return q === 'pin' ? Math.max(50, Math.min(93, 93 - 6 * Math.log2(L / 4000))) : Math.max(60, Math.min(90, 90 - 3 * Math.log2(L / 4000)));
+  if (strat === 'rag') return DATA.ragAcc[S.k][q];
+  return Math.floor((i - 1) / S.c) === 0 ? accuracy('long', i, q) : (S.pinned ? DATA.compAcc.pinned : DATA.compAcc)[q];
+}
+
+const X = m => 70 + 800 * m / 300, Y = t => 290 - t / 60000 * 250;
+function render() {
+  svg.innerHTML = '';
+  const i = S.m / 10;
+  el('text', { x: 20, y: 18, 'font-size': 13, 'font-weight': 600, text: 'Input tokens per call along the thread' }, svg);
+  [0, 15000, 30000, 45000, 60000].forEach(v => { el('line', { x1: 70, x2: 870, y1: Y(v), y2: Y(v), stroke: 'var(--border)' }, svg);
+    el('text', { x: 62, y: Y(v) + 4, 'text-anchor': 'end', 'font-size': 11, class: 'muted', text: v ? v / 1000 + 'k' : '0' }, svg); });
+  [0, 50, 100, 150, 200, 250, 300].forEach(m => el('text', { x: X(m), y: 308, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: m }, svg));
+  el('text', { x: 470, y: 326, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'thread message →' }, svg);
+  for (let j = 1; S.c * j < 30; j++) {
+    const xm = X(10 * S.c * j);
+    el('line', { x1: xm, x2: xm, y1: 284, y2: 292, stroke: 'var(--ok)', 'stroke-width': 2 }, svg);
+  }
+  DATA.strategies.forEach(([k, label, color], n) => {
+    const sel = k === S.strat;
+    let d = '';
+    for (let x = 1; x <= 30; x++) {
+      const px = X(10 * x).toFixed(1), py = Y(TOK[k](x)).toFixed(1);
+      d += (x === 1 ? 'M' : 'L') + px + ' ' + py;
+    }
+    el('path', { d, fill: 'none', stroke: color, 'stroke-width': sel ? 3 : 1.5, opacity: sel ? 1 : .45, 'stroke-dasharray': sel ? '' : '5 4' }, svg);
+    const lx = 560 + n * 110;
+    const g = svgButton(el('g', {}, svg), `Select ${label}`, () => setStrat(k));
+    el('rect', { x: lx - 4, y: 6, width: 104, height: 18, rx: 4, fill: sel ? 'var(--accent-soft)' : 'transparent' }, g);
+    el('rect', { x: lx, y: 11, width: 14, height: 4, fill: color }, g);
+    el('text', { x: lx + 20, y: 19, 'font-size': 11.5, 'font-weight': sel ? 700 : 400, text: label }, g);
+  });
+  el('line', { x1: X(S.m), x2: X(S.m), y1: 36, y2: 290, stroke: 'var(--accent)', 'stroke-width': 1.5, 'stroke-dasharray': '3 3' }, svg);
+  DATA.strategies.forEach(([k, , color]) => el('circle', { cx: X(S.m), cy: Y(TOK[k](i)), r: k === S.strat ? 6 : 4, fill: color, stroke: 'var(--surface)', 'stroke-width': 2 }, svg));
+  const t = TOK[S.strat](i), right = S.m > 230;
+  el('text', { x: X(S.m) + (right ? -10 : 10), y: Y(t) - 10, 'text-anchor': right ? 'end' : 'start', 'font-size': 12, 'font-weight': 700, text: `${fmt(t)} tokens` }, svg);
+  renderPanels();
+}
+
+function renderPanels() {
+  const i = S.m / 10, sm = summariserTokens(i), t = TOK[S.strat](i), a = accuracy(S.strat, i, S.q), cum = cumulative(S.strat, i);
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${fmt(t)}</b><span>tokens this call</span></div>` +
+    `<div class="stat"><b>${fmt(cum)}</b><span>input tokens so far (${i} calls${S.strat === 'comp' ? ' + summaries' : ''})</span></div>` +
+    `<div class="stat"><b>$${(cum * 100 * DATA.rate / 1e6).toFixed(2)}</b><span>per 100 threads so far</span></div>` +
+    `<div class="stat"><b>${a.toFixed(0)}%</b><span>accuracy: ${S.q === 'pin' ? 'pinpoint' : 'timeline'}</span></div>` +
+    `<div class="stat"><b>${S.strat === 'comp' ? sm.n : '—'}</b><span>summariser calls</span></div>`;
+  const rows = DATA.strategies.map(([k, label]) => `<tr class="${k === S.strat ? 'sel' : ''}"><td>${label}${k === 'rag' ? ` (top_k=${S.k})` : k === 'comp' ? ` (interval ${S.c}${S.pinned ? ', pinned facts' : ''})` : ''}</td><td>${fmt(TOK[k](i))}</td><td>${fmt(cumulative(k, i))}</td><td>${accuracy(k, i, 'pin').toFixed(0)}%</td><td>${accuracy(k, i, 'time').toFixed(0)}%</td></tr>`).join('');
+  document.getElementById('cmp').innerHTML = `<thead><tr><th>At message ${S.m}</th><th>Tokens this call</th><th>Input tokens so far</th><th>Pinpoint accuracy</th><th>Timeline accuracy</th></tr></thead><tbody>${rows}</tbody>`;
+  const best = DATA.strategies.map(([k]) => k).sort((x, y) => accuracy(y, i, S.q) - accuracy(x, i, S.q) || TOK[x](i) - TOK[y](i))[0];
+  const note = document.getElementById('note'), label = k => DATA.strategies.find(s => s[0] === k)[1].toLowerCase();
+  note.className = best === S.strat ? 'note ok' : 'note warn';
+  note.innerHTML = `${S.q === 'pin' ? '“What was the readiness probe timeout?”' : '“How did the incident unfold, and what has been ruled out?”'} At message ${S.m}, <b>${label(best)}</b> is the most accurate choice${best === S.strat ? ', and it is the one selected' : `; ${label(S.strat)} scores ${a.toFixed(0)}%`}.` +
+    (S.strat === 'comp' && sm.n ? ` ${sm.n} compaction${sm.n > 1 ? 's' : ''} so far cost ${fmt(sm.t)} summariser tokens.` : '') +
+    (S.strat === 'comp' && S.q === 'pin' && !S.pinned && sm.n ? ' Summaries dropped exact figures; try pinning key facts in state.' : '');
+  document.getElementById('code').innerHTML =
+`<span class="kw">from</span> google.adk.apps <span class="kw">import</span> App, EventsCompactionConfig
+
+app = App(name=<span class="st">"ops_copilot"</span>, root_agent=agent,
+    events_compaction_config=EventsCompactionConfig(
+        compaction_interval=${S.c},   <span class="cm"># compact after every ${S.c} new invocations (${S.c * 10} thread messages here)</span>
+        overlap_size=1,         <span class="cm"># re-read 1 earlier invocation so summaries join up</span>
+        <span class="cm"># or the token trigger instead: token_threshold=20000, event_retention_size=10</span>
+    ))                          <span class="cm"># summarizer omitted: LlmEventSummarizer on the agent's model</span>
+${S.pinned ? `\n<span class="cm"># Pinned facts: written by a tool, templated into the instruction, never summarised</span>\nINSTRUCTION = <span class="st">"""… Verified facts: {incident_facts?} …"""</span>` : ''}`;
+}
+
+function setStrat(k) { S.strat = k; sync(); logLine(logEl, `Strategy: ${DATA.strategies.find(s => s[0] === k)[1]} · ${fmt(TOK[k](S.m / 10))} tokens at message ${S.m}`); }
+function seg(id, list, key, cast, msg) {
+  const segEl = document.getElementById(id);
+  list.forEach(([v, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.v = v;
+    b.onclick = () => { if (S.busy) return; S[key] = cast(v); sync(); logLine(logEl, msg(label)); };
+    segEl.appendChild(b);
+  });
+}
+function sync() {
+  [['stratSeg', 'strat'], ['qSeg', 'q'], ['kSeg', 'k'], ['cSeg', 'c']].forEach(([id, key]) =>
+    document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(S[key]))));
+  document.getElementById('msg').value = S.m;
+  document.getElementById('msgVal').textContent = S.m;
+  render();
+}
+seg('stratSeg', DATA.strategies, 'strat', v => v, l => `Strategy: ${l}`);
+seg('qSeg', DATA.qtypes, 'q', v => v, l => `Question type: ${l}`);
+seg('kSeg', [[3, '3'], [5, '5'], [10, '10']], 'k', Number, l => `Retrieval top_k=${l}: ${fmt(DATA.fixed + 550 + l * DATA.chunk)} tokens per call`);
+seg('cSeg', [[3, '3'], [5, '5'], [10, '10']], 'c', Number, l => `compaction_interval=${l}, overlap_size=1`);
+document.getElementById('pinBtn').onclick = e => { if (S.busy) return; S.pinned = !S.pinned; e.currentTarget.setAttribute('aria-pressed', S.pinned); sync(); logLine(logEl, `Pinned facts ${S.pinned ? 'on: +200 tokens per call, exact figures survive compaction' : 'off'}`); };
+document.getElementById('msg').oninput = e => { S.m = +e.target.value; sync(); };
+document.getElementById('msg').onchange = () => logLine(logEl, `Message ${S.m}: long ${fmt(longTok(S.m / 10))} · retrieval ${fmt(ragTok(S.m / 10))} · compaction ${fmt(compTok(S.m / 10))} tokens`);
+document.getElementById('playBtn').onclick = async () => {
+  if (S.busy) return;
+  S.busy = true;
+  if (reducedMotion) S.m = 300;
+  else for (S.m = 10; S.m <= 300; S.m += 10) { sync(); await sleep(70); }
+  S.m = 300; S.busy = false; sync();
+  logLine(logEl, `Thread finished: ${DATA.strategies.map(([k, l]) => `${l} ${fmt(cumulative(k, 30))}`).join(' · ')} input tokens in total`, true);
+};
+sync();
+logLine(logEl, 'The agent is asked a question every 10 messages: 30 calls across the thread. Drag the slider or press Play.');
+
+renderQuiz('quiz', [
+  { q: 'Which question is retrieval most likely to get wrong, even with a good index?',
+    options: ['“What was the readiness probe timeout?”', '“Which KB article covers readiness probe timeouts?”',
+      '“How did the incident unfold, and what has been ruled out?”', '“Which deployment is failing?”'],
+    answer: 2,
+    explain: 'A storyline question needs evidence spread across the whole thread, and <code>top_k</code> chunks capture only part of it (52% at top_k=5 here). Pinpoint questions are where retrieval shines (90%).' },
+  { q: 'Why does the compaction line look like a sawtooth?',
+    options: ['The model randomly forgets old turns',
+      'After every <code>compaction_interval</code> invocations, their raw events are replaced in the request by a short summary, so the next call drops; then it grows again',
+      'Context caching expires every few calls', 'Log pastes arrive in bursts'],
+    answer: 1,
+    explain: 'Each compaction swaps a range of raw events for a ~600-token summary event. Between compactions, new raw events accumulate, so tokens per call climb until the next one.' },
+  { q: 'You write <code>EventsCompactionConfig(compaction_interval=5)</code> and start the app. What happens?',
+    options: ['overlap_size defaults to 0', 'overlap_size defaults to 1',
+      'A <code>ValueError</code>: compaction_interval and overlap_size must be set together', 'Compaction silently stays off'],
+    answer: 2,
+    explain: 'The config validates its triggers in pairs: <code>compaction_interval</code> with <code>overlap_size</code>, and <code>token_threshold</code> with <code>event_retention_size</code>. At least one pair must be set.' },
+  { q: 'A teammate says compaction is free and lossless. What does the simulation show?',
+    options: ['It is free but lossy', 'It is lossless but costs one extra call',
+      'Each compaction is an extra summariser model call that reads the raw events, and summaries can drop exact figures (pinpoint 80% without pinned facts, 88% with)', 'It is both free and lossless'],
+    answer: 2,
+    explain: 'Compaction trades a summariser call now for smaller requests later, and a summary keeps the storyline better than the numbers. Pin verified facts in state so they bypass summarisation.' },
+  { q: 'At message 300, which statement matches the comparison table (top_k=5, interval 5)?',
+    options: ['Long context is cheapest per call', 'Retrieval sends the fewest tokens per call (3,870) but scores lowest on the timeline question (52%)',
+      'Compaction sends more tokens than long context', 'All three score the same on pinpoint questions'],
+    answer: 1,
+    explain: 'Retrieval is flat at 1,070 fixed + 550 recent + 5 × 450 chunk tokens. Compaction sends 13,710 and long context 58,910. Cheapest per call is not best for every question.' }
+]);
+</script>
+</body>
+</html>

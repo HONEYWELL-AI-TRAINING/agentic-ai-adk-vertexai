@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 2 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-01/index.html">← Module 1</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 2 · Day 1 · 2.5 hours</div>
+  <h1>Context Engineering &amp; Memory</h1>
+  <p class="lede">Interactive visualizations for each Module 2 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model.</p>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Build code-based agents in Google ADK and LangGraph with engineered context, long-term memory, agentic RAG and
+    durable workflows with human interrupts. <i>(Programme learning outcome 1. This module covers engineered context
+    and long-term memory.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Google ADK</span><span class="pill">Agent Engine Memory Bank</span><span class="pill">Vertex AI context caching</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-context-window.html">
+      <div class="num">01</div><h3>From prompt engineering to context engineering</h3>
+      <p>Scrub through a 300-message incident thread and compare what you wrote, what a naive agent sends and what an engineered one sends on every call.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-context-failures.html">
+      <div class="num">02</div><h3>How context fails</h3>
+      <p>Inject context rot, distraction, conflicting instructions, poisoned or stale facts, or a fact lost in the middle, and watch the agent's answer break and then recover.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-context-budgeting.html">
+      <div class="num">03</div><h3>Context budgeting: write, select, compress, isolate</h3>
+      <p>Pack the context window under a token budget, choosing each slot's technique by cost and quality contribution, then let the optimiser try.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-session-vs-memory.html">
+      <div class="num">04</div><h3>Session state vs long-term memory</h3>
+      <p>Run five sessions across a week with no memory, <code>InMemoryMemoryService</code> or Memory Bank, and see which one remembers, updates and scopes team preferences.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-context-in-adk.html">
+      <div class="num">05</div><h3>Context in ADK and context caching</h3>
+      <p>Compose an agent from state, instruction templates, callbacks and a cache config, then run eight turns and measure cached tokens, cost and latency.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-long-context-compaction.html">
+      <div class="num">06</div><h3>Stretch: long context vs retrieval, and compaction</h3>
+      <p>Slide along the thread to compare long context, retrieval and ADK event compaction by tokens per call, total spend and accuracy.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: a 300-message incident thread with logs - the naive agent drowns in tokens; the engineered agent keeps a running summary, pulls only relevant runbook sections and trims tool output</li>
+      <li>Lab: measure tokens and quality with unmanaged context; apply a budget, compaction and trimming; add long-term memory of team preferences; compare before and after</li>
+      <li>Extension: measure Vertex AI context caching on and off for cost and latency</li>
+      <li>Solution Build: context policy; long-term memory for user and team preferences</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2.5 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the revised programme outline. Module numbers
+    do not follow it: Module 4 (fine-tuning) is taught on Day 3, after the two MCP modules.</p>
+</div>
+<script>renderProgramme('progmap', 'M02', ['M01', 'M02']);</script>
+</body>
+</html>

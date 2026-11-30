@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflow agents and choosing a framework</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #extra { display: contents; }
+  .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
+  .chk input { accent-color: var(--accent); width: 16px; height: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 1 · Code-Based Agent Development</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Workflow agents (sequential, parallel, loop), LangGraph at a glance, and choosing a framework</h1>
+  <p class="lede">When you already know the shape of the work, don’t ask a model to rediscover it on every run. ADK’s workflow
+    agents run their sub-agents in a fixed order, in parallel or in a loop: deterministic orchestration around
+    non-deterministic steps. Run the DEP-5512 evidence-gathering job with each orchestrator and watch the timeline and the
+    session state. Then break the parallel version with a shared <code>output_key</code>, and starve the loop of
+    iterations.</p>
+
+  <div class="callout warn"><b>Outline vs current API:</b> this page simulates ADK 1.x’s template workflow agents, the ones
+    the outline names. In ADK 2.x (2.15.1, used in the labs), <code>SequentialAgent</code>, <code>ParallelAgent</code> and
+    <code>LoopAgent</code> still run but log a deprecation warning in favour of the graph-based <code>Workflow</code>. A chain of
+    nodes in one edge runs in sequence, several edges into a <code>JoinNode</code> run in parallel, and a routed back-edge
+    (<code>Event(route=...)</code>) with a counter kept in state replaces <code>max_iterations</code>. The concepts carry over;
+    write new code as a <code>Workflow</code> (guide §5.1–§5.2). Lab 01 Part 4 runs one.</div>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Orchestrator</span>
+      <div class="seg" id="modeSeg" role="group" aria-label="Orchestrator"></div>
+    </div>
+    <div class="controls">
+      <span id="extra"></span>
+      <button class="primary" id="runBtn">Run ▶</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 380" role="img" aria-label="Structure of the selected orchestrator above a timeline of its sub-agent runs"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="note"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div>
+        <div class="panel-title" id="stateTitle">session.state after the run</div>
+        <pre class="code" id="state"></pre>
+      </div>
+      <div>
+        <div class="panel-title">Definition</div>
+        <pre class="code" id="code"></pre>
+      </div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Durations and outputs are illustrative. Each sub-agent is an <code>LlmAgent</code> with its own tool, and the orchestrators themselves make no model calls.</p>
+  </div>
+
+  <h2>The three workflow agents</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Agent</th><th>Runs its sub-agents</th><th>Stops when</th><th>Use it for</th><th>Watch out for</th></tr></thead>
+      <tbody>
+        <tr><td><code>SequentialAgent</code></td><td>One after another, in list order, sharing <code>session.state</code></td><td>The last sub-agent finishes</td><td>Pipelines where step <i>n</i> needs step <i>n − 1</i>’s output (read through <code>{key}</code> in instructions)</td><td>Every step adds latency, even when it doesn’t need the previous step’s output</td></tr>
+        <tr><td><code>ParallelAgent</code></td><td>Concurrently, each in its own branch, writing to the same <code>session.state</code></td><td>All sub-agents finish</td><td>Independent lookups: tickets, logs and KB evidence</td><td>Branches can’t see each other’s results during the run. Give each one a distinct <code>output_key</code>, or the last writer wins</td></tr>
+        <tr><td><code>LoopAgent</code></td><td>Repeatedly, in list order</td><td><code>max_iterations</code> is reached, or a sub-agent escalates (<code>tool_context.actions.escalate = True</code>)</td><td>Draft → critique → revise; bounded polling</td><td>Always set <code>max_iterations</code>. Hitting it is not an error, so check the state to see whether the work actually passed</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Choosing a framework</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Google ADK</th><th>LangGraph</th><th>Plain <code>google-genai</code> SDK</th></tr></thead>
+      <tbody>
+        <tr><td>Control flow</td><td>An agent tree: <code>LlmAgent</code> plus workflow agents and sub-agents</td><td>An explicit graph: nodes, conditional edges and cycles over a typed state</td><td>Your own Python loop</td></tr>
+        <tr><td>State</td><td><code>session.state</code> and the session’s events</td><td>A state schema with reducers, updated by each node</td><td>Whatever you build</td></tr>
+        <tr><td>Durability</td><td>Session services (database or Agent Engine)</td><td>Checkpointers (for example Postgres) per thread, with resume and time travel (Module 5)</td><td>None built in</td></tr>
+        <tr><td>Vertex AI fit</td><td>Native: <code>adk web</code>, evaluation and Agent Engine deployment</td><td>Runs on Vertex models and deploys to Agent Engine through its LangGraph template</td><td>Any Vertex model, with no agent runtime</td></tr>
+        <tr><td>Best fit</td><td>Multi-agent apps on Vertex AI with tools and MCP (this course’s default)</td><td>Long-running workflows that need precise branching, checkpoints and human interrupts</td><td>Chains and single calls (Topic 1)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> workflow agents are code, not models. They decide nothing at run time,
+    so when the order is known they are the cheap, repeatable choice, and you place an <code>LlmAgent</code> only at the
+    steps that need judgement. Here, parallel evidence gathering cut the run from 9.8 s to 5.8 s without changing a
+    single prompt.</div>
+  <div class="callout warn"><b>Common trap:</b> reusing one <code>output_key</code> across parallel branches. Nothing
+    errors. The summary simply sees whichever branch finished last, and you discover the bug when an answer is missing
+    its evidence.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-adk-building-blocks.html"><small>← Previous</small>Google ADK building blocks</a>
+    <a class="next" href="05-debugging-event-traces.html"><small>Next →</small>Debugging with the dev UI and event traces</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative data: sub-agent durations (seconds) and outputs for the DEP-5512 evidence job (synthetic).
+const DATA = {
+  ev: {
+    ticket: { name: 'ticket_agent', key: 'tickets', dur: 2.1, value: 'CHG-2207 rotated payments DB secret (29 Nov)' },
+    logs:   { name: 'logs_agent',   key: 'logs',    dur: 3.4, value: 'readiness probe: DB_PASSWORD not found (secret v7), 0/3 pods ready' },
+    kb:     { name: 'kb_agent',     key: 'kb_hits', dur: 1.9, value: 'KB-1032 Readiness probe failures after secret rotation' }
+  },
+  summary: { name: 'summary_agent', key: 'summary', dur: 2.4,
+    full: 'Root cause: CHG-2207 rotated the DB secret; DEP-5512 pins v7. Fix per KB-1032.',
+    partial: 'Pods fail readiness on DB_PASSWORD. Cause unknown; no change or KB evidence found.' },
+  loop: { drafter: 1.6, critic: 1.1, passAt: 3,
+    critiques: ['Fail: no ETA for the fix.', 'Fail: does not name the change that caused it (CHG-2207).', 'Pass: root cause, fix, ETA and change id present → exit_loop() escalates.'] },
+  graph: { classify: 0.9, diagnose: 4.2, clarify: 1.0, respond: 1.8 },
+  modes: [ { id: 'seq', label: 'SequentialAgent' }, { id: 'par', label: 'ParallelAgent' }, { id: 'loop', label: 'LoopAgent' }, { id: 'graph', label: 'LangGraph' } ]
+};
+
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const S = { mode: 'seq', shared: false, maxIter: 3, route: 'diagnose', running: false, ran: false };
+const AX = { x0: 150, x1: 870, y: 360, max: 12 };
+const sx = t => AX.x0 + (AX.x1 - AX.x0) * t / AX.max;
+
+// Build the plan for the current mode: structure boxes, timeline bars and state writes (all derived from DATA).
+function plan() {
+  const E = DATA.ev, sm = DATA.summary, bars = [], boxes = [], groups = [];
+  let total = 0, calls = 0, state = {}, note = '', v = 'ok';
+  if (S.mode === 'seq' || S.mode === 'par') {
+    const evid = [E.ticket, E.logs, E.kb];
+    if (S.mode === 'seq') {
+      let t = 0;
+      evid.forEach((a, i) => { bars.push({ label: a.name, start: t, dur: a.dur, color: 'var(--p1)', write: [a.key, a.value] }); boxes.push({ x: 140 + i * 175, y: 95, label: a.name, sub: `output_key="${a.key}"` }); t += a.dur; });
+      bars.push({ label: sm.name, start: t, dur: sm.dur, color: 'var(--p3)', write: [sm.key, sm.full] }); boxes.push({ x: 665, y: 95, label: sm.name, sub: 'reads {tickets} {logs} {kb_hits}' });
+      groups.push({ x: 40, y: 45, w: 820, h: 100, label: 'SequentialAgent(name="evidence_pipeline")' });
+      total = t + sm.dur; note = 'Each sub-agent waits for the previous one, although the three lookups don’t depend on each other.';
+    } else {
+      evid.forEach((a, i) => { const key = S.shared ? 'evidence' : a.key; bars.push({ label: a.name, start: 0, dur: a.dur, color: 'var(--p1)', write: [key, a.value] }); boxes.push({ x: 230, y: 86 + i * 36, label: a.name, sub: `output_key="${key}"`, small: true }); });
+      const t = Math.max(...evid.map(a => a.dur));
+      const partial = S.shared;
+      bars.push({ label: sm.name, start: t, dur: sm.dur, color: partial ? 'var(--bad)' : 'var(--p3)', write: [sm.key, partial ? sm.partial : sm.full] });
+      boxes.push({ x: 640, y: 122, label: sm.name, sub: partial ? 'reads {evidence}' : 'reads {tickets} {logs} {kb_hits}', bad: partial });
+      groups.push({ x: 40, y: 28, w: 820, h: 162, label: 'SequentialAgent(name="evidence_pipeline")' });
+      groups.push({ x: 100, y: 48, w: 260, h: 134, label: 'ParallelAgent(name="gather")', inner: true });
+      total = t + sm.dur;
+      if (partial) { v = 'bad'; note = 'All three branches wrote state["evidence"]. logs_agent finished last (3.4 s) and overwrote the others, so the summary never saw CHG-2207 or KB-1032.'; }
+      else note = 'The three lookups overlap, so the wall time is the slowest branch (3.4 s) plus the summary (2.4 s).';
+    }
+    calls = bars.length;
+  } else if (S.mode === 'loop') {
+    const L = DATA.loop; let t = 0, it = 0, passed = false;
+    while (it < S.maxIter && !passed) {
+      it++;
+      bars.push({ label: `drafter #${it}`, start: t, dur: L.drafter, color: 'var(--p3)', write: ['draft', `status update v${it}`] }); t += L.drafter;
+      passed = it >= L.passAt;
+      bars.push({ label: `critic #${it}`, start: t, dur: L.critic, color: passed ? 'var(--ok)' : 'var(--warn)', write: ['critique', L.critiques[Math.min(it, L.passAt) - 1]] }); t += L.critic;
+    }
+    boxes.push({ x: 300, y: 95, label: 'drafter', sub: 'output_key="draft"' }, { x: 560, y: 95, label: 'critic', sub: 'tool: exit_loop()' });
+    groups.push({ x: 150, y: 45, w: 560, h: 100, label: `LoopAgent(name="status_update", max_iterations=${S.maxIter})`, loop: true });
+    total = t; calls = bars.length; state.approved = passed;
+    if (passed) note = `The critic passed draft v${it} and called exit_loop(), which sets escalate=True and ends the loop after ${it} of ${S.maxIter} allowed iterations.`;
+    else { v = 'warn'; note = `The loop stopped at max_iterations=${S.maxIter} with no approved draft. No error was raised, so downstream code must check state["approved"].`; }
+  } else {
+    const G = DATA.graph, diag = S.route === 'diagnose';
+    bars.push({ label: 'classify', start: 0, dur: G.classify, color: 'var(--p3)', write: ['route', S.route] });
+    const mid = diag ? { label: 'diagnose', dur: G.diagnose, write: ['findings', DATA.ev.logs.value] } : { label: 'clarify', dur: G.clarify, write: ['question', 'Which deployment do you mean?'] };
+    bars.push({ label: mid.label, start: G.classify, dur: mid.dur, color: diag ? 'var(--p1)' : 'var(--p5)', write: mid.write });
+    bars.push({ label: 'respond', start: G.classify + mid.dur, dur: G.respond, color: 'var(--p3)', write: ['answer', diag ? DATA.summary.full : 'Asked the user for the deployment id.'] });
+    total = G.classify + mid.dur + G.respond; calls = 3;
+    note = 'In LangGraph, a routing function on a conditional edge picks the next node from the state. The graph is explicit, and every node returns a partial state update.';
+  }
+  return { bars, boxes, groups, total, calls, state, note, v };
+}
+
+const CODE = {
+  seq: `pipeline = SequentialAgent(
+    name="evidence_pipeline",
+    sub_agents=[ticket_agent,   <span class="cm"># output_key="tickets"</span>
+                logs_agent,     <span class="cm"># output_key="logs"</span>
+                kb_agent,       <span class="cm"># output_key="kb_hits"</span>
+                summary_agent], <span class="cm"># instruction uses {tickets} {logs} {kb_hits}</span>
+)`,
+  par: () => `gather = ParallelAgent(
+    name="gather",
+    sub_agents=[ticket_agent, logs_agent, kb_agent],
+)  ${S.shared ? '<span class="bad"><span class="cm"># all three use output_key="evidence"  ← bug</span></span>' : '<span class="cm"># distinct output_key per branch</span>'}
+pipeline = SequentialAgent(
+    name="evidence_pipeline",
+    sub_agents=[gather, summary_agent],
+)`,
+  loop: () => `<span class="kw">def</span> exit_loop(tool_context: ToolContext) -> dict:
+    <span class="st">"""Call only when the draft passes every rubric check."""</span>
+    tool_context.actions.escalate = True
+    <span class="kw">return</span> {}
+
+critic = LlmAgent(name="critic", ..., tools=[exit_loop])
+loop = LoopAgent(
+    name="status_update",
+    sub_agents=[drafter, critic],
+    max_iterations=${S.maxIter},
+)`,
+  graph: `builder = StateGraph(IncidentState)
+builder.add_node(<span class="st">"classify"</span>, classify)
+builder.add_node(<span class="st">"diagnose"</span>, diagnose)
+builder.add_node(<span class="st">"clarify"</span>, clarify)
+builder.add_node(<span class="st">"respond"</span>, respond)
+builder.add_edge(START, <span class="st">"classify"</span>)
+builder.add_conditional_edges(<span class="st">"classify"</span>, <span class="kw">lambda</span> s: s[<span class="st">"route"</span>],
+                              [<span class="st">"diagnose"</span>, <span class="st">"clarify"</span>])
+builder.add_edge(<span class="st">"diagnose"</span>, <span class="st">"respond"</span>)
+builder.add_edge(<span class="st">"clarify"</span>, <span class="st">"respond"</span>)
+builder.add_edge(<span class="st">"respond"</span>, END)
+graph = builder.compile()`
+};
+
+function drawStructure(p) {
+  const m = el('marker', { id: 'ah', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }, el('defs', {}, svg));
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--muted)' }, m);
+  const arrow = (x1, y1, x2, y2) => el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-opacity': .6, 'stroke-width': 1.6, 'marker-end': 'url(#ah)' }, svg);
+  p.groups.forEach(g => {
+    el('rect', { x: g.x, y: g.y, width: g.w, height: g.h, rx: 10, fill: g.inner ? 'var(--surface)' : 'none', stroke: 'var(--p5)', 'stroke-width': 1.6, 'stroke-dasharray': '6 4' }, svg);
+    el('text', { x: g.x + 10, y: g.y + 15, 'font-size': 11.5, class: 'mono', style: 'fill:var(--p5)', text: g.label }, svg);
+  });
+  if (S.mode === 'graph') {
+    const N = { START: [70, 100], classify: [230, 100], diagnose: [440, 62], clarify: [440, 140], respond: [650, 100], END: [820, 100] };
+    const active = ['START', 'classify', S.route, 'respond', 'END'];
+    [['START', 'classify'], ['classify', 'diagnose'], ['classify', 'clarify'], ['diagnose', 'respond'], ['clarify', 'respond'], ['respond', 'END']].forEach(([a, b]) => {
+      const on = active.includes(a) && active.includes(b);
+      el('line', { x1: N[a][0] + 55, y1: N[a][1], x2: N[b][0] - 58, y2: N[b][1], stroke: on ? 'var(--accent)' : 'var(--muted)', 'stroke-opacity': on ? 1 : .35, 'stroke-width': on ? 2.2 : 1.4, 'stroke-dasharray': (a === 'classify') ? '5 4' : 'none', 'marker-end': 'url(#ah)' }, svg);
+    });
+    Object.entries(N).forEach(([n, [x, y]]) => {
+      const term = n === 'START' || n === 'END', on = active.includes(n);
+      el('rect', { x: x - 55, y: y - 20, width: 110, height: 40, rx: term ? 20 : 8, fill: 'var(--surface)', stroke: term ? 'var(--muted)' : n === 'diagnose' ? 'var(--p1)' : n === 'clarify' ? 'var(--p5)' : 'var(--p3)', 'stroke-width': 2, opacity: on ? 1 : .4 }, svg);
+      el('text', { x, y: y + 4, 'text-anchor': 'middle', 'font-size': 12.5, class: 'mono', text: n, opacity: on ? 1 : .5 }, svg);
+    });
+    el('text', { x: 335, y: 172, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'dashed = conditional edge' }, svg);
+    return;
+  }
+  p.boxes.forEach((b, i) => {
+    const w = b.small ? 200 : 160, h = b.small ? 32 : 54;
+    el('rect', { x: b.x - w / 2, y: b.y - h / 2, width: w, height: h, rx: 8, fill: 'var(--surface)', stroke: b.bad ? 'var(--bad)' : b.label === 'summary_agent' || b.label === 'drafter' ? 'var(--p3)' : 'var(--p1)', 'stroke-width': 2 }, svg);
+    el('text', { x: b.x, y: b.small ? b.y - 2 : b.y - 4, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, class: 'mono', text: b.label }, svg);
+    el('text', { x: b.x, y: b.small ? b.y + 11 : b.y + 13, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', style: b.bad ? 'fill:var(--bad)' : '', text: b.sub }, svg);
+    if (S.mode === 'seq' && i < p.boxes.length - 1) arrow(b.x + 82, b.y, p.boxes[i + 1].x - 84, b.y);
+  });
+  if (S.mode === 'par') arrow(362, 122, 556, 122);
+  if (S.mode === 'loop') {
+    arrow(382, 95, 476, 95);
+    el('path', { d: 'M 560 123 C 560 165, 300 165, 300 127', fill: 'none', stroke: 'var(--warn)', 'stroke-width': 1.8, 'marker-end': 'url(#ah)' }, svg);
+    el('text', { x: 430, y: 170, 'text-anchor': 'middle', 'font-size': 11, style: 'fill:var(--warn)', text: 'fail → next iteration' }, svg);
+  }
+}
+
+let barEls = [], head = null;
+function render(progress) {
+  svg.innerHTML = '';
+  const p = plan();
+  drawStructure(p);
+  // timeline
+  el('text', { x: 20, y: 205, 'font-size': 12, 'font-weight': 600, class: 'muted', text: 'Timeline (seconds)' }, svg);
+  for (let t = 0; t <= AX.max; t += 2) {
+    el('line', { x1: sx(t), y1: 212, x2: sx(t), y2: AX.y - 8, stroke: 'var(--border)', 'stroke-width': 1 }, svg);
+    el('text', { x: sx(t), y: AX.y + 6, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: t }, svg);
+  }
+  const rowH = Math.min(22, 130 / p.bars.length);
+  barEls = p.bars.map((b, i) => {
+    const y = 216 + i * rowH;
+    el('text', { x: AX.x0 - 8, y: y + rowH * .65, 'text-anchor': 'end', 'font-size': Math.min(11.5, rowH * .62), class: 'mono', text: b.label }, svg);
+    const r = el('rect', { x: sx(b.start), y: y + 2, width: 0, height: rowH - 5, rx: 3, fill: b.color }, svg);
+    return { r, b };
+  });
+  head = el('line', { x1: sx(0), y1: 210, x2: sx(0), y2: AX.y - 8, stroke: 'var(--accent)', 'stroke-width': 2, opacity: 0 }, svg);
+  if (progress !== undefined) paint(p, progress);
+  return p;
+}
+
+function paint(p, t) {
+  barEls.forEach(({ r, b }) => r.setAttribute('width', Math.max(0, (sx(Math.min(t, b.start + b.dur)) - sx(b.start)) * (t > b.start ? 1 : 0))));
+  head.setAttribute('x1', sx(t)); head.setAttribute('x2', sx(t)); head.setAttribute('opacity', t > 0 && t < p.total ? 1 : 0);
+}
+
+function stateAt(p, t) {
+  const st = {};
+  p.bars.forEach(b => { if (b.write && t >= b.start + b.dur - 1e-9) st[b.write[0]] = b.write[1]; });
+  if (S.mode === 'loop' && t >= p.total) st.approved = p.state.approved;
+  return st;
+}
+
+function showOutputs(p, done) {
+  const st = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  document.getElementById('stats').innerHTML = done
+    ? st(p.total.toFixed(1) + ' s', 'wall time') + st(p.calls, 'sub-agent runs') + st(Object.keys(stateAt(p, p.total)).length, 'state keys written') +
+      st(`<span style="color:${p.v === 'ok' ? 'var(--ok)' : p.v === 'warn' ? 'var(--warn)' : 'var(--bad)'}">${p.v === 'ok' ? '✓' : p.v === 'warn' ? '⚠' : '✗'}</span>`, 'outcome')
+    : st('—', 'wall time') + st('—', 'sub-agent runs') + st('—', 'state keys written') + st('—', 'outcome');
+  const n = document.getElementById('note');
+  n.className = 'note ' + (done ? p.v : '');
+  n.textContent = done ? p.note : 'Press Run to execute the orchestrator.';
+  document.getElementById('stateTitle').textContent = S.mode === 'graph' ? 'Graph state after the run' : 'session.state after the run';
+  document.getElementById('code').innerHTML = typeof CODE[S.mode] === 'function' ? CODE[S.mode]() : CODE[S.mode];
+  if (!done) document.getElementById('state').innerHTML = '<span class="cm">// empty until the run writes to it</span>';
+}
+
+function animate(ms, onFrame) {
+  ms = reducedMotion ? 1 : ms;
+  return new Promise(res => { const t0 = performance.now(); (function f(now) { const k = Math.min(1, (now - t0) / ms); onFrame(k); if (k < 1) requestAnimationFrame(f); else res(); })(t0); });
+}
+
+async function run() {
+  if (S.running) return;
+  S.running = true; setBusy(true);
+  const p = render(0); showOutputs(p, false);
+  const logged = new Set();
+  await animate(p.total * 330, k => {
+    const t = k * p.total; paint(p, t);
+    p.bars.forEach((b, i) => {
+      if (!logged.has(i) && t >= b.start + b.dur - 1e-9) {
+        logged.add(i);
+        logLine(logEl, `${(b.start + b.dur).toFixed(1)} s · ${esc(b.label)} done → state["${b.write[0]}"] = ${esc(JSON.stringify(b.write[1]).slice(0, 70))}`);
+      }
+    });
+    document.getElementById('state').innerHTML = jsonHtml(stateAt(p, t));
+  });
+  paint(p, p.total);
+  document.getElementById('state').innerHTML = jsonHtml(stateAt(p, p.total));
+  showOutputs(p, true);
+  logLine(logEl, `${DATA.modes.find(m => m.id === S.mode).label}: finished in ${p.total.toFixed(1)} s · ${p.v === 'ok' ? 'complete' : p.v === 'warn' ? 'stopped without approval' : 'evidence lost'}`, true);
+  S.running = false; setBusy(false);
+}
+
+function setBusy(b) { document.querySelectorAll('.controls button, .controls input').forEach(x => x.disabled = b); }
+
+function renderExtra() {
+  const box = document.getElementById('extra');
+  if (S.mode === 'par') box.innerHTML = `<label class="chk"><input type="checkbox" id="shared" ${S.shared ? 'checked' : ''}> All three branches write <code>output_key="evidence"</code></label>`;
+  else if (S.mode === 'loop') box.innerHTML = `<label class="range">max_iterations <input type="range" id="iter" min="1" max="5" value="${S.maxIter}" aria-label="max_iterations"> <b>${S.maxIter}</b></label>`;
+  else if (S.mode === 'graph') box.innerHTML = `<span class="ctl-label">Request</span><div class="seg" role="group" aria-label="Request"><button data-r="diagnose" aria-pressed="${S.route === 'diagnose'}">“Why is DEP-5512 failing?”</button><button data-r="clarify" aria-pressed="${S.route === 'clarify'}">“Why is it failing?”</button></div>`;
+  else box.innerHTML = '<span class="ctl-label">Four sub-agents in list order</span>';
+  const sh = document.getElementById('shared');
+  if (sh) sh.onchange = () => { S.shared = sh.checked; reset(`output_key ${S.shared ? 'shared: "evidence" for every branch' : 'distinct per branch'}`); };
+  const it = document.getElementById('iter');
+  if (it) it.oninput = () => { S.maxIter = +it.value; it.nextElementSibling.textContent = S.maxIter; reset(`max_iterations = ${S.maxIter}`, true); };
+  box.querySelectorAll('button[data-r]').forEach(b => b.onclick = () => { S.route = b.dataset.r; renderExtra(); reset(`Route: ${S.route}`); });
+}
+
+function reset(msg, keepExtra) {
+  const p = render(); showOutputs(p, false);
+  if (!keepExtra) renderExtra();
+  if (msg) logLine(logEl, msg);
+}
+
+const modeSeg = document.getElementById('modeSeg');
+DATA.modes.forEach(m => {
+  const b = document.createElement('button');
+  b.textContent = m.label; b.dataset.v = m.id;
+  b.onclick = () => { S.mode = m.id; modeSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === S.mode)); reset(`Orchestrator: ${m.label}`); };
+  modeSeg.appendChild(b);
+});
+modeSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === S.mode));
+document.getElementById('runBtn').onclick = run;
+reset('Run SequentialAgent first, then ParallelAgent, and compare the wall times.');
+
+renderQuiz('quiz', [
+  { q: 'Does a <code>SequentialAgent</code> use the model to decide which sub-agent runs next?',
+    options: ['Yes, it asks Gemini which sub-agent fits each step.',
+      'No. It runs its sub-agents in list order, every time. Only the sub-agents that are <code>LlmAgent</code>s call a model.',
+      'Only when a sub-agent fails.',
+      'Yes, but only when its sub-agents have descriptions.'],
+    answer: 1,
+    explain: 'Workflow agents are deterministic orchestrators written in code. That is exactly why they are cheaper and more repeatable than letting an LLM agent route the same fixed steps.' },
+  { q: 'With every parallel branch writing <code>output_key="evidence"</code>, the summary missed CHG-2207 and KB-1032. Why?',
+    options: ['ParallelAgent drops all but one branch’s output by design.',
+      'The summary agent ran before the branches finished.',
+      'All branches share the same <code>session.state</code>, so each write overwrote the last. <code>logs_agent</code> finished last (3.4 s), and only its value survived.',
+      'The KB agent timed out.'],
+    answer: 2,
+    explain: 'Branches run concurrently against one state, and the last writer wins. Distinct keys (<code>tickets</code>, <code>logs</code>, <code>kb_hits</code>) give the summary all three pieces of evidence. Nothing raises an error, which makes this bug easy to ship.' },
+  { q: 'Three independent lookups take 2.1 s, 3.4 s and 1.9 s, and a summary that needs all three takes 2.4 s. What is the best structure, and its wall time?',
+    options: ['A <code>ParallelAgent</code> of the three lookups inside a <code>SequentialAgent</code> that ends with the summary: about 5.8 s.',
+      'A <code>SequentialAgent</code> of all four: about 5.8 s.',
+      'A <code>ParallelAgent</code> of all four: about 3.4 s, with a complete summary.',
+      'A <code>LoopAgent</code> with <code>max_iterations=4</code>: about 2.4 s.'],
+    answer: 0,
+    explain: 'The fan-out costs max(2.1, 3.4, 1.9) = 3.4 s, plus 2.4 s for the summary, which gives 5.8 s against 9.8 s in sequence. Putting the summary inside the parallel block would start it before the evidence exists.' },
+  { q: 'Which statement about <code>LoopAgent</code> termination is correct?',
+    options: ['It stops automatically once the output “looks good” to the model.',
+      'It runs until the session times out.',
+      'It raises an exception when it reaches <code>max_iterations</code>.',
+      'It stops when <code>max_iterations</code> is reached, or when a sub-agent escalates (for example, a tool sets <code>tool_context.actions.escalate = True</code>).'],
+    answer: 3,
+    explain: 'There is no implicit “good enough” check. You decide what “done” means and signal it with an escalation, as <code>exit_loop()</code> does in the critic. The iteration cap is your safety net.' },
+  { q: 'The critic only passes the draft on iteration 3. What happens with <code>max_iterations=2</code>?',
+    options: ['The loop runs a third iteration anyway, because the critic failed.',
+      'It stops quietly after two drafter/critic rounds (5.4 s) with no approved draft. <code>state["approved"]</code> is false, and downstream code has to check it.',
+      'ADK raises <code>LlmCallsLimitExceededError</code>.',
+      'The drafter is skipped on the second round.'],
+    answer: 1,
+    explain: 'Reaching the cap is a normal exit, not an error: 2 × (1.6 + 1.1) = 5.4 s. Always record whether the loop ended by escalation or by exhaustion, and route the exhausted case to a fallback or to a human.' }
+]);
+</script>
+</body>
+</html>

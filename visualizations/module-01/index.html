@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 1 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 1 · Day 1 · 1.5 hours</div>
+  <h1>Code-Based Agent Development</h1>
+  <p class="lede">Interactive visualizations for each Module 1 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model.</p>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    choose the lightest design that solves the problem, build the Service Desk Agent in Google ADK on the pre-built
+    toolkit, and measure it against a 15-question benchmark that is reused in Module 10.</p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Google ADK</span><span class="pill">ADK dev UI</span><span class="pill">Vertex AI (Gemini)</span><span class="pill">Python</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-agents-chains-workflows.html">
+      <div class="num">01</div><h3>Agents vs chains vs workflows</h3>
+      <p>Run four Service Desk requests through a chain, a workflow and an agent, then fill a fit matrix showing the lightest design that solves each one.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-react-loop.html">
+      <div class="num">02</div><h3>The ReAct loop in practice</h3>
+      <p>Step through the loop one model call at a time: break a tool, change how errors are handled, and lower <code>max_llm_calls</code> until a polling run is cut off.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-adk-building-blocks.html">
+      <div class="num">03</div><h3>Google ADK building blocks</h3>
+      <p>Build the agent from its instruction and tool docstrings, see the declaration Gemini receives, and send follow-ups in the same session or a new one.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-workflow-agents.html">
+      <div class="num">04</div><h3>Workflow agents and choosing a framework</h3>
+      <p>Run the same evidence job as Sequential, Parallel, Loop and LangGraph flows, then break it with a shared <code>output_key</code> or too few iterations. Notes the ADK 2.x <code>Workflow</code> equivalents.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-debugging-event-traces.html">
+      <div class="num">05</div><h3>Debugging with the dev UI and event traces</h3>
+      <p>Open each run of the labs’ B01–B15 benchmark, inspect its events, and label it with the outcome <code>harness.py</code> would assign, from success to wrong tool.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-callbacks-tool-contracts.html">
+      <div class="num">06</div><h3>Stretch: callbacks, custom agents and typed tool contracts</h3>
+      <p>Switch on Pydantic validation, an allow-list and secret redaction, and watch which callbacks block, rewrite or let through each proposed tool call.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Orientation: lab VM, cloud project and starter repository</li>
+      <li>Use case: a Service Desk Agent answers "Why is my deployment failing?" - checks ticket history, the knowledge base and a diagnostic tool, and asks back when the question is ambiguous</li>
+      <li>Lab: build the agent in ADK on the pre-built toolkit; run a 15-question benchmark and log where it succeeds, loops or picks the wrong tool</li>
+      <li>Solution Build: Service Desk Agent v1; benchmark set (reused in M10)</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 1.5 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the revised programme outline. Module numbers
+    do not follow it: Module 4 (fine-tuning) is taught on Day 3, after the two MCP modules.</p>
+</div>
+<script>renderProgramme('progmap', 'M01', ['M01', 'M02']);</script>
+</body>
+</html>
