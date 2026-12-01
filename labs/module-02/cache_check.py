@@ -25,12 +25,15 @@ def main() -> int:
     load_dotenv(find_dotenv(usecwd=True))
     model = os.getenv("AGENT_MODEL", "")
     if not model or model.startswith("offline-"):
-        print("cache_check.py needs Gemini on Google Cloud (AGENT_MODEL is offline or unset).")
+        print("cache_check.py needs Gemini (AGENT_MODEL is offline or unset).")
         return 2
     from google import genai
     from google.genai import types
+    sys.path.insert(0, str(HERE.parent / "setup"))
+    from lab_env import apply_auth_env
 
-    client = genai.Client()                                  # Vertex AI via the .env variables
+    apply_auth_env()                                         # API key or Vertex AI, from the .env variables
+    client = genai.Client()
     runbook = (HERE / "data" / "runbooks" / "payments-api.md").read_text(encoding="utf-8")
     cache = client.caches.create(model=model, config=types.CreateCachedContentConfig(
         display_name="payments-api-runbook", ttl="900s",

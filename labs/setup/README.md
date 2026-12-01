@@ -36,8 +36,21 @@ pip install -r labs/setup/requirements.txt
 
 ## 2. Google Cloud access
 
-The labs call Gemini on Google Cloud through **Application Default Credentials (ADC)**.
-They need no API key.
+The labs reach Gemini in one of two ways, and **every lab runs on either**:
+
+| Option | Use it when | You need |
+| ------ | ----------- | -------- |
+| **A. Google Cloud + ADC** (default) | The lab VM, or your Google account has access to the lab project | A project and Application Default Credentials |
+| **B. Gemini API key** | ADC or the project is not available to you | A free key from <https://aistudio.google.com/apikey>; no `gcloud`, no project |
+
+Option B: put `GOOGLE_API_KEY=<your key>` in `.env` and set both `GOOGLE_GENAI_USE_*` lines to
+`False` (see section 3). The notebooks and scripts then use the key automatically. The
+Gemini API free tier has low rate limits; Lab 03 (the benchmark) runs 15 questions, so
+use a key from a billing-enabled project if you hit `429` errors. Memory Bank (Module 2)
+and the ranking API (Module 3) exist only on Google Cloud; with a key the labs use their
+local fallbacks and nothing else changes.
+
+The rest of this section is Option A.
 
 ```bash
 # (terminal) - skip the login on the lab VM: its service account already provides ADC
@@ -68,7 +81,13 @@ from the notebook's folder.
 cp labs/setup/.env.example .env
 ```
 
-Then set `GOOGLE_CLOUD_PROJECT` to the project on your lab sheet. Leave the other values
+Then pick your option. **Option A:** set `GOOGLE_CLOUD_PROJECT` to the project on your lab sheet.
+**Option B:** set `GOOGLE_API_KEY`, change both `GOOGLE_GENAI_USE_*` lines to `False`, and ignore
+the project and location (a leftover `True` overrides the key in `adk web`; the notebooks and scripts
+correct it for you, `adk web` does not). If both a key and a project are present, the key wins; set
+`LAB_AUTH=adc` to force ADC. `.env` is git-ignored: never commit a key.
+
+For Option A, leave the other values Leave the other values
 as they are unless your trainer says otherwise:
 
 | Variable | Value | Why |
@@ -188,6 +207,9 @@ Ready for the labs.
 | `❌ Python ... needs 3.11 or later` | Recreate `.venv` with `python3.12` |
 | `❌ google-adk not importable` | Activate `.venv`, then `pip install -r labs/setup/requirements.txt` |
 | `⚠️ .env not found` | `cp labs/setup/.env.example .env` at the repo root |
-| `❌ Application Default Credentials missing` | `gcloud auth application-default login`, or use the offline stand-in |
+| `❌ Application Default Credentials missing` | `gcloud auth application-default login`, **or use a Gemini API key (Option B)**, or the offline stand-in |
+| `❌ Model ping ... API key not valid` (400) | The `GOOGLE_API_KEY` is wrong or has a trailing space; create a new one in AI Studio |
+| `❌ Model ping ... 429` | Free-tier rate limit: wait a minute, or use a key from a billing-enabled project |
+| Setup cell still says `ADC (Google Cloud)` with a key set | `GOOGLE_API_KEY` is empty in `.env`, or `LAB_AUTH=adc` is set; restart the kernel after editing `.env` |
 | `❌ Model ping ... NotFound` / 404 | The model is not served in that location: use `GOOGLE_CLOUD_LOCATION=global` |
 | `❌ Model ping ... PermissionDenied` / 403 | The Vertex AI API is not enabled for the project, or your account lacks the Vertex AI User role: tell your trainer |

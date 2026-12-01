@@ -96,7 +96,7 @@ Finally, confirm that git will never pick up your `.env`:
 | Check | Pass when | If not |
 | ----- | --------- | ------ |
 | Python | 3.11 or later (3.12 validated) | Recreate `.venv` with `python3.12` |
-| Credentials | `Application Default Credentials found` | `gcloud auth application-default login` (laptop only) |
+| Credentials | `Application Default Credentials found`, or `not needed: using a Gemini API key` | `gcloud auth application-default login` (laptop only), or set `GOOGLE_API_KEY` in `.env` and both `GOOGLE_GENAI_USE_*` to `False` |
 | Model | `Model ping ... answered` | A 404 usually means the location: use `GOOGLE_CLOUD_LOCATION=global` |
 | Secrets | `check-ignore` prints the `.env*` rule | Do not continue until it does |
 

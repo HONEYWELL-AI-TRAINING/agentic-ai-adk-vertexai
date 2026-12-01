@@ -39,7 +39,7 @@ trainer demo.
 | Module 3 labs done (or its `solutions/`) | The folder holds the Module 3 reference package | `rag_graph.py` and `rag_eval.py` are Module 3's, unchanged |
 | Course venv with the Module 4 packages | `python labs/setup/check_env.py` | `langgraph-checkpoint-postgres` and `langgraph-checkpoint-sqlite` are new in `labs/setup/requirements.txt` |
 | A PostgreSQL for checkpoints *(recommended)* | `check_env.py` shows ✅ `CHECKPOINT_DSN` | The Module 3 pgvector container or the trainer's instance; without it, checkpoints go to `outputs/checkpoints.sqlite` |
-| `.env` at the repo root, ADC | `check_env.py --ping` | As in Modules 1–3; every lab also runs on the offline stand-in |
+| `.env` at the repo root, ADC or a Gemini API key | `check_env.py --ping` | As in Modules 1–3; every lab also runs on the offline stand-in |
 | `google-adk[db]` *(optional)* | `python -c "import aiosqlite, sqlalchemy"` | Only for Lab 02 Part 6 (`DatabaseSessionService`) |
 
 ---

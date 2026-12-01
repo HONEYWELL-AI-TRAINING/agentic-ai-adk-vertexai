@@ -36,10 +36,10 @@ Estimated total: **about 65 minutes**, the hands-on share (about 70%) of the mod
 
 | Requirement | Check with | Notes |
 | ----------- | ---------- | ----- |
-| Python 3.12 (or 3.11–3.13) and the course venv | `python --version` | See [`labs/setup/README.md`](../setup/README.md) |
+| Python 3.12 (or 3.11–3.13) and the course venv | `python --version` | See [`labs/setup/README.md`](../setup/README.md), or use this folder's uv project (below) |
 | Course packages (`google-adk` 2.15.1 …) | `python labs/setup/check_env.py` | Pinned in `labs/setup/requirements.txt` |
 | `.env` at the repo root | `check_env.py` shows ✅ `.env` | `cp labs/setup/.env.example .env`, then set `GOOGLE_CLOUD_PROJECT` |
-| Application Default Credentials | `check_env.py --ping` shows ✅ Model ping | The lab VM's service account, or `gcloud auth application-default login` |
+| Application Default Credentials **or** a Gemini API key | `check_env.py --ping` shows ✅ Model ping | The lab VM's service account, `gcloud auth application-default login`, or `GOOGLE_API_KEY` in `.env` (see [`labs/setup/README.md`](../setup/README.md) §2) |
 | No cloud access? | Setup cell prints *offline stand-in* | Every lab runs offline; see [`labs/setup/README.md`](../setup/README.md) §4 |
 
 ---
@@ -85,7 +85,8 @@ flowchart LR
 | ------- | ----- | ------- |
 | `AGENT_MODEL` | repo-root `.env` | `agent.py` reads it; `offline-stand-in` selects the stand-in |
 | `GOOGLE_CLOUD_PROJECT` · `GOOGLE_CLOUD_LOCATION=global` | repo-root `.env` | The Gemini client, through ADC |
-| `GOOGLE_GENAI_USE_ENTERPRISE` · `GOOGLE_GENAI_USE_VERTEXAI` | repo-root `.env` | ADK 2.x and LangChain respectively (both `True`) |
+| `GOOGLE_GENAI_USE_ENTERPRISE` · `GOOGLE_GENAI_USE_VERTEXAI` | repo-root `.env` | ADK 2.x and LangChain respectively (both `True` for ADC, both `False` for an API key) |
+| `GOOGLE_API_KEY` | repo-root `.env` | Option B: a Gemini API key instead of ADC; wins over the project settings |
 
 ### Everyday commands
 
@@ -97,6 +98,26 @@ jupyter lab labs/module-01/notebooks/        # or open the folder in VS Code
 cd labs/module-01 && adk web --port 8000     # dev UI for your agent (Lab 02 Part 5)
 python run_benchmark.py --label v1 --compare outputs/m01_baseline.jsonl   # from labs/module-01
 ```
+
+### Or run everything with uv
+
+This folder is also a [uv](https://docs.astral.sh/uv/) project. `pyproject.toml` and `uv.lock` pin
+the same packages as `labs/setup/requirements.txt` (Module 1 and notebooks), and `.python-version`
+selects Python 3.12. uv creates `labs/module-01/.venv/` (git-ignored) on first use, so no manual
+venv or `pip install` is needed:
+
+```bash
+# (terminal) - from labs/module-01
+uv sync                                       # once: builds .venv/ from uv.lock
+uv run python ../setup/check_env.py --ping    # the same check, inside the uv environment
+uv run jupyter lab notebooks/                 # the notebooks' python3 kernel is this .venv
+uv run adk web --port 8000                    # dev UI (Lab 02 Part 5)
+uv run python run_benchmark.py --label v1 --compare outputs/m01_baseline.jsonl
+```
+
+In VS Code, open a notebook and pick `labs/module-01/.venv/bin/python` as the kernel. The
+repo-root `.env` is still where settings live. This environment holds Module 1 only, so
+`check_env.py` shows ⚠️ (not ❌) for the Module 2 package `google-cloud-agentplatform`.
 
 > **Convention used in the labs**
 >

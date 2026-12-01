@@ -14,6 +14,7 @@ import argparse
 import importlib
 import os
 import shutil
+import subprocess
 import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -36,11 +37,14 @@ PACKAGES = [  # (import name, distribution, expected version from requirements.t
     ("PIL", "pillow", "13.0.0"),                                  # Module 3 Lab 05: figures
     ("langgraph.checkpoint.postgres", "langgraph-checkpoint-postgres", "3.2.1"),   # Module 4: checkpoints
     ("langgraph.checkpoint.sqlite", "langgraph-checkpoint-sqlite", "3.1.3"),
+    ("mcp", "mcp", "2.3.0"),                                      # Module 5: the MCP Python SDK
+    ("fastmcp", "fastmcp", "4.2.6"),                              # Module 5: review script, lab servers
 ]
 # Packages a later module adds: a per-module uv environment (labs/module-01) may not have them yet.
 LATER_MODULE = {"google-cloud-agentplatform": "Module 2", "psycopg": "Module 3", "pgvector": "Module 3",
                 "google-cloud-discoveryengine": "Module 3", "pillow": "Module 3",
-                "langgraph-checkpoint-postgres": "Module 4", "langgraph-checkpoint-sqlite": "Module 4"}
+                "langgraph-checkpoint-postgres": "Module 4", "langgraph-checkpoint-sqlite": "Module 4",
+                "mcp": "Module 5", "fastmcp": "Module 5"}
 OK, WARN, FAIL = "✅", "⚠️ ", "❌"
 
 
@@ -78,10 +82,17 @@ def check_env_file() -> tuple[str, str, str]:
 
 
 def check_settings() -> list[tuple[str, str, str]]:
+    from lab_env import apply_auth_env
+
+    mode = apply_auth_env()
     rows = []
     model = os.getenv("AGENT_MODEL", "")
     offline = model.startswith("offline-")
     rows.append((OK if model else FAIL, "AGENT_MODEL", model or "not set"))
+    if mode == "api_key":
+        rows.append((OK, "Auth mode", "Gemini API key (GOOGLE_API_KEY); Vertex switches forced off"))
+        return rows
+    rows.append((OK, "Auth mode", "ADC on Google Cloud (set GOOGLE_API_KEY to use a Gemini API key instead)"))
     for name in ("GOOGLE_GENAI_USE_ENTERPRISE", "GOOGLE_GENAI_USE_VERTEXAI"):
         value = os.getenv(name, "")
         good = value.lower() in {"true", "1"}
@@ -138,14 +149,39 @@ def check_module4_settings() -> list[tuple[str, str, str]]:
         return [(WARN, "CHECKPOINT_DSN", f"set but not reachable ({exc.__class__.__name__})")]
 
 
+def check_module5_settings() -> list[tuple[str, str, str]]:
+    """Module 5: which GitHub MCP route the labs use. Reports whether GITHUB_PAT is set, never its value."""
+    mode = os.getenv("GITHUB_MCP") or ("docker" if os.getenv("GITHUB_PAT") else "standin")
+    token = bool(os.getenv("GITHUB_PAT"))
+    rows = []
+    if mode == "standin":
+        rows.append((OK, "GITHUB_MCP", "standin: the offline stand-in server, no token needed"))
+    elif mode in ("docker", "remote"):
+        rows.append((OK if token else FAIL, "GITHUB_MCP",
+                     f"{mode}: GITHUB_PAT {'is set in the shell' if token else 'is not set: export it, or use standin'}"))
+        if mode == "docker":
+            running = shutil.which("docker") and subprocess.run(
+                ["docker", "info"], capture_output=True, timeout=20).returncode == 0
+            rows.append((OK if running else FAIL, "Docker", "running" if running else "not running: start it, or use standin"))
+        if not os.getenv("GITHUB_OWNER"):
+            rows.append((FAIL, "GITHUB_OWNER", "not set: the trainer's sandbox organisation"))
+    else:
+        rows.append((FAIL, "GITHUB_MCP", f"{mode!r}: use standin, docker or remote"))
+    rows.append(check_cli("npx", "not on PATH: install Node.js 22.23+ for MCP Inspector (optional)"))
+    return rows
+
+
 def check_adc() -> tuple[str, str, str]:
-    from lab_env import adc_status
+    from lab_env import adc_status, auth_mode
+
+    if auth_mode() == "api_key":
+        return OK, "Application Default Credentials", "not needed: using a Gemini API key"
 
     ok, detail = adc_status()
     if ok:
         return OK, "Application Default Credentials", f"found ({detail})"
     offline = os.getenv("AGENT_MODEL", "").startswith("offline-")
-    return (WARN if offline else FAIL), "Application Default Credentials", "missing: gcloud auth application-default login"
+    return (WARN if offline else FAIL), "Application Default Credentials", "missing: gcloud auth application-default login (or set GOOGLE_API_KEY)"
 
 
 def check_cli(name: str, hint: str) -> tuple[str, str, str]:
@@ -179,9 +215,10 @@ def main() -> int:
     rows += check_module2_settings()
     rows += check_module3_settings()
     rows += check_module4_settings()
+    rows += check_module5_settings()
     rows.append(check_adc())
     rows.append(check_cli("adk", "not on PATH: activate the course venv"))
-    rows.append(check_cli("gcloud", "not on PATH: needed only to create ADC"))
+    rows.append(check_cli("gcloud", "not on PATH: needed only to create ADC (not needed with a Gemini API key)"))
     if args.ping:
         rows.append(ping_model())
 

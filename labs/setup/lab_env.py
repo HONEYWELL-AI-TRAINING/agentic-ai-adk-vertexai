@@ -4,8 +4,8 @@ Every lab notebook starts with::
 
     lab = configure(work_dir=Path.cwd().parent)
 
-which loads the repo-root ``.env``, decides whether the lab runs on Gemini on
-Google Cloud or on the offline stand-in, makes the module folder importable and
+which loads the repo-root ``.env``, decides whether the lab runs on Gemini (a Gemini API
+key, or Google Cloud through Application Default Credentials) or on the offline stand-in, makes the module folder importable and
 prints a one-screen status table. Nothing here prints secret values.
 """
 
@@ -25,6 +25,8 @@ from dotenv import find_dotenv, load_dotenv
 
 OFFLINE_MODEL = "offline-stand-in"
 CLOUD_VARS = ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "AGENT_MODEL")
+# Vertex-only extras (Memory Bank, ranking API); with an API key the labs use their local fallbacks.
+VERTEX_ONLY_VARS = ("MEMORY_BANK_ID", "RANKER_MODEL")
 # ADK logs a full traceback when a run fails, even when the caller catches the error.
 ADK_ERROR_LOGGERS = (
     "google_adk.google.adk.runners",
@@ -62,14 +64,53 @@ def adc_status() -> tuple[bool, str]:
         return False, exc.__class__.__name__
 
 
+def auth_mode() -> str:
+    """Return "api_key" (Gemini API key) or "adc" (Gemini on Google Cloud through ADC).
+
+    ``LAB_AUTH=adc`` or ``LAB_AUTH=api_key`` forces a mode. Otherwise a ``GOOGLE_API_KEY`` or
+    ``GEMINI_API_KEY`` in the environment selects ``api_key``, and anything else selects ``adc``.
+    """
+    forced = os.getenv("LAB_AUTH", "").strip().lower().replace("-", "_")
+    if forced in {"adc", "api_key"}:
+        return forced
+    return "api_key" if (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")) else "adc"
+
+
+def apply_auth_env() -> str:
+    """Make the environment consistent with :func:`auth_mode` for ADK, google-genai and LangChain.
+
+    In ``api_key`` mode the Vertex switches are forced off (a leftover ``True`` would override the
+    key), the key is exposed as ``GOOGLE_API_KEY``, and the Vertex-only extras are cleared so the
+    labs use their local fallbacks. In ``adc`` mode both Vertex switches are forced on. Safe to
+    call repeatedly. Returns the mode.
+    """
+    mode = auth_mode()
+    if mode == "api_key":
+        key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+        if key:
+            os.environ["GOOGLE_API_KEY"] = key
+            os.environ.pop("GEMINI_API_KEY", None)  # the SDK warns when both are set
+        for name in ("GOOGLE_GENAI_USE_ENTERPRISE", "GOOGLE_GENAI_USE_VERTEXAI"):
+            os.environ[name] = "False"
+        for name in VERTEX_ONLY_VARS:
+            os.environ.pop(name, None)
+    else:
+        os.environ.pop("GOOGLE_API_KEY", None)  # a stray key would not be used on Vertex; keep the SDK quiet
+        os.environ.pop("GEMINI_API_KEY", None)
+        for name in ("GOOGLE_GENAI_USE_ENTERPRISE", "GOOGLE_GENAI_USE_VERTEXAI"):
+            os.environ[name] = "True"
+    return mode
+
+
 def cloud_problems() -> list[str]:
-    """List what stops a Gemini-on-Google-Cloud run, or [] when everything is set."""
+    """List what stops a Gemini run, or [] when everything is set (API key or ADC)."""
+    if apply_auth_env() == "api_key":
+        return [] if os.getenv("AGENT_MODEL") else ["AGENT_MODEL is not set"]
     problems = [f"{name} is not set" for name in CLOUD_VARS if not os.getenv(name)]
-    if not (_truthy(os.getenv("GOOGLE_GENAI_USE_ENTERPRISE")) or _truthy(os.getenv("GOOGLE_GENAI_USE_VERTEXAI"))):
-        problems.append("GOOGLE_GENAI_USE_ENTERPRISE / GOOGLE_GENAI_USE_VERTEXAI are not True")
     ok, detail = adc_status()
     if not ok:
-        problems.append(f"Application Default Credentials not found ({detail})")
+        problems.append(f"Application Default Credentials not found ({detail}); "
+                        "run gcloud auth application-default login, or set GOOGLE_API_KEY to use a Gemini API key")
     return problems
 
 
@@ -82,6 +123,7 @@ def configure(work_dir: Path) -> LabConfig:
     if str(work_dir) not in sys.path:
         sys.path.insert(0, str(work_dir))
 
+    apply_auth_env()
     model = os.getenv("AGENT_MODEL", "")
     if model.startswith("offline-"):
         mode, note = "offline", "AGENT_MODEL selects the offline stand-in."
@@ -90,17 +132,25 @@ def configure(work_dir: Path) -> LabConfig:
         if problems:
             os.environ["AGENT_MODEL"] = model = OFFLINE_MODEL
             mode = "offline"
-            note = "Google Cloud is not configured (" + "; ".join(problems) + "). Switched to the offline stand-in."
+            note = "Gemini is not configured (" + "; ".join(problems) + "). Switched to the offline stand-in."
+        elif auth_mode() == "api_key":
+            mode, note = "gemini", "Gemini through a Gemini API key (GOOGLE_API_KEY)."
         else:
             mode, note = "gemini", "Gemini on Google Cloud through Application Default Credentials."
 
     rows = [
         ("Mode", "✅ Gemini" if mode == "gemini" else "⚠️  offline stand-in (scripted, not a model)"),
         ("AGENT_MODEL", model),
-        ("GOOGLE_CLOUD_LOCATION", os.getenv("GOOGLE_CLOUD_LOCATION") or "—"),
-        ("GOOGLE_CLOUD_PROJECT", "set" if os.getenv("GOOGLE_CLOUD_PROJECT") else "not set"),
-        ("Working folder", _short(work_dir)),
     ]
+    if mode == "gemini" and auth_mode() == "api_key":
+        rows.append(("Auth", "Gemini API key (set)"))
+    else:
+        rows += [
+            ("Auth", "ADC (Google Cloud)"),
+            ("GOOGLE_CLOUD_LOCATION", os.getenv("GOOGLE_CLOUD_LOCATION") or "—"),
+            ("GOOGLE_CLOUD_PROJECT", "set" if os.getenv("GOOGLE_CLOUD_PROJECT") else "not set"),
+        ]
+    rows.append(("Working folder", _short(work_dir)))
     width = max(len(k) for k, _ in rows)
     for key, value in rows:
         print(f"{key:<{width}}  {value}")

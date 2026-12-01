@@ -40,7 +40,7 @@ split as the guide suggests: H1 10, H2 70, H3 20, H4 5 minutes. Lab 02 Part 6 is
 | ----------- | ---------- | ----- |
 | Module 1 labs done (or its `solutions/`) | Lab 01 Part 1 compares the files | This folder already holds the frozen v1 |
 | Course venv with the Module 2 package | `python labs/setup/check_env.py` | `google-cloud-agentplatform` 2.10.0 is new in `labs/setup/requirements.txt` |
-| `.env` at the repo root, ADC | `check_env.py --ping` shows ✅ Model ping | As in Module 1; see [`labs/setup/README.md`](../setup/README.md) |
+| `.env` at the repo root, ADC or a Gemini API key | `check_env.py --ping` shows ✅ Model ping | As in Module 1; see [`labs/setup/README.md`](../setup/README.md) |
 | Memory Bank instance *(optional)* | `check_env.py` shows ✅ `MEMORY_BANK_ID` | Trainer runs `python create_memory_bank.py` once; without it, Lab 03 uses ADK's in-memory store |
 | Model prices *(optional)* | `check_env.py` shows ✅ `PRICE_*_PER_MTOK` | From the Vertex AI pricing page; without them, cost uses placeholders of 1 and 4 USD per 1M tokens |
 | No cloud access? | Setup cell prints *offline stand-in* | Every lab runs offline; Lab 04 Part 3 needs Gemini and prints representative output otherwise |

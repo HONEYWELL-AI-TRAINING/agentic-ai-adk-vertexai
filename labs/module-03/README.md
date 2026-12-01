@@ -44,7 +44,7 @@ module's 2.5 hours, split as the guide suggests: H1 10, H2 65, H3 25, H4 5 minut
 | ----------- | ---------- | ----- |
 | Module 2 labs done (or its `solutions/`) | Lab 01 Part 1 compares the files | This folder already holds the Module 2 reference package |
 | Course venv with the Module 3 packages | `python labs/setup/check_env.py` | `psycopg`, `pgvector`, `google-cloud-discoveryengine` and `pillow` are new in `labs/setup/requirements.txt` |
-| `.env` at the repo root, ADC | `check_env.py --ping` shows ✅ Model ping | As in Modules 1–2; see [`labs/setup/README.md`](../setup/README.md) |
+| `.env` at the repo root, ADC or a Gemini API key | `check_env.py --ping` shows ✅ Model ping | As in Modules 1–2; see [`labs/setup/README.md`](../setup/README.md) |
 | The pre-built knowledge base *(optional)* | `check_env.py` shows ✅ `KB_DSN … chunks loaded` | Trainer-provided `KB_DSN`; without it, `kb.py` uses an in-memory copy of the same chunks |
 | Ranking API *(optional, Lab 04)* | `check_env.py` shows ✅ `RANKER_MODEL` | Needs the Discovery Engine API on the project; offline, Lab 04 uses a stand-in |
 | No cloud access? | Setup cell prints *offline stand-in* | Every lab runs offline; Gemini output is representative in the lab guides |
