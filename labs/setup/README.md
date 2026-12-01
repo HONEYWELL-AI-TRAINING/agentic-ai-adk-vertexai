@@ -141,6 +141,8 @@ generated figures from a metadata tag; the knowledge base falls back to an in-me
 ```bash
 # (terminal) - from the repo root
 python -m ipykernel install --user --name agentic-course --display-name "Python (agentic-course)"
+$env:JUPYTER_RUNTIME_DIR = "$env:USERPROFILE\jupyter_runtime"
+New-Item -ItemType Directory -Force $env:JUPYTER_RUNTIME_DIR | Out-Null
 jupyter lab labs/                       # or open the repo in VS Code
 ```
 
