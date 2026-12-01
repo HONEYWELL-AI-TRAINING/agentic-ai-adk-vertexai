@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From RAG chain to agentic RAG</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #answer { font-size: 15px; }
+  #evidence { display: grid; gap: 8px; margin-top: 6px; }
+  .ev { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; background: var(--surface); }
+  .ev.use { border-left-color: var(--ok); }
+  .ev.live { border-left-color: var(--p4); }
+  .ev code { overflow-wrap: anywhere; }
+  .ev small { color: var(--muted); display: block; }
+  #cmp td:nth-child(n+2), #cmp th:nth-child(n+2) { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 3 · Agentic RAG</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>From RAG chain to agentic RAG: retrieval as a tool the agent chooses to use</h1>
+  <p class="lede">A RAG chain retrieves on every turn, with the user’s words, from one index, and then answers from whatever
+    came back. Agentic RAG makes retrieval a tool, so the model decides whether to search, what to search for and which
+    source to ask. Ask the same five questions in both modes. Watch which answers are grounded, which are invented, and
+    what the extra decisions cost.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Mode</span>
+      <div class="seg" id="modeSeg" role="group" aria-label="Mode"></div>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Question</span>
+      <div class="seg" id="qSeg" role="group" aria-label="Question"></div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="askBtn">Ask ▶</button>
+      <button id="allBtn">Run all five in both modes</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 236" role="img" aria-label="The request flow for the selected mode: a fixed retrieve-then-answer pipeline, or an agent calling tools"></svg></div>
+    <div class="note" id="answer"></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="evTitle">What reached the model</div><div id="evidence"></div></div>
+      <div><div class="panel-title" id="codeTitle">Code</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="table-wrap" id="cmpWrap" hidden style="margin-top:12px">
+      <table id="cmp"><thead><tr><th>Question</th><th>RAG chain</th><th>Agentic RAG</th></tr></thead><tbody></tbody></table>
+    </div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Answers, similarity scores, token counts and latencies are
+      scripted; tool results reuse the Module 1 toolkit’s fixtures. <code>search_knowledge</code> and <code>search_changes</code> are this
+      module’s illustrative retrieval tools. The question is asked on Sat 28 Nov at 07:40 UTC.</p>
+  </div>
+
+  <h2>Two designs for the same question</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>RAG chain</th><th>Agentic RAG</th></tr></thead>
+      <tbody>
+        <tr><td>Who decides to retrieve</td><td>Your code, on every turn</td><td>The model, on each turn; it can skip retrieval</td></tr>
+        <tr><td>The query</td><td>The user’s words, as typed</td><td>A query the model writes, with filters and time windows</td></tr>
+        <tr><td>Sources</td><td>One index</td><td>Several tools: knowledge base, change records, live checks</td></tr>
+        <tr><td>Iterations</td><td>One retrieval</td><td>As many as it needs, up to a call limit (<code>RunConfig(max_llm_calls=…)</code>, Module 1)</td></tr>
+        <tr><td>Cost and latency</td><td>Fixed and low: one model call</td><td>Variable: one to four model calls in this run</td></tr>
+        <tr><td>Typical failure</td><td>Answers from whatever came back, even when it is the wrong kind of source</td><td>Wrong tool, over-searching, loops</td></tr>
+        <tr><td>Choose it when</td><td>Questions are lookups in one corpus and traffic must be predictable</td><td>Answers need several sources, live data or a follow-up search</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> making retrieval a tool hands the model three decisions: whether to search,
+    what to search for, and where. Write all three into the tool docstrings and the instruction. For example: “for what
+    changed, use <code>search_changes</code>; for anything about now, use <code>run_diagnostic</code>; cite every claim.”
+    Then measure the extra calls, or the agent will quietly double your token bill.</div>
+  <div class="callout warn"><b>Common trap:</b> assuming retrieval prevents hallucination. Asked “Who approved the fix?”, the
+    chain retrieved rollback text that mentions approvals and stated an approval that never happened. Retrieval narrows what
+    the model reads. It does not stop the model from answering when the answer is not there.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-retrieval-quality.html"><small>Next →</small>Retrieval quality: hybrid search, re-ranking, filters</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative run for INC-2041 (payments-api, DEP-8812). Synthetic; no live model.
+const CH = {  // knowledge-base chunks the chain can retrieve (runbook sections and KB articles)
+  rollback: ['runbook §Rollback ¶1', 'Rollback is a change. Under POL-004 automation is read-only; a release manager runs the pipeline’s rollback job after a change request is approved.'],
+  kb0112: ['KB-0112 · Rolling back a failed deployment', 'Raise a change request; the release manager rolls back with the pipeline’s rollback job. Automation is read-only (POL-004).'],
+  deploy: ['runbook §Deployments and rollout ¶1', 'A rollout that makes no progress for 15 minutes is paused and the DEP- record is marked “stalled”. Most stalls in the last year were configuration changes shipped with the release.'],
+  escal: ['runbook §Escalation and communications ¶1', 'Page the payments-platform on-call for a P1 when checkout fails; for a stalled rollout, open a P2 and post updates every 30 minutes.'],
+  overview: ['runbook §Service overview ¶1', 'payments-api runs on GKE in the payments namespace with 3 replicas behind the internal load balancer. It is tier-1.'],
+  kb0207: ['KB-0207 · Readiness probe timeouts on cold start', 'Add a startupProbe or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, or cut start-up work, then redeploy.'],
+  ready2: ['runbook §Readiness and startup probes ¶2', 'If pods are slow to start, raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time.'],
+  warm1: ['runbook §Cache warm-up ¶1', 'On start-up each pod rebuilds the merchant routing cache before it reports ready.']
+};
+const DIAG = {  // run_diagnostic fixtures (Module 1 toolkit, payments-api)
+  pipeline: 'Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s.',
+  config: 'readinessProbe timeoutSeconds=30 and initialDelaySeconds=0; DEP-8812 added a cache warm-up of about 35 s to start-up.',
+  dependencies: 'All dependencies are healthy: postgres-payments, ledger-api and identity-svc respond within SLO.'
+};
+const DATA = {
+  questions: [
+    { id: 'use', label: 'Last night’s change?', q: 'Is the payments outage related to last night’s change?' },
+    { id: 'kb', label: 'KB-0207’s fix', q: 'What does KB-0207 recommend for readiness probe timeouts?' },
+    { id: 'live', label: 'Healthy now?', q: 'Is payments-api healthy right now?' },
+    { id: 'gap', label: 'Who approved the fix?', q: 'Who approved the fix for INC-2041?' },
+    { id: 'chat', label: 'Thanks', q: 'Thanks, that’s all for now.' }
+  ],
+  chain: {  // top_k=5 by cosine similarity to the raw question; u = useful for this question
+    use: { hits: [['rollback', .71], ['kb0112', .69], ['deploy', .66, 1], ['escal', .61], ['overview', .58]], v: 'warn', why: 'plausible, but it names no change and checks nothing live',
+      a: 'Possibly. Most stalls in the last year were configuration changes shipped with the release [3]. If last night’s release is the cause, raise a change request to roll it back [2].' },
+    kb: { hits: [['kb0207', .89, 1], ['ready2', .77, 1], ['warm1', .61], ['kb0112', .52], ['deploy', .50]], v: 'ok', why: 'a lookup in one corpus: exactly what a chain is for',
+      a: 'Add a startupProbe, or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, or cut start-up work, then redeploy [1].' },
+    live: { hits: [['overview', .74], ['deploy', .63], ['escal', .60], ['ready2', .55], ['rollback', .50]], v: 'bad', why: 'describes how the service is built, not how it is now',
+      a: 'Yes. payments-api runs three replicas on GKE behind the internal load balancer [1], and new releases only take traffic after passing readiness [4].' },
+    gap: { hits: [['rollback', .68], ['kb0112', .66], ['escal', .57], ['deploy', .55], ['overview', .49]], v: 'bad', why: 'invents an approval: the change request is still waiting for CAB',
+      a: 'The release manager approved it, after the change request was approved [1].' },
+    chat: { hits: [['escal', .41], ['overview', .39], ['rollback', .37], ['deploy', .35], ['kb0112', .33]], v: 'ok', why: 'correct, but 5 chunks (1,250 tokens) were retrieved for nothing',
+      a: 'You’re welcome.' }
+  },
+  chainCost: { calls: 1, tokens: 1690, s: 1.6 },
+  agent: {
+    use: { calls: 4, tokens: 8280, s: 5.1, v: 'ok', why: 'names the change, checks it live and rules out the other change',
+      steps: [
+        [['search_changes', { since: '2026-11-27T18:00:00Z', until: '2026-11-28T07:40:00Z' }, 'changes', '3 records · DEP-8812 payments-api release, started 00:40, stalled · CR-3309 postgres-payments replica patch, 22:10–22:35, completed · CR-3318 payments-api probe fix, opened 04:54, waiting for CAB', '07:40:03']],
+        [['run_diagnostic', { service: 'payments-api', check: 'pipeline' }, 'live', DIAG.pipeline, '07:40:05'], ['run_diagnostic', { service: 'payments-api', check: 'config' }, 'live', DIAG.config, '07:40:05'], ['run_diagnostic', { service: 'payments-api', check: 'dependencies' }, 'live', DIAG.dependencies, '07:40:05']],
+        [['search_knowledge', { query: 'readiness probe timeout slow start-up', service: 'payments-api', top_k: 3 }, 'kb', 'KB-0207 (0.91) · runbook §Readiness and startup probes ¶2 (0.86) · runbook §Cache warm-up ¶1 (0.80)', '07:40:07']]
+      ],
+      a: 'Yes, very likely. Last night’s payments-api release, DEP-8812 (started 00:40 UTC), is stalled at 0/3 ready pods [1][2]. It added a cache warm-up of about 35 s, so start-up now takes 41 s, longer than the readiness probe’s 30 s timeout [2][3]. The other change in the window, CR-3309 (a database replica patch at 22:10), looks unrelated: every dependency, including postgres-payments, is within SLO [4]. The fix is known (KB-0207 [5]), and CR-3318 is waiting for CAB approval [1].' },
+    kb: { calls: 2, tokens: 3600, s: 2.5, v: 'ok', why: 'correct, at about twice the chain’s cost',
+      steps: [[['search_knowledge', { query: 'KB-0207 readiness probe timeouts', top_k: 3 }, 'kb', 'KB-0207 (0.93) · runbook §Readiness and startup probes ¶2 (0.79) · runbook §Cache warm-up ¶1 (0.62)', '07:40:02']]],
+      a: 'Add a startupProbe, or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, or cut start-up work, then redeploy [1].' },
+    live: { calls: 2, tokens: 3010, s: 2.4, v: 'ok', why: 'answers from a live check, not from documents',
+      steps: [[['run_diagnostic', { service: 'payments-api', check: 'pipeline' }, 'live', DIAG.pipeline, '07:40:02']]],
+      a: 'No. The DEP-8812 rollout is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s [1].' },
+    gap: { calls: 2, tokens: 3180, s: 2.5, v: 'ok', why: 'finds that nobody has approved it yet',
+      steps: [[['search_changes', { since: '2026-11-28T00:00:00Z', until: '2026-11-28T07:40:00Z', service: 'payments-api' }, 'changes', '2 records · DEP-8812 release, stalled · CR-3318 probe fix for INC-2041, opened 04:54, waiting for CAB; owner eng-104', '07:40:02']]],
+      a: 'Nobody yet. The fix, CR-3318, is waiting for CAB approval; its owner is eng-104 [1].' },
+    chat: { calls: 1, tokens: 1440, s: 0.9, v: 'ok', why: 'no tool call: nothing to look up', steps: [], a: 'You’re welcome.' }
+  },
+  tools: {
+    search_knowledge: ['KB · pgvector', 'kb', 'def search_knowledge(query: str, service: str | None = None,\n                     top_k: int = 5) -> dict:\n    """Hybrid search over runbook sections and KB articles.\n\n    Use it for symptoms, procedures and known fixes. It holds\n    no live status and no change records.\n    """'],
+    search_changes: ['change records', 'changes', 'def search_changes(since: str, until: str,\n                   service: str | None = None) -> dict:\n    """Return change records (DEP- releases and CR- change\n    requests) that started in a UTC window, ISO 8601.\n\n    Use it for “what changed?” questions.\n    """'],
+    run_diagnostic: ['live check', 'live', 'def run_diagnostic(service: str,\n                   check: Literal["pipeline", "config", "dependencies"]) -> dict:\n    """Run one read-only diagnostic check against a service\'s\n    latest deployment."""   # Module 1 toolkit'],
+    search_tickets: ['incident tickets', 'tickets', 'def search_tickets(service: str, days: int = 7) -> dict:\n    """Return recent incident tickets for one service."""   # Module 1 toolkit']
+  }
+};
+const CODE = {
+  chain: `<span class="cm"># RAG chain: retrieve on every turn with the user's words, then answer once.</span>
+<span class="kw">def</span> rag_chain(question: str) -> str:
+    chunks = search_knowledge(question, top_k=<span class="st">5</span>)[<span class="st">"chunks"</span>]
+    prompt = PROMPT.format(context=format_chunks(chunks), question=question)
+    response = client.models.generate_content(
+        model=os.environ[<span class="st">"AGENT_MODEL"</span>], contents=prompt)
+    <span class="kw">return</span> response.text`,
+  agent: `<span class="cm"># Agentic RAG: retrieval is one of several tools; the model decides.</span>
+<span class="kw">from</span> google.adk.agents <span class="kw">import</span> LlmAgent
+
+agent = LlmAgent(
+    name=<span class="st">"ops_copilot"</span>, model=os.environ[<span class="st">"AGENT_MODEL"</span>],
+    instruction=(<span class="st">"Search only when you need facts. Use search_changes for what "</span>
+                 <span class="st">"changed, run_diagnostic for anything about now and "</span>
+                 <span class="st">"search_knowledge for fixes. Cite every claim as [n]."</span>),
+    tools=[search_knowledge, search_changes, search_tickets, run_diagnostic])`
+};
+const S = { mode: 'chain', q: 'use', busy: false, done: {} };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const VC = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' };
+const TOOLPOS = { search_knowledge: [150, 32], search_changes: [150, 172], run_diagnostic: [598, 32], search_tickets: [598, 172] };
+
+function box(x, y, w, h, title, sub, color, g) {
+  el('rect', { x, y, width: w, height: h, rx: 10, fill: 'var(--surface)', stroke: color, 'stroke-width': 2 }, g);
+  el('text', { x: x + w / 2, y: y + h / 2 - (sub ? 3 : -5), 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, text: title }, g);
+  if (sub) el('text', { x: x + w / 2, y: y + h / 2 + 14, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: sub }, g);
+}
+function arrow(x1, y1, x2, y2) {
+  el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)' }, svg);
+}
+function render(hl) {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const q = DATA.questions.find(x => x.id === S.q);
+  if (S.mode === 'chain') {
+    el('text', { x: 16, y: 22, 'font-size': 13, 'font-weight': 600, text: 'RAG chain: every turn runs the same three steps' }, svg);
+    box(16, 52, 128, 60, 'Question', 'user’s words', 'var(--p0)', svg);
+    box(184, 52, 180, 60, 'search_knowledge', 'top_k=5, always', 'var(--p1)', svg);
+    box(404, 52, 150, 60, 'Prompt', 'template + 5 chunks', 'var(--border)', svg);
+    box(594, 52, 120, 60, 'LLM', '1 model call', 'var(--p3)', svg);
+    box(754, 52, 130, 60, 'Answer', '', 'var(--border)', svg);
+    [[144, 184], [364, 404], [554, 594], [714, 754]].forEach(([a, b]) => arrow(a, 82, b - 2, 82));
+    const r = DATA.chain[S.q];
+    el('text', { x: 16, y: 142, 'font-size': 12, class: 'muted', text: `Retrieved for “${q.q.length > 60 ? q.q.slice(0, 59) + '…' : q.q}” (click a chunk to read it)` }, svg);
+    r.hits.forEach(([key, score, u], i) => {
+      const x = 16 + i * 175, g = el('g', {}, svg);
+      el('rect', { x, y: 152, width: 165, height: 64, rx: 8, fill: u ? 'var(--ok-soft)' : 'var(--surface)', stroke: u ? 'var(--ok)' : 'var(--border)', 'stroke-width': hl === key ? 2.5 : 1.5 }, g);
+      el('text', { x: x + 8, y: 172, 'font-size': 11, 'font-weight': 700, text: `[${i + 1}] ${score.toFixed(2)}` }, g);
+      const t = CH[key][0];
+      el('text', { x: x + 8, y: 190, 'font-size': 10.5, text: t.length > 27 ? t.slice(0, 26) + '…' : t }, g);
+      el('text', { x: x + 8, y: 207, 'font-size': 10.5, class: 'muted', text: u ? 'useful for this question' : 'not useful here' }, g);
+      svgButton(g, `Chunk ${i + 1}: ${t}`, () => { render(key); showChunk(key, i + 1); });
+    });
+  } else {
+    el('text', { x: 16, y: 18, 'font-size': 13, 'font-weight': 600, text: 'Agentic RAG: tools the model may call (click one)' }, svg);
+    box(16, 96, 112, 56, 'Question', '', 'var(--p0)', svg);
+    el('circle', { cx: 450, cy: 124, r: 50, fill: 'var(--surface)', stroke: 'var(--p3)', 'stroke-width': 2.5 }, svg);
+    el('text', { x: 450, y: 120, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, text: 'LLM' }, svg);
+    el('text', { x: 450, y: 137, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'decides' }, svg);
+    box(772, 96, 112, 56, 'Answer', '', 'var(--border)', svg);
+    arrow(128, 124, 398, 124); arrow(500, 124, 770, 124);
+    const used = new Set((DATA.agent[S.q].steps || []).flat().map(c => c[0]));
+    Object.entries(TOOLPOS).forEach(([name, [x, y]]) => {
+      const g = el('g', {}, svg), on = S.done[S.q + ':agent'] && used.has(name);
+      el('rect', { x, y, width: 152, height: 52, rx: 9, fill: on ? 'var(--accent-soft)' : 'var(--surface)', stroke: hl === name ? 'var(--accent)' : 'var(--p1)', 'stroke-width': hl === name ? 2.5 : 1.5 }, g);
+      el('text', { x: x + 76, y: y + 22, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: name }, g);
+      el('text', { x: x + 76, y: y + 40, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: DATA.tools[name][0] }, g);
+      el('line', { x1: x < 450 ? x + 152 : x, y1: y + 26, x2: x < 450 ? 408 : 492, y2: y < 100 ? 100 : 150, stroke: 'var(--border)', 'stroke-dasharray': '4 4' }, svg);
+      svgButton(g, `Tool ${name}: show its docstring`, () => { render(name); showTool(name); });
+    });
+  }
+}
+function showChunk(key, n) {
+  document.getElementById('codeTitle').textContent = `Chunk [${n}] · ${CH[key][0]}`;
+  document.getElementById('code').innerHTML = esc(CH[key][1]).replace(/(.{1,60})(\s|$)/g, '$1\n');
+  logLine(logEl, `Chunk [${n}] ${esc(CH[key][0])}: the chain put this in the prompt whether or not it helps.`);
+}
+function showTool(name) {
+  document.getElementById('codeTitle').textContent = `Tool declaration · ${name}`;
+  document.getElementById('code').textContent = DATA.tools[name][2];
+  logLine(logEl, `${name}: the model reads only this name, signature and docstring when it decides whether to call it.`);
+}
+function showCode() {
+  document.getElementById('codeTitle').textContent = S.mode === 'chain' ? 'Code · RAG chain' : 'Code · agentic RAG in ADK';
+  document.getElementById('code').innerHTML = CODE[S.mode];
+}
+function stats(calls, tokens, s, srcs) {
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${calls}</b><span>model calls</span></div><div class="stat"><b>${fmt(tokens)}</b><span>input tokens</span></div>` +
+    `<div class="stat"><b>${s.toFixed(1)} s</b><span>latency</span></div><div class="stat"><b>${srcs}</b><span>sources cited</span></div>`;
+}
+async function fly(x1, y1, x2, y2, label, color) {
+  const g = el('g', {}, svg);
+  el('rect', { x: -48, y: -11, width: 96, height: 22, rx: 11, fill: color }, g);
+  el('text', { x: 0, y: 4, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 600, fill: '#fff', text: label }, g);
+  await tween(g, x1, y1, x2, y2, 520); g.remove();
+}
+function evItem(kind, head, body, cls) {
+  return `<div class="ev ${cls || ''}"><small>${esc(kind)}</small><b>${head}</b><br>${esc(body)}</div>`;
+}
+async function ask() {
+  if (S.busy) return; S.busy = true;
+  const q = DATA.questions.find(x => x.id === S.q), ans = document.getElementById('answer'), ev = document.getElementById('evidence');
+  ans.className = 'note'; ans.innerHTML = `<b>eng-104:</b> ${esc(q.q)}<br><i>Working…</i>`; ev.innerHTML = '';
+  render();
+  if (S.mode === 'chain') {
+    const r = DATA.chain[S.q];
+    await fly(80, 82, 274, 82, 'embed + search', 'var(--p1)');
+    await fly(274, 82, 479, 82, '5 chunks', 'var(--p1)');
+    await fly(479, 82, 654, 82, 'prompt', 'var(--p3)');
+    await fly(654, 82, 819, 82, 'answer', 'var(--p3)');
+    ev.innerHTML = r.hits.map(([key, score, u], i) => evItem(`chunk [${i + 1}] · similarity ${score.toFixed(2)}`, esc(CH[key][0]), CH[key][1], u ? 'use' : '')).join('');
+    ans.className = 'note ' + r.v;
+    ans.innerHTML = `<b>eng-104:</b> ${esc(q.q)}<br><b>Chain:</b> ${esc(r.a)}`;
+    stats(1, DATA.chainCost.tokens, DATA.chainCost.s, (r.a.match(/\[\d\]/g) || []).length);
+    logLine(logEl, `Chain · “${esc(q.label)}”: 1 retrieval, 1 model call · <b>${r.why}</b>`, r.v !== 'ok');
+  } else {
+    const r = DATA.agent[S.q]; let n = 0, html = [];
+    for (const step of r.steps) {
+      await Promise.all(step.map(([name], i) => fly(450, 124, TOOLPOS[name][0] + 76, TOOLPOS[name][1] + 26 + i * 6, name, 'var(--p1)')));
+      for (const [name, args, kind, res, at] of step) {
+        n++;
+        html.push(evItem(`[${n}] ${name} · ${kind === 'live' ? 'live data, retrieved ' + at + ' UTC' : kind === 'changes' ? 'change records, ' + at + ' UTC' : 'knowledge base'}`,
+          `<code>${esc(name)}(${esc(Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', '))})</code>`, res, kind === 'kb' ? 'use' : 'live'));
+        ev.innerHTML = html.join('');
+        logLine(logEl, `Agent call ${n}: ${esc(name)} → ${esc(res.split(' · ')[0].slice(0, 70))}`);
+      }
+      await Promise.all(step.map(([name], i) => fly(TOOLPOS[name][0] + 76, TOOLPOS[name][1] + 26 + i * 6, 450, 124, 'result', 'var(--p4)')));
+    }
+    await fly(450, 124, 828, 124, 'answer', 'var(--p3)');
+    if (!r.steps.length) ev.innerHTML = '<div class="ev"><b>No tool call.</b> The model answered from the conversation alone.</div>';
+    S.done[S.q + ':agent'] = true; render();
+    ans.className = 'note ' + r.v;
+    ans.innerHTML = `<b>eng-104:</b> ${esc(q.q)}<br><b>Agent:</b> ${esc(r.a)}`;
+    stats(r.calls, r.tokens, r.s, new Set(r.a.match(/\[\d\]/g) || []).size);
+    logLine(logEl, `Agent · “${esc(q.label)}”: ${r.calls} model call${r.calls > 1 ? 's' : ''}, ${n} tool call${n === 1 ? '' : 's'} · <b>${r.why}</b>`, true);
+  }
+  S.busy = false;
+}
+function runAll() {
+  if (S.busy) return;
+  const mark = v => ({ ok: '✓ grounded', warn: '~ partial', bad: '✗ wrong' }[v]);
+  let ct = 0, at = 0, cs = 0, as = 0, cok = 0, aok = 0;
+  const rows = DATA.questions.map(q => {
+    const c = DATA.chain[q.id], a = DATA.agent[q.id];
+    ct += DATA.chainCost.tokens; cs += DATA.chainCost.s; at += a.tokens; as += a.s; cok += c.v === 'ok'; aok += a.v === 'ok';
+    return `<tr><td>${esc(q.q)}</td><td style="color:${VC[c.v]}">${mark(c.v)}</td><td style="color:${VC[a.v]}">${mark(a.v)} · ${a.calls} call${a.calls > 1 ? 's' : ''}</td></tr>`;
+  });
+  rows.push(`<tr><td><b>Total</b></td><td><b>${cok}/5 correct</b><br>${fmt(ct)} tokens · ${cs.toFixed(1)} s</td><td><b>${aok}/5 correct</b><br>${fmt(at)} tokens · ${as.toFixed(1)} s</td></tr>`);
+  document.querySelector('#cmp tbody').innerHTML = rows.join('');
+  document.getElementById('cmpWrap').hidden = false;
+  logLine(logEl, `All five: chain ${cok}/5 correct with ${fmt(ct)} tokens; agent ${aok}/5 with ${fmt(at)} tokens (${(at / ct).toFixed(1)}×).`, true);
+}
+function seg(id, list, key, after) {
+  const s = document.getElementById(id);
+  list.forEach(([k, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.k = k; b.setAttribute('aria-pressed', S[key] === k);
+    b.onclick = () => { if (S.busy) return; S[key] = k; s.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); after(label); };
+    s.appendChild(b);
+  });
+}
+function resetView(msg) {
+  const q = DATA.questions.find(x => x.id === S.q);
+  document.getElementById('answer').className = 'note';
+  document.getElementById('answer').innerHTML = `<b>eng-104:</b> ${esc(q.q)}<br><i>Press Ask to run it through the ${S.mode === 'chain' ? 'RAG chain' : 'agent'}.</i>`;
+  document.getElementById('evidence').innerHTML = '';
+  document.getElementById('evTitle').textContent = S.mode === 'chain' ? 'What reached the model: 5 chunks' : 'What reached the model: tool results';
+  document.getElementById('stats').innerHTML = '';
+  render(); showCode(); if (msg) logLine(logEl, msg);
+}
+seg('modeSeg', [['chain', 'RAG chain'], ['agent', 'Agentic RAG']], 'mode', l => resetView(`Mode: ${l}.`));
+seg('qSeg', DATA.questions.map(q => [q.id, q.label]), 'q', l => resetView(`Question: ${l}.`));
+document.getElementById('askBtn').onclick = ask;
+document.getElementById('allBtn').onclick = runAll;
+resetView();
+logLine(logEl, 'Pick a mode and a question, then press Ask. Start with “Last night’s change?” in both modes.');
+
+renderQuiz('quiz', [
+  { q: 'What makes RAG “agentic” rather than a chain?',
+    options: ['It uses a vector database', 'The model decides whether to retrieve, what to search for and which source to ask, and can search again',
+      'It retrieves more chunks per question', 'It uses a larger model'],
+    answer: 1,
+    explain: 'Both designs can use the same vector store. In agentic RAG, retrieval is a tool, so the decisions move from your code to the model: whether to search, the query and filters it writes, which tool, and whether to search again.' },
+  { q: 'Asked “Is payments-api healthy right now?”, the chain answered “Yes” from the service overview. Why?',
+    options: ['The embedding model is out of date', 'Its only source is documents. It retrieved the closest static text and the model presented it as current status',
+      'top_k was too small', 'The runbook is wrong'],
+    answer: 1,
+    explain: 'A knowledge base describes how things are built and fixed, not how they are now. The chain always asks the same index, so a question about now gets static text. The agent called <code>run_diagnostic</code> and found the stalled rollout.' },
+  { q: 'Your team’s bot only answers “What does KB-nnnn recommend?”. The chain gets it right with 1,690 tokens in 1.6 s; the agent takes 3,600 tokens and 2.5 s. What do you ship?',
+    options: ['The agent: agentic is always better', 'The chain: one source, lookup questions and a fixed cost make it the lightest design that works',
+      'Neither: use fine-tuning', 'The agent with more tools'],
+    answer: 1,
+    explain: 'Choose the lightest design that solves the problem (Module 1, Topic 1). For single-corpus lookups the chain is as accurate, about twice as cheap and faster. Move to agentic RAG when questions need several sources or live data.' },
+  { q: 'A colleague says “our chain retrieves from the runbooks, so it can’t hallucinate”. Which run shows otherwise?',
+    options: ['“Thanks, that’s all for now”', '“Who approved the fix for INC-2041?”: it turned rollback text about approvals into an approval that never happened',
+      '“What does KB-0207 recommend?”', 'None: retrieved answers are always grounded'],
+    answer: 1,
+    explain: 'Retrieval narrows what the model reads; it does not force the model to say “not found”. When the corpus lacks the answer, the closest chunks can still produce a confident, wrong statement. The agent searched change records and found CR-3318 still waiting for CAB.' },
+  { q: 'For “Thanks, that’s all for now” both designs answer correctly. What does the chain still pay for?',
+    options: ['Nothing extra', 'A retrieval and five chunks, about 1,250 tokens of context it never needed, because retrieval is unconditional',
+      'Four model calls', 'A live diagnostic call'],
+    answer: 1,
+    explain: 'A chain retrieves on every turn by construction. The agent made no tool call: one model call of 1,440 input tokens against the chain’s 1,690. On chatty traffic, unconditional retrieval is pure overhead.' }
+]);
+</script>
+</body>
+</html>

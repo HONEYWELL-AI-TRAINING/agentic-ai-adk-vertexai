@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch: Postgres in production; serving a graph</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #detail td:first-child { white-space: nowrap; }
+  #detail td { word-break: break-word; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 4 · Durable Workflows with LangGraph</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: Postgres checkpointer for production; serving a graph with LangGraph Platform</h1>
+  <p class="lede">A Postgres checkpointer is four tables that grow with every superstep of every thread, so production
+    means knowing what is in them and when to prune. Serving the graph means an API around it: start a run, show the pause,
+    accept the decision, and handle a second request on the same thread. Step through the rows one investigation writes, prune
+    them, then compare serving the graph yourself with serving it on LangGraph Platform.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">explore</span>
+        <div class="seg" role="group" aria-label="What to explore" id="viewSeg">
+          <button data-v="pg" aria-pressed="true">Postgres tables</button><button data-v="serve">Serving the graph</button></div></div>
+      <div class="ctlrow" id="pgCtl"><span class="ctl-label">durability</span>
+        <div class="seg" role="group" aria-label="Durability mode" id="durSeg">
+          <button data-v="sync" aria-pressed="true">"sync" or "async"</button><button data-v="exit">"exit"</button></div>
+        <label class="range">run <input type="range" id="pos" min="0" max="8" step="1" value="5"> <output id="posOut"></output></label>
+        <button id="pruneBtn">prune(["INC-2041"])</button><button class="danger" id="delBtn">delete_thread("INC-2041")</button><button id="resetBtn">Reset</button></div>
+      <div class="ctlrow" id="serveCtl" hidden><span class="ctl-label">host</span>
+        <div class="seg" role="group" aria-label="Where the graph is served" id="hostSeg">
+          <button data-v="self" aria-pressed="true">Your service on Cloud Run</button><button data-v="platform">LangGraph Platform</button></div>
+        <span class="ctl-label">second request on the same thread</span>
+        <div class="seg" role="group" aria-label="Second request on a busy thread" id="mtSeg">
+          <button data-v="reject" aria-pressed="true">reject</button><button data-v="enqueue">enqueue</button><button data-v="interrupt">interrupt</button><button data-v="rollback">rollback</button></div></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="Explorer: Postgres checkpoint tables for one thread, or the components that serve the graph"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="detailTitle">Details</div><table class="kv" id="detail"></table></div>
+      <div><div class="panel-title">Code</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Row counts were measured offline with LangGraph 1.2.24, langgraph-checkpoint-postgres
+      3.2.1 and PostgreSQL. They were taken at the pause (5 checkpoints, 5 blobs, 21 writes) and at the end (7, 6, 26), and
+      <code>"exit"</code> left 2 checkpoints. Blob counts between those points are interpolated. The SDK calls match langgraph-sdk 0.4.14. The
+      serving comparison is illustrative; LangGraph Platform was renamed LangSmith Deployment in October 2025, and its docs now call the server LangSmith Agent Server.</p>
+  </div>
+
+  <h2>Running the checkpointer in production</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Concern</th><th>What to do</th></tr></thead>
+      <tbody>
+        <tr><td>Schema</td><td>Call <code>setup()</code> once at deploy time, not per request: it creates the four tables and records migrations (10 rows in <code>checkpoint_migrations</code>)</td></tr>
+        <tr><td>Connections</td><td>Pass a pool: <code>PostgresSaver(ConnectionPool(DB_URI, kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}))</code>; these are the settings <code>from_conn_string</code> uses</td></tr>
+        <tr><td>Async servers</td><td><code>AsyncPostgresSaver</code> with <code>ainvoke</code> and <code>astream</code></td></tr>
+        <tr><td>Growth</td><td>7 checkpoints and 26 writes per investigation here; <code>prune(thread_ids, strategy="keep_latest")</code> keeps the latest checkpoint for closed incidents, and <code>delete_thread</code> removes one</td></tr>
+        <tr><td>Fewer rows</td><td><code>durability="exit"</code> writes 2 checkpoints instead of 7, at the cost of a hard crash (Topic 2). <code>ShallowPostgresSaver</code> is deprecated in favour of it</td></tr>
+        <tr><td>Data protection</td><td>Checkpoints hold every evidence item and model input: apply the same access control, encryption and retention as the incident record</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Your service on Cloud Run</th><th>LangGraph Platform (LangSmith Agent Server)</th></tr></thead>
+      <tbody>
+        <tr><td>API</td><td>You write it: start, get state, decide</td><td>Assistants, threads, runs, crons and streaming over HTTP; <code>langgraph_sdk</code> client</td></tr>
+        <tr><td>Persistence</td><td>Your <code>PostgresSaver</code> and pool</td><td>Built in; compile the graph without a checkpointer</td></tr>
+        <tr><td>Background runs</td><td>Your task queue; a request must not wait for a pause</td><td>Runs execute on the server’s task queue</td></tr>
+        <tr><td>Two requests on one thread</td><td>You need a lock per <code>thread_id</code></td><td><code>multitask_strategy</code>: reject, enqueue, interrupt, rollback</td></tr>
+        <tr><td>Operations</td><td>Yours: scaling, upgrades, pruning</td><td>Managed in LangSmith Cloud, or self-hosted as a standalone Agent Server</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Production baseline:</b> one <code>thread_id</code> per incident (INC-2041), a pooled <code>PostgresSaver</code>
+    created at start-up, <code>setup()</code> in the deploy pipeline, a nightly <code>prune(…, strategy="keep_latest")</code> for
+    incidents closed more than 30 days ago, and an explicit rule for a second request on a busy thread. Whether you write that rule
+    yourself or set <code>multitask_strategy</code>, decide it before the second engineer clicks “re-investigate”.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-streaming-time-travel.html"><small>← Previous</small>Streaming, time travel, and LangGraph vs ADK</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 4 overview</a>
+  </div>
+</div>
+
+<script>
+// Rows one INC-2041 investigation writes (sync/async), measured offline; per-position counts [checkpoints, blobs, writes].
+const DATA = {
+  pos: ['setup()', 'input saved', 'triage', 'gather ×5', 'assess', 'paused at escalate', 'resumed: approve', 'page', 'end'],
+  sync: [[0, 0, 0], [1, 1, 2], [2, 2, 8], [3, 3, 18], [4, 4, 20], [5, 5, 21], [6, 6, 25], [6, 6, 26], [7, 6, 26]],
+  exit: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [1, 3, 1], [1, 3, 1], [1, 3, 1], [2, 4, 1]],
+  steps: [[-1, '__start__', 2, 'incident, branch:to:triage'], [0, 'triage', 6, 'systems, __pregel_tasks ×5 (the Send packets)'], [1, 'gather ×5', 10, 'evidence ×5, branch:to:assess ×5'],
+    [2, 'assess', 2, 'assessment, branch:to:escalate'], [3, 'escalate', 5, '__interrupt__, then __resume__, decision, branch:to:page'], [4, 'page', 1, 'paged'], [5, '()', 0, '']],
+  json: { '-1': 280, 0: 569, 1: 766, 2: 951, 3: 1220, 4: 2101, 5: 2218 },
+  tables: { checkpoints: 'thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint (jsonb), metadata (jsonb)',
+    checkpoint_writes: 'thread_id, checkpoint_ns, checkpoint_id, task_id, idx, channel, type, blob (bytea), task_path',
+    checkpoint_blobs: 'thread_id, checkpoint_ns, channel, version, type, blob (bytea)', checkpoint_migrations: 'v' },
+  mt: { reject: ['ok', 'The second run is refused while the first is active. The first finishes untouched; the client is told the thread is busy.'],
+    enqueue: ['ok', 'The second run waits in the queue and starts when the first ends, so it sees the first run’s final state.'],
+    interrupt: ['warn', 'The first run is interrupted and the second starts on the same thread, from the state the first had reached.'],
+    rollback: ['warn', 'The first run is cancelled and its progress removed, then the second starts. Useful when the newer request supersedes the old one.'] }
+};
+const S = { view: 'pg', dur: 'sync', pos: 5, pruned: null, table: 'checkpoints', host: 'self', mt: 'reject', part: 'api' };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function counts() {
+  if (S.pruned === 'delete') return [0, 0, 0];
+  if (S.pruned === 'keep') return [1, 4, 0];
+  return DATA[S.dur][S.pos];
+}
+function cpList() {  // checkpoints present at this position
+  if (S.pruned === 'delete') return [];
+  if (S.pruned === 'keep') return [DATA.steps[6]];
+  if (S.dur === 'exit') return S.pos >= 8 ? [DATA.steps[4], DATA.steps[6]] : S.pos >= 5 ? [DATA.steps[4]] : [];
+  return DATA.steps.slice(0, counts()[0]);
+}
+function renderPg() {
+  const [cp, bl, wr] = counts(), mig = 10;
+  el('text', { x: 14, y: 22, 'font-size': 12, 'font-weight': 700, text: `Thread INC-2041 · ${S.pruned === 'keep' ? 'after prune(keep_latest)' : S.pruned === 'delete' ? 'after delete_thread' : 'at: ' + DATA.pos[S.pos]}` }, svg);
+  DATA.pos.forEach((p, j) => { const x = 40 + j * 102, on = j <= S.pos && !S.pruned;
+    el('circle', { cx: x, cy: 46, r: 6, fill: on ? 'var(--p3)' : 'var(--surface)', stroke: 'var(--p3)', 'stroke-width': 1.5 }, svg);
+    if (j) el('line', { x1: x - 96, y1: 46, x2: x - 6, y2: 46, stroke: 'var(--border)', 'stroke-width': 1.5 }, svg);
+    el('text', { x, y: 66, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: p }, svg); });
+  [['checkpoints', cp, 'one per superstep', 'var(--p3)'], ['checkpoint_writes', wr, 'pending writes per task', 'var(--p1)'], ['checkpoint_blobs', bl, 'channel values by version', 'var(--p5)'], ['checkpoint_migrations', mig, 'schema version, from setup()', 'var(--muted)']].forEach(([n, v, sub, col], j) => {
+    const x = 14 + j * 220, g = el('g', {}, svg), sel = S.table === n;
+    el('rect', { x, y: 86, width: 206, height: 92, rx: 10, fill: sel ? 'var(--accent-soft)' : 'var(--surface)', stroke: sel ? 'var(--accent)' : col, 'stroke-width': sel ? 2.5 : 1.5 }, g);
+    el('text', { x: x + 12, y: 108, 'font-size': 11.5, 'font-weight': 700, class: 'mono', text: n }, g);
+    el('text', { x: x + 12, y: 148, 'font-size': 30, 'font-weight': 700, fill: col, text: v }, g);
+    el('text', { x: x + 12, y: 168, 'font-size': 10, class: 'muted', text: sub }, g);
+    svgButton(g, `${n}: ${v} rows. Show columns and rows`, () => { S.table = n; show(); logLine(logEl, `Selected table ${n}: ${v} rows for this thread.`); });
+  });
+  // checkpoint chain
+  const list = cpList();
+  el('text', { x: 14, y: 206, 'font-size': 11, 'font-weight': 600, text: 'get_state_history(config):' }, svg);
+  if (!list.length) el('text', { x: 190, y: 206, 'font-size': 11, class: 'muted', text: S.pruned === 'delete' ? 'empty: the thread is gone' : 'empty: nothing written yet' }, svg);
+  list.forEach((s, j) => { const x = 40 + j * 120;
+    el('circle', { cx: x, cy: 238, r: 13, fill: 'var(--p3)' }, svg); el('text', { x, y: 242, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#fff', text: s[0] }, svg);
+    el('text', { x, y: 268, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: `next: ${s[1]}` }, svg);
+    el('text', { x, y: 284, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: `${fmt(DATA.json[s[0]])} chars` }, svg);
+    if (j) el('line', { x1: x - 107, y1: 238, x2: x - 13, y2: 238, stroke: 'var(--muted)', 'stroke-width': 1.5 }, svg); });
+}
+const SERVE = {
+  self: [['client', 'On-call UI', 'your front end', 'var(--p0)'], ['api', 'Your FastAPI service', 'routes you write', 'var(--p3)'], ['queue', 'Your task queue', 'and worker', 'var(--p3)'], ['graph', 'graph', 'with PostgresSaver', 'var(--p3)'], ['db', 'Cloud SQL', 'for PostgreSQL', 'var(--p4)']],
+  platform: [['client', 'On-call UI', '+ langgraph_sdk', 'var(--p0)'], ['api', 'Agent Server API', 'threads, runs, crons', 'var(--p4)'], ['queue', 'Built-in', 'task queue', 'var(--p4)'], ['graph', 'graph', 'no checkpointer passed', 'var(--p3)'], ['db', 'Server-managed', 'Postgres', 'var(--p4)']]
+};
+const PART = {
+  self: { client: 'Calls your endpoints: POST /investigations, GET /investigations/{id}, POST /investigations/{id}/decision.', api: 'You write every route, the authentication, and the mapping from incident ID to thread_id.', queue: 'Needed: a run can take seconds and then pause for hours, so requests enqueue work and return. You also need a lock per thread_id.', graph: 'The same compiled graph as in the lab, given a pooled PostgresSaver at start-up.', db: 'You size it, back it up, run setup() and prune old threads.' },
+  platform: { client: 'Uses get_client(url=…): threads.create, runs.wait or runs.stream, threads.get_state, and command={"resume": …} to answer the interrupt.', api: 'The server exposes assistants, threads, runs, crons and streaming. Each graph in langgraph.json becomes an assistant.', queue: 'Runs execute in the background; multitask_strategy decides what a second run on a busy thread does.', graph: 'Compile without a checkpointer: the server provides persistence and supplies the thread to each run.', db: 'Managed with the deployment; threads.prune and per-thread ttl are in the SDK.' }
+};
+function renderServe() {
+  const parts = SERVE[S.host];
+  el('text', { x: 14, y: 22, 'font-size': 12, 'font-weight': 700, text: S.host === 'self' ? 'You build the service around the graph' : 'The server wraps the graph' }, svg);
+  parts.forEach(([k, label, sub, col], j) => {
+    const x = 14 + j * 178, g = el('g', {}, svg), sel = S.part === k;
+    el('rect', { x, y: 50, width: 160, height: 70, rx: 10, fill: sel ? 'var(--accent-soft)' : 'var(--surface)', stroke: sel ? 'var(--accent)' : col, 'stroke-width': sel ? 2.5 : 1.5, 'stroke-dasharray': S.host === 'platform' && k !== 'client' && k !== 'graph' ? '5 3' : '' }, g);
+    el('text', { x: x + 80, y: 82, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, text: label }, g);
+    el('text', { x: x + 80, y: 99, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: sub }, g);
+    if (j) el('line', { x1: x - 16, y1: 85, x2: x - 2, y2: 85, stroke: 'var(--muted)', 'stroke-width': 1.5 }, svg);
+    svgButton(g, `${label} ${sub}. Show details`, () => { S.part = k; show(); logLine(logEl, `${label} (${sub}): ${PART[S.host][k]}`); });
+  });
+  if (S.host === 'platform') el('text', { x: 548, y: 140, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: 'dashed = provided by the platform' }, svg);
+  // second request on the same thread
+  el('text', { x: 14, y: 176, 'font-size': 11.5, 'font-weight': 700, text: 'Second request on thread INC-2041 while a run is active' }, svg);
+  const lane = (y, label) => el('text', { x: 14, y: y + 13, 'font-size': 10.5, text: label }, svg);
+  lane(196, 'run 1'); lane(236, 'run 2');
+  const bar = (x1, x2, y, fill, stroke, t) => { el('rect', { x: x1, y, width: x2 - x1, height: 18, rx: 4, fill, stroke }, svg); el('text', { x: x1 + 6, y: y + 13, 'font-size': 10, text: t }, svg); };
+  el('line', { x1: 380, y1: 186, x2: 380, y2: 262, stroke: 'var(--warn)', 'stroke-dasharray': '4 3' }, svg);
+  el('text', { x: 384, y: 278, 'font-size': 10, fill: 'var(--warn)', text: 'run 2 arrives' }, svg);
+  if (S.host === 'self') { bar(80, 640, 196, 'var(--accent-soft)', 'var(--p3)', 'run 1'); bar(380, 860, 236, 'var(--bad-soft)', 'var(--bad)', 'run 2 writes the same thread: unless you lock, the two runs interleave checkpoints'); return; }
+  const m = S.mt;
+  if (m === 'reject') { bar(80, 640, 196, 'var(--accent-soft)', 'var(--p3)', 'run 1 completes'); bar(380, 420, 236, 'var(--bad-soft)', 'var(--bad)', ''); el('text', { x: 428, y: 249, 'font-size': 10, fill: 'var(--bad)', text: 'refused: thread busy' }, svg); }
+  if (m === 'enqueue') { bar(80, 640, 196, 'var(--accent-soft)', 'var(--p3)', 'run 1 completes'); bar(380, 640, 236, 'var(--surface)', 'var(--border)', 'queued'); bar(640, 860, 236, 'var(--accent-soft)', 'var(--p3)', 'run 2'); }
+  if (m === 'interrupt') { bar(80, 380, 196, 'var(--warn-soft)', 'var(--warn)', 'run 1 interrupted'); bar(380, 860, 236, 'var(--accent-soft)', 'var(--p3)', 'run 2 continues from run 1’s state'); }
+  if (m === 'rollback') { bar(80, 380, 196, 'var(--bad-soft)', 'var(--bad)', 'run 1 cancelled and removed'); bar(380, 860, 236, 'var(--accent-soft)', 'var(--p3)', 'run 2 starts afresh'); }
+}
+function codeHtml() {
+  const kw = s => `<span class="kw">${s}</span>`, st = s => `<span class="st">"${s}"</span>`, cm = s => `<span class="cm"># ${s}</span>`;
+  if (S.view === 'pg') return `pool = ConnectionPool(DB_URI, kwargs={${st('autocommit')}: ${kw('True')},\n                      ${st('prepare_threshold')}: 0, ${st('row_factory')}: dict_row})\ncheckpointer = PostgresSaver(pool)\ncheckpointer.setup()                      ${cm('deploy step: tables + migrations')}\ngraph = builder.compile(checkpointer=checkpointer)\n\nconfig = {${st('configurable')}: {${st('thread_id')}: ${st('INC-2041')}}}\ngraph.invoke({${st('incident')}: ${st('INC-2041')}}, config${S.dur === 'exit' ? `, durability=${st('exit')}` : ''})\n\n${cm('housekeeping for closed incidents')}\ncheckpointer.prune([${st('INC-2041')}], strategy=${st('keep_latest')})\ncheckpointer.delete_thread(${st('INC-2041')})`;
+  if (S.host === 'self') return `app = FastAPI()\n\n@app.post(${st('/investigations/{incident}')})\n${kw('async def')} start(incident: str):\n    config = {${st('configurable')}: {${st('thread_id')}: incident}}\n    ${kw('await')} queue.enqueue(run_graph, {${st('incident')}: incident}, config)  ${cm('do not block')}\n\n@app.post(${st('/investigations/{incident}/decision')})\n${kw('async def')} decide(incident: str, decision: Decision):\n    ${kw('async with')} thread_lock(incident):            ${cm('yours to build')}\n        ${kw('await')} graph.ainvoke(Command(resume=decision.model_dump()),\n                           {${st('configurable')}: {${st('thread_id')}: incident}})`;
+  return `${cm('langgraph.json: {"graphs": {"investigation": "./investigation/graph.py:graph"}}')}\nclient = get_client(url=DEPLOYMENT_URL)\nthread = ${kw('await')} client.threads.create(metadata={${st('incident')}: ${st('INC-2041')}})\n${kw('await')} client.runs.wait(thread[${st('thread_id')}], ${st('investigation')},\n                       input={${st('incident')}: ${st('INC-2041')}})\nstate = ${kw('await')} client.threads.get_state(thread[${st('thread_id')}])  ${cm('paused')}\n${kw('await')} client.runs.create(thread[${st('thread_id')}], ${st('investigation')},\n                         command={${st('resume')}: {${st('approve')}: ${kw('True')}}},\n                         multitask_strategy=${st(S.mt)})`;
+}
+function detail() {
+  if (S.view === 'serve') {
+    const rows = SERVE[S.host].map(([k, label]) => `<tr${k === S.part ? ' style="background:var(--accent-soft)"' : ''}><td>${esc(label)}</td><td>${esc(PART[S.host][k])}</td></tr>`).join('');
+    return rows + (S.host === 'platform' ? `<tr><td>multitask_strategy</td><td><b>${S.mt}</b>: ${esc(DATA.mt[S.mt][1])}</td></tr>` : '');
+  }
+  const t = S.table, list = cpList();
+  let rows = `<tr><td>columns</td><td><code>${esc(DATA.tables[t])}</code></td></tr><tr><td>rows</td><td>${{ checkpoints: counts()[0], checkpoint_writes: counts()[2], checkpoint_blobs: counts()[1], checkpoint_migrations: 10 }[t]}</td></tr>`;
+  if (t === 'checkpoints') rows += list.map(s => `<tr><td>step ${s[0]}</td><td>next: ${esc(s[1])} · metadata <code>{"step": ${s[0]}, "source": "${s[0] === -1 ? 'input' : 'loop'}", "parents": {}}</code> · ${fmt(DATA.json[s[0]])} chars of JSON</td></tr>`).join('');
+  if (t === 'checkpoint_writes') rows += (S.pruned || S.dur === 'exit' ? [] : DATA.steps.slice(0, Math.max(0, counts()[0])).filter(s => s[2])).map(s => `<tr><td>on step ${s[0]}</td><td>${s[2]} rows: ${esc(s[3])}</td></tr>`).join('') + (S.dur === 'exit' && counts()[2] ? '<tr><td>on step 3</td><td>1 row: __interrupt__</td></tr>' : '');
+  if (t === 'checkpoint_blobs') rows += '<tr><td>holds</td><td>Channel values (incident, systems, evidence, decision…) stored by version, so unchanged values are not copied into every checkpoint</td></tr>';
+  if (t === 'checkpoint_migrations') rows += '<tr><td>holds</td><td>v 0 to 9: the schema migrations <code>setup()</code> has applied. Run it from your deploy pipeline</td></tr>';
+  return rows;
+}
+function show() {
+  svg.innerHTML = '';
+  if (S.view === 'pg') renderPg(); else renderServe();
+  document.getElementById('pgCtl').hidden = S.view !== 'pg'; document.getElementById('serveCtl').hidden = S.view !== 'serve';
+  document.getElementById('posOut').textContent = DATA.pos[S.pos];
+  document.getElementById('detailTitle').textContent = S.view === 'pg' ? `Table ${S.table}` : (S.host === 'self' ? 'Your service' : 'LangGraph Platform');
+  document.getElementById('detail').innerHTML = detail();
+  document.getElementById('code').innerHTML = codeHtml();
+  const v = document.getElementById('verdict'), [cp, , wr] = counts();
+  if (S.view === 'pg') {
+    if (S.pruned === 'keep') { v.className = 'note ok'; v.innerHTML = '<b>Pruned to the latest checkpoint.</b> 1 checkpoint, 4 blobs and 0 writes remain. The final state is still readable, but there is no history to replay or fork.'; }
+    else if (S.pruned === 'delete') { v.className = 'note bad'; v.innerHTML = '<b>Thread deleted.</b> Every checkpoint, write and blob for INC-2041 is gone, and <code>invoke(None, config)</code> would raise <code>EmptyInputError</code>.'; }
+    else if (S.dur === 'exit') { v.className = 'note warn'; v.innerHTML = `<b>"exit": ${cp} checkpoint${cp === 1 ? '' : 's'}, ${wr} write${wr === 1 ? '' : 's'}.</b> Rows appear only when the run exits, at the pause and at the end. That is cheap, but a crash before the pause leaves nothing to resume.`; }
+    else { v.className = 'note'; v.innerHTML = `<b>${cp} checkpoints, ${wr} pending writes.</b> Each superstep adds a checkpoint, and each task adds its writes against the checkpoint it started from. The five parallel gathers add 10 rows at once.`; }
+  } else if (S.host === 'self') { v.className = 'note warn'; v.innerHTML = '<b>You own the service.</b> Routes, background execution, a lock per <code>thread_id</code>, pooling, pruning and scaling are all your code. That is fine on Cloud Run, but it is real work.'; }
+  else { const [k, txt] = DATA.mt[S.mt]; v.className = 'note ' + k; v.innerHTML = `<b>multitask_strategy="${S.mt}".</b> ${esc(txt)}`; }
+}
+function choose(seg, key, after) { document.querySelectorAll(`#${seg} button`).forEach(b => b.onclick = () => { S[key] = b.dataset.v; document.querySelectorAll(`#${seg} button`).forEach(x => x.setAttribute('aria-pressed', x === b)); if (after) after(b); show(); }); }
+choose('viewSeg', 'view', b => logLine(logEl, `Exploring: ${b.textContent}.`));
+choose('durSeg', 'dur', b => { S.pruned = null; logLine(logEl, `durability ${b.textContent}: ${DATA[S.dur][8].join(' / ')} checkpoints / blobs / writes at the end of the run.`); });
+choose('hostSeg', 'host', b => logLine(logEl, `Host: ${b.textContent}.`));
+choose('mtSeg', 'mt', b => logLine(logEl, `multitask_strategy="${S.mt}": ${DATA.mt[S.mt][1]}`, true));
+document.getElementById('pos').oninput = e => { S.pos = +e.target.value; S.pruned = null; show(); };
+document.getElementById('pos').onchange = () => logLine(logEl, `${DATA.pos[S.pos]}: ${counts().join(' / ')} checkpoints / blobs / writes.`);
+document.getElementById('pruneBtn').onclick = () => { S.pos = 8; document.getElementById('pos').value = 8; S.pruned = 'keep'; show(); logLine(logEl, 'checkpointer.prune(["INC-2041"], strategy="keep_latest") · 1 checkpoint, 4 blobs, 0 writes remain', true); };
+document.getElementById('delBtn').onclick = () => { S.pruned = 'delete'; show(); logLine(logEl, 'checkpointer.delete_thread("INC-2041") · 0 rows remain for the thread', true); };
+document.getElementById('resetBtn').onclick = () => { S.pos = 5; document.getElementById('pos').value = 5; S.pruned = null; S.dur = 'sync'; document.querySelectorAll('#durSeg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'sync')); show(); logLine(logEl, 'Reset to the pause.'); };
+show();
+logLine(logEl, 'Drag the run slider from setup() to the end, click each table, switch to "exit", then prune. Then explore serving.');
+
+renderQuiz('quiz', [
+  { q: 'Which four tables does <code>PostgresSaver.setup()</code> create?',
+    options: ['<code>checkpoints</code>, <code>checkpoint_writes</code>, <code>checkpoint_blobs</code> and <code>checkpoint_migrations</code>', 'threads, runs, states, events',
+      'One table per graph node', 'A single <code>langgraph_state</code> table'],
+    answer: 0,
+    explain: 'Checkpoints hold the snapshot per superstep, writes hold each task’s pending writes, blobs hold channel values by version, and migrations record the schema version. Run <code>setup()</code> from the deploy pipeline, not on every request.' },
+  { q: 'Moving from “assess” to “gather ×5” on the slider, why do pending writes jump by 10 while checkpoints rise by one?',
+    options: ['Postgres duplicates rows', 'Each gather creates two checkpoints',
+      'The blobs table is counted twice', 'The five parallel gathers are tasks in one superstep, and each records its writes (<code>evidence</code> and the edge to <code>assess</code>) against the checkpoint it started from'],
+    answer: 3,
+    explain: 'Per-task writes are what let a resume skip the branches that finished (Topic 2). One superstep makes one checkpoint, but five tasks write two channels each.' },
+  { q: 'Investigations closed more than 30 days ago still fill the tables. You want to keep each one’s final state for audit but drop the history. What do you run?',
+    options: ['<code>DELETE FROM checkpoints</code> by hand', '<code>checkpointer.prune(thread_ids, strategy="keep_latest")</code>, which keeps the latest checkpoint with its writes and blobs',
+      '<code>checkpointer.delete_thread(id)</code>', 'Switch to <code>InMemorySaver</code>'],
+    answer: 1,
+    explain: 'Here keep_latest left 1 checkpoint, 4 blobs and 0 writes. Hand-written deletes risk leaving orphan blobs and writes. <code>delete_thread</code> removes everything, so the final state goes too.' },
+  { q: 'A colleague says LangGraph Platform needs your <code>PostgresSaver</code> passed to <code>compile()</code>. What is the case?',
+    options: ['Yes, the platform has no storage', 'Yes, but only <code>InMemorySaver</code>',
+      'No: the server provides persistence; you compile without a checkpointer and refer to the graph in <code>langgraph.json</code>', 'The platform does not support interrupts'],
+    answer: 2,
+    explain: 'The Agent Server owns threads, runs and checkpoints, and exposes them through the API and <code>langgraph_sdk</code>. Your <code>PostgresSaver</code> code is what you keep when you serve the graph yourself.' },
+  { q: 'Two engineers click “re-investigate” on INC-2041 a second apart. On the platform you want the second request refused while the first runs. Which setting?',
+    options: ['<code>multitask_strategy="enqueue"</code>', '<code>multitask_strategy="reject"</code>',
+      '<code>multitask_strategy="rollback"</code>', '<code>durability="sync"</code>'],
+    answer: 1,
+    explain: '“reject” refuses a run on a busy thread; “enqueue” would run it afterwards; “interrupt” and “rollback” stop the first run. In your own service there is no such switch: you need a lock per <code>thread_id</code>.' }
+]);
+</script>
+</body>
+</html>

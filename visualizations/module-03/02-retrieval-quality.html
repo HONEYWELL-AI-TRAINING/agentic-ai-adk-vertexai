@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retrieval quality: hybrid search, re-ranking, filters</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #qSel { font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); max-width: 100%; }
+  #perq td:nth-child(n+2) { white-space: nowrap; }
+  #chunk { font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 3 · Agentic RAG</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>Retrieval quality: hybrid search, re-ranking and metadata filters; hit rate and MRR</h1>
+  <p class="lede">Keyword search finds exact identifiers but misses paraphrases. Vector search finds paraphrases but blurs
+    identifiers and happily returns another service’s runbook. Eight queries against sixteen chunks show both failures.
+    Slide the vector weight, switch to reciprocal rank fusion, then add a service filter and a re-ranker. Watch hit rate
+    and MRR, and look at what each change costs.</p>
+
+  <div class="card">
+    <div class="controls">
+      <label class="ctl-label" for="qSel">Query</label>
+      <select id="qSel"></select>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Fusion</span>
+      <div class="seg" id="fuseSeg" role="group" aria-label="Fusion method"></div>
+      <label class="range">vector weight α <input type="range" id="alpha" min="0" max="1" step="0.1" value="0.5" aria-describedby="alphaV"><b id="alphaV">0.5</b></label>
+      <label class="range">k <input type="range" id="k" min="1" max="5" step="1" value="3"><b id="kV">3</b></label>
+    </div>
+    <div class="controls">
+      <button id="filterBtn" aria-pressed="false">Filter: service = payments-api</button>
+      <button id="rerankBtn" aria-pressed="false">Re-rank the top 8</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Ranked chunks for the selected query with keyword and vector contributions, and a chart of MRR and hit rate against the vector weight"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="chunk">Click a ranked chunk to read it.</div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="table-wrap" style="margin-top:12px"><table id="perq"><thead><tr><th>Query</th><th>First relevant rank</th><th>In top k?</th><th>Reciprocal rank</th></tr></thead><tbody></tbody></table></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative toy. Keyword scores are BM25 over the chunk text (Postgres
+      full-text ranks with <code>ts_rank_cd</code> instead). Vector scores are cosine similarity on hand-made 10-dimension concept
+      vectors, not a real embedding model. The re-ranker is simulated from graded relevance labels, so it is better than a real
+      cross-encoder: treat its gain as an upper bound. Latencies are typical orders of magnitude, not measurements.</p>
+  </div>
+
+  <h2>Which lever fixes which miss</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Lever</th><th>Fixes</th><th>Costs or misses</th><th>Seen here</th></tr></thead>
+      <tbody>
+        <tr><td>Keyword (BM25 or full-text)</td><td>Exact identifiers, error codes, config keys</td><td>Paraphrases with no shared words</td><td>“won’t come up after we ship” never finds KB-0207</td></tr>
+        <tr><td>Vector (pgvector <code>&lt;=&gt;</code>)</td><td>Paraphrases and synonyms</td><td>Rare identifiers; near neighbours from other services</td><td>“POL-004” ranks a deployments chunk first</td></tr>
+        <tr><td>Hybrid, weighted</td><td>Both kinds of query</td><td>A weight α to tune per corpus; min–max scores are fragile</td><td>Best around α 0.7–0.8 with the filter on</td></tr>
+        <tr><td>Hybrid, RRF</td><td>Both, with no weight to tune: uses ranks, not scores</td><td>Slightly below a well-tuned weight</td><td>MRR@3 0.85 with the filter, untuned</td></tr>
+        <tr><td>Metadata filter</td><td>Right topic, wrong service, version or document type</td><td>Needs clean metadata; over-filtering hides generic KB articles</td><td>identity-svc and orders-api chunks win three queries</td></tr>
+        <tr><td>Re-ranker</td><td>Order within the candidates</td><td>Latency per query; cannot add what retrieval missed</td><td>Keyword plus re-ranker still misses one query</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Metric</th><th>Definition over a query set</th><th>Answers</th></tr></thead>
+      <tbody>
+        <tr><td>Hit rate@k</td><td>Share of queries with at least one relevant chunk in the top k</td><td>“Does the answer reach the prompt at all?”</td></tr>
+        <tr><td>MRR@k</td><td>Mean of 1 / rank of the first relevant chunk, counting 0 when none is in the top k</td><td>“How high does it rank?” Rank 1 scores 1, rank 2 scores 0.5, rank 3 scores 0.33</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <pre class="code"><span class="cm">-- Hybrid search in Postgres: pgvector for meaning, full-text for exact terms, fused by rank (RRF).</span>
+<span class="kw">CREATE INDEX</span> ON chunks <span class="kw">USING</span> hnsw (embedding vector_cosine_ops);
+<span class="kw">CREATE INDEX</span> ON chunks <span class="kw">USING</span> gin (tsv);   <span class="cm">-- tsv = to_tsvector('english', text)</span>
+
+<span class="kw">WITH</span> vec <span class="kw">AS</span> (
+  <span class="kw">SELECT</span> id, row_number() <span class="kw">OVER</span> (<span class="kw">ORDER BY</span> embedding &lt;=&gt; $1) <span class="kw">AS</span> r
+  <span class="kw">FROM</span> chunks <span class="kw">WHERE</span> service = $3 <span class="kw">OR</span> service <span class="kw">IS NULL</span>          <span class="cm">-- metadata filter</span>
+  <span class="kw">ORDER BY</span> embedding &lt;=&gt; $1 <span class="kw">LIMIT</span> 20
+), kw <span class="kw">AS</span> (
+  <span class="kw">SELECT</span> id, row_number() <span class="kw">OVER</span> (<span class="kw">ORDER BY</span> ts_rank_cd(tsv, q) <span class="kw">DESC</span>) <span class="kw">AS</span> r
+  <span class="kw">FROM</span> chunks, websearch_to_tsquery(<span class="st">'english'</span>, $2) <span class="kw">AS</span> q
+  <span class="kw">WHERE</span> tsv @@ q <span class="kw">AND</span> (service = $3 <span class="kw">OR</span> service <span class="kw">IS NULL</span>)
+  <span class="kw">ORDER BY</span> ts_rank_cd(tsv, q) <span class="kw">DESC LIMIT</span> 20
+)
+<span class="kw">SELECT</span> id, <span class="kw">COALESCE</span>(1.0 / (60 + vec.r), 0) + <span class="kw">COALESCE</span>(1.0 / (60 + kw.r), 0) <span class="kw">AS</span> score
+<span class="kw">FROM</span> vec <span class="kw">FULL OUTER JOIN</span> kw <span class="kw">USING</span> (id)
+<span class="kw">ORDER BY</span> score <span class="kw">DESC LIMIT</span> $4;   <span class="cm">-- top_k; re-rank these in the tool before returning them</span></pre>
+  <div class="callout"><b>Engineering takeaway:</b> tune retrieval on a fixed, labelled query set, never on the one query in
+    front of you. Record hit rate and MRR for every change: α, fusion, filters, re-ranker, k. Start with RRF and a metadata
+    filter, then add a re-ranker only if MRR, not hit rate, is the gap and the latency budget allows it.</div>
+  <div class="callout warn"><b>Common trap:</b> raising k to “fix” retrieval. Here, going from k = 3 to k = 5 at the default
+    settings changes neither metric. It only adds two more chunks to every prompt. More context is not better ranking, and
+    the extra chunks feed the distraction failures of Module 2.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-rag-chain-vs-agentic.html"><small>← Previous</small>From RAG chain to agentic RAG</a>
+    <a class="next" href="03-query-planning.html"><small>Next →</small>Query planning: rewriting and routing</a>
+  </div>
+</div>
+
+<script>
+// Canned corpus: payments-api runbook sections, KB articles and two other services' runbooks. Synthetic; illustrative.
+// Toy retrieval engine: BM25 keyword scores, cosine on concept vectors, weighted or RRF fusion, filter, simulated re-ranker.
+const DIMS = ['readiness', 'start-up', 'rollback', 'release', 'image', 'database', 'liveness', 'pipeline', 'escalation', 'identity'];
+const CHUNKS = [
+  { id: 'c01', svc: 'payments-api', src: 'runbook · Readiness and startup probes ¶1', text: 'The readiness probe calls GET /ready on port 8080. A pod joins the load balancer only after the probe succeeds, so a probe that times out keeps the pod out of rotation and stalls a rollout. Settings: timeoutSeconds 30, periodSeconds 10, failureThreshold 3, initialDelaySeconds 0.', v: [.9, .2, 0, .4, 0, 0, .2, 0, 0, 0] },
+  { id: 'c02', svc: 'payments-api', src: 'runbook · Readiness and startup probes ¶2', text: 'If pods are slow to start, raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, then redeploy. Measure start-up on a canary pod first: the startup complete log line reports the total time.', v: [.7, .7, 0, .3, 0, 0, .1, 0, 0, 0] },
+  { id: 'c03', svc: 'payments-api', src: 'runbook · Cache warm-up ¶1', text: 'On start-up each pod rebuilds the merchant routing cache before it reports ready. Warm-up time grows with the number of merchants and with database load, and month-end is the slowest period.', v: [.35, .8, 0, .1, 0, .5, 0, 0, 0, 0] },
+  { id: 'c04', svc: 'payments-api', src: 'runbook · Cache warm-up ¶2', text: 'To shorten warm-up, enable the routing-cache snapshot so a new pod loads the last snapshot and replays only recent changes. The cache-snapshot CronJob writes a snapshot every 30 minutes.', v: [.1, .9, 0, .1, 0, .1, 0, 0, 0, 0] },
+  { id: 'c05', svc: 'payments-api', src: 'runbook · Rollback ¶1', text: 'Rollback is a change. Under POL-004 automation is read-only, so the agent never rolls back; a release manager runs the pipeline rollback job after a change request is approved.', v: [0, 0, .9, .5, 0, 0, 0, .1, .1, 0] },
+  { id: 'c06', svc: 'payments-api', src: 'runbook · Deployments and rollout ¶1', text: 'Releases go through the deployment pipeline as DEP- records. A rollout that makes no progress for 15 minutes is paused and the DEP- record is marked stalled; the pipeline does not roll back on its own.', v: [.2, 0, .3, .9, 0, 0, 0, .3, 0, 0] },
+  { id: 'c07', svc: 'payments-api', src: 'runbook · Database connections ¶1', text: 'Each pod opens a pool of 40 connections to postgres-payments. Pool exhaustion shows up as rising p95 latency and connection pool timeout errors, not as probe failures.', v: [.1, .1, 0, 0, 0, .95, 0, 0, 0, 0] },
+  { id: 'c08', svc: null, src: 'KB-0207 · Readiness probe timeouts on cold start', text: 'Pods never become Ready after a rollout; events show Readiness probe failed: timeout. Fix: add a startupProbe or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time.', v: [.85, .6, 0, .5, 0, 0, .1, 0, 0, 0] },
+  { id: 'c09', svc: null, src: 'KB-0193 · ImagePullBackOff after registry credential rotation', text: 'New pods stay in ImagePullBackOff or ErrImagePull after the registry credential is rotated. Fix: update the namespace imagePullSecret, then restart the rollout.', v: [0, 0, 0, .4, .95, 0, 0, 0, 0, 0] },
+  { id: 'c10', svc: null, src: 'KB-0150 · Liveness probes and slow dependency warm-up', text: 'Pods restart shortly after a deploy because the health endpoint waits on a slow dependency. Fix: keep /healthz local, move dependency checks to readiness and add a startupProbe.', v: [.4, .5, 0, .4, 0, 0, .85, 0, 0, 0] },
+  { id: 'c11', svc: null, src: 'KB-0112 · Rolling back a failed deployment', text: 'A deployment is failing and the previous release is known to be good. Fix: raise a change request; the release manager runs the rollback job (POL-004).', v: [0, 0, .95, .6, 0, 0, 0, .1, 0, 0] },
+  { id: 'c12', svc: null, src: 'KB-0221 · Quarantining a flaky contract test', text: 'A contract test fails intermittently and blocks the pipeline. Fix: quarantine the test, open a ticket for the owning team and raise the stub timeout.', v: [0, 0, 0, .3, 0, 0, 0, .95, 0, 0] },
+  { id: 'c13', svc: 'identity-svc', src: 'identity-svc runbook · Health checks ¶1', text: 'identity-svc pods restart once or twice after every deploy: the liveness probe calls /healthz, which waits for the signing-key fetch. Health checks fail for about two minutes after each deploy.', v: [.3, .4, 0, .5, 0, 0, .85, 0, 0, .6] },
+  { id: 'c14', svc: 'identity-svc', src: 'identity-svc runbook · Rollback ¶1', text: 'To undo a bad identity-svc release, revert the signing-key config and roll back the deployment with the pipeline rollback job.', v: [0, 0, .9, .6, 0, 0, 0, 0, 0, .5] },
+  { id: 'c15', svc: 'orders-api', src: 'orders-api runbook · Start-up ¶1', text: 'orders-api pods start in about 8 seconds. If start-up takes long, the config service is usually unreachable; check its endpoint first.', v: [.2, .85, 0, .2, 0, 0, .1, 0, 0, 0] },
+  { id: 'c16', svc: 'payments-api', src: 'runbook · Escalation and communications ¶1', text: 'Page the payments-platform on-call for a P1 when checkout fails. For a stalled rollout with the previous release still serving, open a P2 and post updates every 30 minutes.', v: [0, 0, .1, .3, 0, 0, 0, 0, .95, 0] }
+];
+const QUERIES = [
+  { id: 'q1', text: 'readiness probe timeoutSeconds', v: [.9, .3, 0, .3, 0, .1, .4, 0, 0, 0], rel: { c01: 3, c02: 2, c08: 2, c10: 1 } },
+  { id: 'q2', text: 'new instances won\'t come up after we ship', v: [.6, .5, 0, .7, .2, 0, .3, 0, 0, 0], rel: { c08: 3, c02: 2, c01: 1, c06: 1 } },
+  { id: 'q3', text: 'why does start-up take so long', v: [.25, .95, 0, .15, 0, .1, 0, 0, 0, 0], rel: { c03: 3, c02: 1, c04: 1 } },
+  { id: 'q4', text: 'POL-004', v: [.2, .1, .25, .35, .1, .1, .1, .3, .2, .1], rel: { c05: 3, c11: 2 } },
+  { id: 'q5', text: 'how do I undo a bad release', v: [0, 0, .95, .5, 0, 0, 0, 0, 0, 0], rel: { c11: 3, c05: 3, c14: 1 } },
+  { id: 'q6', text: 'connection pool timeout', v: [.3, 0, 0, 0, 0, .8, .1, .1, 0, 0], rel: { c07: 3 } },
+  { id: 'q7', text: 'health checks fail after every deploy', v: [.3, .2, 0, .5, 0, 0, .9, 0, 0, .1], rel: { c10: 3, c13: 1 } },
+  { id: 'q8', text: 'make new pods load faster', v: [.2, .9, 0, .2, 0, 0, 0, 0, 0, 0], rel: { c04: 3, c03: 1 } }
+];
+const STOP = new Set('a an and are as at be by do does for from how i if in is it of on or so the then to we what when why with won t its after up'.split(' '));
+const toks = s => (s.toLowerCase().match(/[a-z0-9]+/g) || []).filter(w => !STOP.has(w));
+function bm25Index(chunks) {
+  const docs = chunks.map(c => toks(c.src.replace(/^.*?· /, '') + ' ' + c.text));
+  const N = docs.length, avg = docs.reduce((s, d) => s + d.length, 0) / N, df = {};
+  docs.forEach(d => new Set(d).forEach(w => df[w] = (df[w] || 0) + 1));
+  return q => docs.map(d => toks(q).reduce((s, w) => { const f = d.filter(x => x === w).length; if (!f) return s;
+    const idf = Math.log((N - df[w] + .5) / (df[w] + .5) + 1); return s + idf * f * 2.2 / (f + 1.2 * (.25 + .75 * d.length / avg)); }, 0));
+}
+const cos = (a, b) => { let d = 0, x = 0, y = 0; a.forEach((ai, i) => { d += ai * b[i]; x += ai * ai; y += b[i] * b[i]; }); return d / Math.sqrt(x * y); };
+const BM = bm25Index(CHUNKS);
+function rank(q, o) { // o: {alpha, fusion:'weighted'|'rrf', filter, rerank}
+  let idx = CHUNKS.map((c, i) => i).filter(i => !o.filter || CHUNKS[i].svc === null || CHUNKS[i].svc === 'payments-api');
+  const kwAll = BM(q.text), vecAll = CHUNKS.map(c => cos(q.v, c.v));
+  const kw = idx.map(i => kwAll[i]), vec = idx.map(i => vecAll[i]);
+  const norm = a => { const mx = Math.max(...a), mn = Math.min(...a); return a.map(x => mx > mn ? (x - mn) / (mx - mn) : 0); };
+  const kn = norm(kw), vn = norm(vec);
+  const rk = arr => { const order = arr.map((x, j) => [x, j]).sort((a, b) => b[0] - a[0]); const r = []; order.forEach(([x, j], n) => r[j] = x > 0 ? n + 1 : null); return r; };
+  const rkw = rk(kw), rvec = rk(vec);
+  let rows = idx.map((i, j) => ({ c: CHUNKS[i], kw: kw[j], vec: vec[j], kn: kn[j], vn: vn[j],
+    fused: o.fusion === 'rrf' ? (rkw[j] ? 1 / (60 + rkw[j]) : 0) + 1 / (60 + rvec[j]) : (1 - o.alpha) * kn[j] + o.alpha * vn[j] }));
+  if (o.fusion === 'weighted' && o.alpha === 0) rows = rows.filter(r => r.kw > 0);   // keyword-only: no match, no row
+  rows.sort((a, b) => b.fused - a.fused);
+  if (o.rerank) {
+    const N = 8, head = rows.slice(0, N), fmax = Math.max(...head.map(r => r.fused)) || 1;
+    head.forEach(r => r.rr = .75 * ((q.rel[r.c.id] || 0) / 3) + .25 * (r.fused / fmax));
+    head.sort((a, b) => b.rr - a.rr); rows = head.concat(rows.slice(N));
+  }
+  return rows;
+}
+function metrics(o, k) {
+  let hit = 0, mrr = 0; const per = [];
+  QUERIES.forEach(q => { const rows = rank(q, o); const p = rows.findIndex(r => (q.rel[r.c.id] || 0) >= 2);
+    const first = p >= 0 && p < k ? p + 1 : null; per.push(p >= 0 ? p + 1 : null); if (first) { hit++; mrr += 1 / first; } });
+  return { hit: hit / QUERIES.length, mrr: mrr / QUERIES.length, per };
+}
+const DATA = { chunks: CHUNKS, queries: QUERIES, latency: { kw: 6, vec: 9, hybrid: 16, rerank: 160 } };
+const S = { q: 'q2', fusion: 'weighted', alpha: .5, k: 3, filter: false, rerank: false, sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const opts = () => ({ alpha: S.alpha, fusion: S.fusion, filter: S.filter, rerank: S.rerank });
+const tokensOf = c => Math.round(c.text.length / 4) + 12;
+const GRADE = g => g >= 2 ? ['✓', 'var(--ok)'] : g === 1 ? ['~', 'var(--warn)'] : ['', 'var(--muted)'];
+
+function render() {
+  svg.innerHTML = '';
+  const q = QUERIES.find(x => x.id === S.q), rows = rank(q, opts());
+  const before = S.rerank ? rank(q, { ...opts(), rerank: false }).map(r => r.c.id) : null;
+  el('text', { x: 10, y: 18, 'font-size': 13, 'font-weight': 600, text: `“${q.text}” · ${S.fusion === 'rrf' ? 'RRF (k = 60)' : 'weighted, α = ' + S.alpha.toFixed(1)}${S.filter ? ' · filtered' : ''}${S.rerank ? ' · re-ranked' : ''}` }, svg);
+  rows.slice(0, 8).forEach((r, i) => {
+    const y = 30 + i * 36, g = el('g', {}, svg), [mark, col] = GRADE(q.rel[r.c.id] || 0), inK = i < S.k;
+    el('rect', { x: 6, y, width: 552, height: 32, rx: 6, fill: inK ? 'var(--surface)' : 'transparent', stroke: S.sel === r.c.id ? 'var(--accent)' : inK ? 'var(--border)' : 'transparent', 'stroke-width': S.sel === r.c.id ? 2 : 1 }, g);
+    el('text', { x: 16, y: y + 21, 'font-size': 12, 'font-weight': 700, text: `${i + 1}` }, g);
+    el('text', { x: 32, y: y + 21, 'font-size': 14, 'font-weight': 700, fill: col, text: mark }, g);
+    const t = (r.c.svc && r.c.svc !== 'payments-api' ? '⚠ ' : '') + r.c.src;
+    el('text', { x: 48, y: y + 21, 'font-size': 11.5, fill: r.c.svc && r.c.svc !== 'payments-api' ? 'var(--bad)' : 'var(--text)', text: t.length > 44 ? t.slice(0, 43) + '…' : t }, g);
+    // contribution bar: keyword part (p1) + vector part (p3), on a 0–1 scale (RRF rescaled to its maximum of 2/61)
+    const W = 170, x0 = 380;
+    let kwPart, vecPart;
+    if (S.fusion === 'rrf') { const rk = rows.filter(z => z.kw > 0).sort((a, b) => b.kw - a.kw).indexOf(r), rv = rows.slice().sort((a, b) => b.vec - a.vec).indexOf(r);
+      kwPart = r.kw > 0 ? (1 / (61 + rk)) / (2 / 61) : 0; vecPart = (1 / (61 + rv)) / (2 / 61); }
+    else { kwPart = (1 - S.alpha) * r.kn; vecPart = S.alpha * r.vn; }
+    el('rect', { x: x0, y: y + 9, width: W, height: 14, rx: 3, fill: 'var(--surface-2)' }, g);
+    el('rect', { x: x0, y: y + 9, width: Math.max(0, W * kwPart), height: 14, fill: 'var(--p1)' }, g);
+    el('rect', { x: x0 + W * kwPart, y: y + 9, width: Math.max(0, W * vecPart), height: 14, fill: 'var(--p3)' }, g);
+    if (before) { const d = before.indexOf(r.c.id) - i; if (d) el('text', { x: 372, y: y + 21, 'text-anchor': 'end', 'font-size': 11, 'font-weight': 700, fill: d > 0 ? 'var(--ok)' : 'var(--bad)', text: d > 0 ? `↑${d}` : `↓${-d}` }, g); }
+    svgButton(g, `Rank ${i + 1}: ${r.c.src}`, () => { S.sel = r.c.id; showChunk(r, q); render(); });
+  });
+  if (S.k < 8) el('line', { x1: 6, x2: 558, y1: 30 + S.k * 36 - 2, y2: 30 + S.k * 36 - 2, stroke: 'var(--accent)', 'stroke-dasharray': '5 4' }, svg);
+  el('text', { x: 558, y: 30 + Math.min(S.k, 8) * 36 + 10, 'text-anchor': 'end', 'font-size': 10.5, fill: 'var(--accent)', text: `↑ top ${S.k} reach the prompt` }, svg);
+  const total = S.filter ? CHUNKS.filter(c => !c.svc || c.svc === 'payments-api').length : CHUNKS.length;
+  el('text', { x: 10, y: 324, 'font-size': 11, class: 'muted', text: `${rows.length} of ${total} candidates matched${S.filter ? ` · ${CHUNKS.length - total} removed by the filter` : ''}` }, svg);
+  [['keyword', 'var(--p1)', 380], ['vector', 'var(--p3)', 484]].forEach(([t, c, x]) => {
+    el('rect', { x, y: 315, width: 10, height: 10, rx: 2, fill: c }, svg);
+    el('text', { x: x + 14, y: 324, 'font-size': 11, class: 'muted', text: t + (S.fusion === 'rrf' ? ' rank' : ' score') }, svg); });
+  chart();
+}
+function chart() {
+  const X = 600, Y = 44, W = 280, H = 216;
+  el('text', { x: X, y: 16, 'font-size': 13, 'font-weight': 600, text: `Across all 8 queries (k = ${S.k})` }, svg);
+  el('rect', { x: X, y: Y, width: W, height: H, fill: 'var(--surface)', stroke: 'var(--border)', rx: 6 }, svg);
+  [0, .5, 1].forEach(v => { el('text', { x: X - 6, y: Y + H - v * H + 4, 'text-anchor': 'end', 'font-size': 10, class: 'muted', text: v.toFixed(1) }, svg);
+    el('line', { x1: X, x2: X + W, y1: Y + H - v * H, y2: Y + H - v * H, stroke: 'var(--border)', 'stroke-dasharray': '2 4' }, svg); });
+  const pts = { hit: [], mrr: [] };
+  for (let a = 0; a <= 10; a++) { const m = metrics({ ...opts(), fusion: 'weighted', alpha: a / 10 }, S.k); pts.hit.push([a / 10, m.hit]); pts.mrr.push([a / 10, m.mrr]); }
+  const px = a => X + 10 + a * (W - 20), py = v => Y + H - v * H;
+  const rrf = metrics({ ...opts(), fusion: 'rrf' }, S.k);
+  [['hit', 'var(--p2)', 'hit rate', X], ['mrr', 'var(--accent)', 'MRR', X + 84]].forEach(([key, col, label, lx]) => {
+    el('polyline', { points: pts[key].map(([a, v]) => `${px(a)},${py(v)}`).join(' '), fill: 'none', stroke: col, 'stroke-width': 2.5, opacity: S.fusion === 'rrf' ? .35 : 1 }, svg);
+    el('line', { x1: lx, x2: lx + 16, y1: 30, y2: 30, stroke: col, 'stroke-width': 2.5 }, svg);
+    el('text', { x: lx + 20, y: 34, 'font-size': 10.5, fill: col, 'font-weight': 700, text: label }, svg);
+  });
+  el('line', { x1: X, x2: X + W, y1: py(rrf.mrr), y2: py(rrf.mrr), stroke: 'var(--accent)', 'stroke-dasharray': '6 4', opacity: S.fusion === 'rrf' ? 1 : .5 }, svg);
+  el('line', { x1: X + 148, x2: X + 164, y1: 30, y2: 30, stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-dasharray': '4 3' }, svg);
+  el('text', { x: X + 168, y: 34, 'font-size': 10.5, fill: 'var(--accent)', text: `RRF MRR ${rrf.mrr.toFixed(2)}` }, svg);
+  if (S.fusion === 'weighted') { const cur = metrics(opts(), S.k);
+    el('circle', { cx: px(S.alpha), cy: py(cur.mrr), r: 6, fill: 'var(--accent)', stroke: 'var(--surface)', 'stroke-width': 2 }, svg); }
+  el('text', { x: px(0), y: Y + H + 16, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: 'keyword' }, svg);
+  el('text', { x: px(1), y: Y + H + 16, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: 'vector' }, svg);
+  el('text', { x: X + W / 2, y: Y + H + 32, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: 'vector weight α (weighted fusion)' }, svg);
+}
+function update(msg) {
+  render();
+  const m = metrics(opts(), S.k), q = QUERIES.find(x => x.id === S.q), rows = rank(q, opts());
+  const ctx = rows.slice(0, S.k).reduce((s, r) => s + tokensOf(r.c), 0);
+  const L = DATA.latency, ms = (S.fusion === 'weighted' && S.alpha === 0 ? L.kw : S.fusion === 'weighted' && S.alpha === 1 ? L.vec : L.hybrid) + (S.rerank ? L.rerank : 0);
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${m.hit.toFixed(2)}</b><span>hit rate@${S.k}</span></div><div class="stat"><b>${m.mrr.toFixed(2)}</b><span>MRR@${S.k}</span></div>` +
+    `<div class="stat"><b>${fmt(ctx)}</b><span>context tokens, this query</span></div><div class="stat"><b>${ms} ms</b><span>retrieval latency</span></div>`;
+  document.querySelector('#perq tbody').innerHTML = QUERIES.map((qq, i) => { const p = m.per[i];
+    return `<tr${qq.id === S.q ? ' style="background:var(--accent-soft)"' : ''}><td>${esc(qq.text)}</td><td>${p ?? 'not retrieved'}</td><td style="color:${p && p <= S.k ? 'var(--ok)' : 'var(--bad)'}">${p && p <= S.k ? 'yes' : 'no'}</td><td>${p && p <= S.k ? (1 / p).toFixed(2) : '0'}</td></tr>`; }).join('');
+  if (msg) logLine(logEl, `${msg} → hit rate@${S.k} ${m.hit.toFixed(2)}, MRR@${S.k} ${m.mrr.toFixed(2)}`, true);
+}
+function showChunk(r, q) {
+  const g = q.rel[r.c.id] || 0;
+  document.getElementById('chunk').className = 'note ' + (g >= 2 ? 'ok' : g === 1 ? 'warn' : '');
+  document.getElementById('chunk').innerHTML = `<b>${esc(r.c.src)}</b> · service: ${r.c.svc || 'any (KB article)'} · ${g >= 2 ? 'relevant' : g === 1 ? 'partly relevant' : 'not relevant'} to “${esc(q.text)}”<br>${esc(r.c.text)}<br><small style="color:var(--muted)">BM25 ${r.kw.toFixed(2)} · cosine ${r.vec.toFixed(3)}${r.rr !== undefined ? ' · re-ranker ' + r.rr.toFixed(2) : ''}</small>`;
+  logLine(logEl, `Opened ${esc(r.c.src)}.`);
+}
+const qSel = document.getElementById('qSel');
+QUERIES.forEach(q => { const o = document.createElement('option'); o.value = q.id; o.textContent = `${q.id} · ${q.text}`; qSel.appendChild(o); });
+qSel.value = S.q;
+qSel.onchange = () => { S.q = qSel.value; S.sel = null; update(`Query “${QUERIES.find(x => x.id === S.q).text}”`); };
+const fuseSeg = document.getElementById('fuseSeg');
+[['weighted', 'Weighted (α)'], ['rrf', 'RRF (k = 60)']].forEach(([k, label]) => {
+  const b = document.createElement('button'); b.textContent = label; b.dataset.k = k; b.setAttribute('aria-pressed', S.fusion === k);
+  b.onclick = () => { S.fusion = k; fuseSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); document.getElementById('alpha').disabled = k === 'rrf'; update(`Fusion: ${label}`); };
+  fuseSeg.appendChild(b);
+});
+document.getElementById('alpha').oninput = e => { S.alpha = +(+e.target.value).toFixed(1); document.getElementById('alphaV').textContent = S.alpha.toFixed(1); update(`α = ${S.alpha.toFixed(1)}${S.alpha === 0 ? ' (keyword only)' : S.alpha === 1 ? ' (vector only)' : ''}`); };
+document.getElementById('k').oninput = e => { S.k = +e.target.value; document.getElementById('kV').textContent = S.k; update(`k = ${S.k}`); };
+const toggle = (id, key, on, off) => document.getElementById(id).onclick = e => { S[key] = !S[key]; e.currentTarget.setAttribute('aria-pressed', S[key]); update(S[key] ? on : off); };
+toggle('filterBtn', 'filter', 'Filter on: only payments-api chunks and KB articles', 'Filter off');
+toggle('rerankBtn', 'rerank', 'Re-ranker on: the top 8 are re-scored (+160 ms)', 'Re-ranker off');
+document.getElementById('resetBtn').onclick = () => {
+  Object.assign(S, { fusion: 'weighted', alpha: .5, k: 3, filter: false, rerank: false, sel: null });
+  document.getElementById('alpha').value = .5; document.getElementById('alphaV').textContent = '0.5'; document.getElementById('alpha').disabled = false;
+  document.getElementById('k').value = 3; document.getElementById('kV').textContent = '3';
+  ['filterBtn', 'rerankBtn'].forEach(id => document.getElementById(id).setAttribute('aria-pressed', false));
+  fuseSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === 'weighted'));
+  update('Reset to weighted α = 0.5, k = 3');
+};
+update();
+logLine(logEl, 'Start with q2 at α = 0 (keyword only), then slide towards vector. Then try q5 and q7 with the filter off and on.');
+
+renderQuiz('quiz', [
+  { q: 'At the default settings, hit rate@3 is 1.00 but MRR@3 is 0.71. What does that tell you?',
+    options: ['Retrieval is perfect', 'Every query gets a relevant chunk into the top 3, but for several it is not first',
+      'Most queries retrieve nothing relevant', 'k is too small'],
+    answer: 1,
+    explain: 'Hit rate asks whether a relevant chunk reached the prompt; MRR asks how high it ranked. Ranks of 2 or 3 pull MRR down. That matters because the model weighs early context more, and because a smaller k would then lose those hits.' },
+  { q: 'At α = 0 (keyword only), “new instances won’t come up after we ship” never retrieves KB-0207. Turning the re-ranker on does not help. Why?',
+    options: ['The re-ranker is switched off for keyword search', 'A re-ranker only reorders the candidates the first stage returned; with no shared words, KB-0207 was never a candidate',
+      'KB-0207 is filtered out', 'The re-ranker needs k = 5'],
+    answer: 1,
+    explain: 'Re-ranking fixes order, not recall. The paraphrase shares no keyword with KB-0207, so BM25 never returns it. A vector or hybrid first stage brings it into the candidate set, and only then can a re-ranker lift it.' },
+  { q: '“How do I undo a bad release” ranks the identity-svc rollback chunk first. The incident is on payments-api. What is the most direct fix?',
+    options: ['Raise k', 'Filter on metadata before ranking: service = payments-api or a KB article that applies to any service',
+      'Switch to vector-only search', 'Rewrite the runbook'],
+    answer: 1,
+    explain: 'The chunk is on topic, so ranking alone keeps it high. Its service is wrong. A metadata filter removes it, and the same filter fixes “health checks fail after every deploy” and “why does start-up take so long”. The agent can fill the filter from the incident context.' },
+  { q: 'A teammate says “we use embeddings now, so keyword search is obsolete”. Which query on this page argues against that?',
+    options: ['“how do I undo a bad release”', '“POL-004”: vector-only search ranks a deployments chunk above the chunks that cite POL-004, while keyword search finds them at once',
+      '“make new pods load faster”', 'None of them'],
+    answer: 1,
+    explain: 'Identifiers, error codes and config keys carry little meaning for an embedding model but are exact tokens for keyword search. Hybrid retrieval keeps both strengths, which is why production systems pair pgvector with full-text search.' },
+  { q: 'At the default settings (weighted, α = 0.5, no filter), you raise k from 3 to 5. What happens?',
+    options: ['Hit rate and MRR both rise', 'Both stay at 1.00 and 0.71; every prompt just carries two more chunks',
+      'MRR falls because more chunks are returned', 'Hit rate falls'],
+    answer: 1,
+    explain: 'Every first relevant chunk already ranks within 3, so a larger window adds nothing to either metric. MRR@k can only rise when a first relevant result moves into the window. The cost, two extra chunks per prompt, is real.' }
+]);
+</script>
+</body>
+</html>

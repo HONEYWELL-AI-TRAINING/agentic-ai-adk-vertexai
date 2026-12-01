@@ -1,0 +1,5 @@
+{
+  "dependencies": ["."],
+  "graphs": {"incident_investigation": "./server_graph.py:graph"},
+  "env": ".env"
+}

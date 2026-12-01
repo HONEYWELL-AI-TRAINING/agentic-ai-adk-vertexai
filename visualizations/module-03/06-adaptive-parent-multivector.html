@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch: adaptive RAG, parent-document and multi-vector retrieval</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #answer, #section { font-size: 15px; }
+  #cmp td:nth-child(n+2), #cmp th:nth-child(n+2) { white-space: nowrap; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 3 · Agentic RAG</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: adaptive RAG; parent-document and multi-vector retrieval</h1>
+  <p class="lede">Small chunks match precisely but arrive as fragments. Whole sections carry context but cost tokens.
+    Some questions need no retrieval at all; others need the whole agent loop. Switch strategies on five questions against
+    one runbook, see what is matched and what is returned, then let an adaptive router choose a strategy per question.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Strategy</span>
+      <div class="seg" id="stSeg" role="group" aria-label="Retrieval strategy"></div>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Question</span>
+      <div class="seg" id="qSeg" role="group" aria-label="Question"></div>
+    </div>
+    <div class="controls">
+      <button id="cmpBtn">Compare every strategy on all five</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="The payments-api runbook as eight sections of child chunks; matched units and returned sections are highlighted"></svg></div>
+    <div class="note" id="answer"></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="section">Click a section to read it.</div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="table-wrap" id="cmpWrap" hidden style="margin-top:12px">
+      <table id="cmp"><thead></thead><tbody></tbody></table>
+    </div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. A simplified payments-api runbook; matches, summaries,
+      answers, token counts and latencies are scripted. Input tokens include a 700-token prompt; the agent loop’s figures come
+      from Topic 1. The router is a small classification call of about 300 tokens.</p>
+  </div>
+
+  <h2>Four ways to decide what reaches the prompt</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Strategy</th><th>What is embedded</th><th>What is returned</th><th>Good for</th><th>Cost</th></tr></thead>
+      <tbody>
+        <tr><td>Chunks</td><td>Small chunks</td><td>The same chunks</td><td>Precise facts</td><td>Cheap; fragments lose headers and context</td></tr>
+        <tr><td>Parent document</td><td>Small child chunks</td><td>Each matched chunk’s whole section</td><td>A precise match with full context, tables with their headers</td><td>More tokens per hit</td></tr>
+        <tr><td>Multi-vector</td><td>Several vectors per section: a summary, hypothetical questions, chunks</td><td>The section</td><td>Abstract “why” questions; content that embeds poorly</td><td>A model call per section at indexing time</td></tr>
+        <tr><td>Adaptive router</td><td>Nothing new</td><td>No retrieval, one retrieval strategy, or the agent loop, per question</td><td>Mixed traffic</td><td>One small classification call per question</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <pre class="code"><span class="cm">-- Parent-document retrieval with pgvector: match small chunks (index scan), return whole sections.</span>
+<span class="kw">WITH</span> top_chunks <span class="kw">AS</span> (
+  <span class="kw">SELECT</span> section_id, embedding &lt;=&gt; $1 <span class="kw">AS</span> d
+  <span class="kw">FROM</span> chunks <span class="kw">ORDER BY</span> d <span class="kw">LIMIT</span> 20
+)
+<span class="kw">SELECT</span> s.id, s.title, s.text
+<span class="kw">FROM</span> sections s
+<span class="kw">JOIN</span> (<span class="kw">SELECT</span> section_id, min(d) <span class="kw">AS</span> d <span class="kw">FROM</span> top_chunks <span class="kw">GROUP BY</span> section_id) h <span class="kw">ON</span> h.section_id = s.id
+<span class="kw">ORDER BY</span> h.d <span class="kw">LIMIT</span> 2;
+<span class="cm">-- Multi-vector: the same query over section_vectors(section_id, kind, embedding),
+-- where kind is 'summary', 'question' or 'chunk', written once at indexing time.</span></pre>
+  <div class="callout"><b>Engineering takeaway:</b> decouple what you match from what you return. Index small units, or
+    summaries and likely questions, for matching, and return the section that gives the model enough context. Then add an
+    adaptive router in front, so cheap questions take the cheap path and only compound questions pay for the agent loop.</div>
+  <div class="callout warn"><b>Common trap:</b> chunking tables like prose. A chunk holding only the perf row
+    (<code>| perf | 4 | 1000m | 2Gi | 30s | 30 | 45s |</code>) has lost its header, and the model guesses which column is
+    the readiness timeout. Keep each table with its header, or return its parent section.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-langgraph-stateful-rag.html"><small>← Previous</small>Knowledge plus live data, stateful in LangGraph</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 3 overview</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative retrieval over a simplified payments-api runbook. Synthetic; no live model.
+const DATA = {
+  sections: [  // [id, title, tokens, child chunk texts, summary, hypothetical question]
+    ['ov', 'Service overview', 540, ['payments-api authorises and settles card payments.', 'Runs on GKE, 3 replicas, internal load balancer.', 'Tier-1: an outage stops checkout.', 'Calls postgres-payments, ledger-api, identity-svc.'], 'What payments-api does and what it depends on', 'What does payments-api depend on?'],
+    ['dep', 'Deployments and rollout', 590, ['Releases go through the pipeline as DEP- records.', 'A rollout with no progress for 15 min is paused and marked stalled.', 'Most stalls were configuration changes shipped with the release.', 'Compare the new ReplicaSet’s pod events with the previous one.'], 'How releases roll out and what a stalled rollout means', 'What happens when a rollout stalls?'],
+    ['rdy', 'Readiness and startup probes', 560, ['A pod joins the load balancer only after the probe succeeds, so a probe that times out stalls a rollout.', 'Current settings: timeoutSeconds 30, periodSeconds 10, failureThreshold 3, initialDelaySeconds 0.', 'If pods are slow to start, raise timeoutSeconds and initialDelaySeconds above the measured start-up time.', 'Keep the liveness probe on /healthz, local only.'], 'How readiness gates traffic and which probe settings to raise for slow starts', 'Which probe settings should I change for slow pods?'],
+    ['warm', 'Cache warm-up', 520, ['On start-up each pod rebuilds the merchant routing cache before it reports ready.', 'Warm-up grows with merchants and database load; month-end is slowest.', 'The routing-cache snapshot lets a new pod load the last snapshot.'], 'Why new pods are slow to become ready: the routing cache is rebuilt at start-up', 'Why do new pods take so long to become ready?'],
+    ['rb', 'Rollback', 500, ['Rollback is a change; automation is read-only (POL-004).', 'In the month-end window a rollback needs the settlement owner’s agreement.', 'Check for migrations and whether a forward fix is smaller.'], 'When and how a human rolls back a release', 'How do I roll back payments-api?'],
+    ['db', 'Database connections', 540, ['Each pod opens a pool of 40 connections to postgres-payments.', 'Pool size is 40 per pod since INC-1964.', 'Pool exhaustion shows as p95 latency, not probe failures.'], 'Connection pools, their limits and how exhaustion shows up', 'Why is payments-api latency rising?'],
+    ['esc', 'Escalation and communications', 480, ['Page payments-platform on-call for a P1 when checkout fails.', 'For a stalled rollout, open a P2 and post updates every 30 minutes.', 'Thank the on-call and close the bridge after recovery.'], 'Who to page, incident priorities and update cadence', 'Who do I page for payments-api?'],
+    ['env', 'Settings by environment', 420, ['| Environment | replicas | cpu | memory | readiness timeout | pool | warm-up |', '| dev | 3 | 1000m | 2Gi | 30s | 20 | 35s |  | test | 3 | 500m | 2Gi | 30s | 20 | 45s |', '| staging | 2 | 1000m | 3Gi | 30s | 20 | 35s |', '| perf | 4 | 1000m | 2Gi | 30s | 30 | 45s |'], 'A table of per-environment settings: replicas, CPU, memory, readiness timeout, pool size, warm-up budget', 'What readiness timeout does each environment use?']
+  ],
+  questions: [
+    { id: 'chat', label: 'Thanks', q: 'Thanks, that’s all.' },
+    { id: 'fact', label: 'periodSeconds?', q: 'What is the readiness probe’s periodSeconds?' },
+    { id: 'why', label: 'Why never ready?', q: 'Why do new pods never become ready after a release?' },
+    { id: 'table', label: 'perf timeout?', q: 'What readiness timeout does the perf environment use?' },
+    { id: 'multi', label: 'Last night’s change?', q: 'Is the payments outage related to last night’s change?' }
+  ],
+  // per question: matched child chunks [section, index] in rank order (chunk and parent strategies), matched summary/question vectors (multi-vector)
+  match: {
+    chat: { kids: [['esc', 2], ['ov', 0], ['rb', 0]], mv: [['esc', 'q'], ['ov', 's']] },
+    fact: { kids: [['rdy', 1], ['rdy', 0], ['dep', 1]], mv: [['rdy', 'q'], ['env', 's']] },
+    why: { kids: [['rdy', 0], ['dep', 1], ['rdy', 2]], mv: [['warm', 'q'], ['rdy', 's']] },
+    table: { kids: [['env', 3], ['rdy', 1], ['db', 0]], mv: [['env', 'q'], ['rdy', 's']] },
+    multi: { kids: [['dep', 2], ['rb', 1], ['dep', 1]], mv: [['dep', 'q'], ['rb', 's']] }
+  },
+  answers: {
+    chat: { all: ['ok', 'You’re welcome.'] },
+    fact: { all: ['ok', 'periodSeconds is 10 (runbook §Readiness and startup probes).'] },
+    why: { chunks: ['warn', 'A pod joins the load balancer only after the readiness probe succeeds, so a probe that times out stalls the rollout. (Says what happens, not why or what to do.)'],
+      parent: ['warn', 'New pods stay out of rotation until the readiness probe passes. If they start more slowly than the probe allows, the rollout stalls; raise timeoutSeconds and initialDelaySeconds above the measured start-up time. (Never says why start-up is slow.)'],
+      good: ['ok', 'Each new pod rebuilds the merchant routing cache before it reports ready, so start-up takes longer than the readiness probe allows and the rollout stalls. Raise the probe timeouts above the measured start-up time, or enable the routing-cache snapshot.'] },
+    table: { chunks: ['bad', 'The perf environment uses 45 s. (It read the last column of a row that had lost its header: 45s is the warm-up budget.)'],
+      good: ['ok', '30 s: the settings table’s perf row lists a readiness timeout of 30s.'] },
+    multi: { single: ['bad', 'The runbook says most stalls were configuration changes shipped with a release, so check last night’s DEP- record. (No change record or live status was retrieved.)'],
+      agent: ['ok', 'Yes, very likely DEP-8812: started at 00:40 UTC, stalled at 0/3 ready pods because start-up (41 s) exceeds the 30 s readiness timeout. CR-3309 looks unrelated: every dependency is within SLO.'] }
+  },
+  adaptive: { chat: 'none', fact: 'chunks', why: 'multi', table: 'parent', multi: 'agent' },
+  agentCost: { chat: [1, 1440, 0.9], fact: [2, 3600, 2.5], why: [3, 5150, 3.8], table: [3, 4900, 3.6], multi: [4, 8280, 5.1] },
+  base: 700, chunkTok: 80, router: [300, 0.4], lat: { chunks: 1.3, parent: 1.5, multi: 1.5, none: 0.9 }
+};
+const SEC = Object.fromEntries(DATA.sections.map(s => [s[0], s]));
+const STRATS = [['chunks', 'Chunks'], ['parent', 'Parent document'], ['multi', 'Multi-vector'], ['adaptive', 'Adaptive router'], ['agentic', 'Always agentic']];
+const S = { st: 'chunks', q: 'why', open: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function outcome(st, qid) {  // → {route, verdict, text, calls, tokens, s, returned:[sectionIds], matched}
+  if (st === 'adaptive') {
+    const route = DATA.adaptive[qid], o = outcome(route === 'none' ? 'none' : route === 'agent' ? 'agentic' : route, qid);
+    return { ...o, route, calls: o.calls + 1, tokens: o.tokens + DATA.router[0], s: +(o.s + DATA.router[1]).toFixed(1) };
+  }
+  const A = DATA.answers[qid], m = DATA.match[qid];
+  if (st === 'agentic') { const [calls, tokens, s] = DATA.agentCost[qid]; const [v, text] = qid === 'multi' ? A.agent : (A.good || A.all);
+    return { route: 'agent', verdict: v, text, calls, tokens, s, returned: [], matched: [] }; }
+  if (st === 'none') { const [v, text] = A.all; return { route: 'none', verdict: v, text, calls: 1, tokens: DATA.base, s: DATA.lat.none, returned: [], matched: [] }; }
+  let returned, matched, ctx;
+  if (st === 'chunks') { matched = m.kids; returned = []; ctx = m.kids.length * DATA.chunkTok; }
+  else if (st === 'parent') { matched = m.kids; returned = [...new Set(m.kids.map(k => k[0]))].slice(0, 2); ctx = returned.reduce((t, id) => t + SEC[id][2], 0); }
+  else { matched = m.mv; returned = m.mv.map(x => x[0]); ctx = returned.reduce((t, id) => t + SEC[id][2], 0); }
+  const [v, text] = A.all || (qid === 'multi' ? A.single : A[st] || A.good);
+  return { route: st, verdict: v, text, calls: 1, tokens: DATA.base + ctx, s: DATA.lat[st], returned, matched, ctx };
+}
+function render() {
+  svg.innerHTML = '';
+  const o = outcome(S.st, S.q), eff = S.st === 'adaptive' ? o.route : S.st;
+  const q = DATA.questions.find(x => x.id === S.q);
+  const head = S.st === 'adaptive' ? `Router → ${{ none: 'no retrieval', chunks: 'chunks', parent: 'parent document', multi: 'multi-vector', agent: 'the agent loop' }[o.route]}` : STRATS.find(s => s[0] === S.st)[1];
+  el('text', { x: 10, y: 18, 'font-size': 13, 'font-weight': 600, text: `“${q.q}” · ${head}` }, svg);
+  const dim = eff === 'none' || eff === 'agent' || eff === 'agentic';
+  el('text', { x: 10, y: 38, 'font-size': 11, class: 'muted', text: 'section' }, svg);
+  el('text', { x: 246, y: 38, 'font-size': 11, class: 'muted', text: 'child chunks (embedded for chunk and parent strategies)' }, svg);
+  el('text', { x: 712, y: 38, 'font-size': 11, class: 'muted', text: 'multi-vector: summary · question' }, svg);
+  DATA.sections.forEach(([id, title, tok, kids], r) => {
+    const y = 46 + r * 33, ret = o.returned.includes(id), g = el('g', {}, svg);
+    el('rect', { x: 6, y, width: 888, height: 29, rx: 6, fill: ret ? 'var(--ok-soft)' : 'var(--surface)', stroke: ret ? 'var(--ok)' : S.open === id ? 'var(--accent)' : 'var(--border)', 'stroke-width': ret || S.open === id ? 2 : 1, opacity: dim ? .45 : 1 }, g);
+    el('text', { x: 14, y: y + 19, 'font-size': 11, 'font-weight': 600, text: title }, g);
+    el('text', { x: 240, y: y + 19, 'text-anchor': 'end', 'font-size': 10, class: 'muted', text: tok + ' tok' }, g);
+    kids.forEach((k, j) => {
+      const hit = (eff === 'chunks' || eff === 'parent') && o.matched.some(([sid, ix]) => sid === id && ix === j);
+      const kept = eff === 'chunks' && hit;
+      el('rect', { x: 246 + j * 114, y: y + 6, width: 108, height: 17, rx: 4, fill: kept ? 'var(--ok)' : hit ? 'var(--accent-soft)' : 'var(--surface-2)', stroke: hit ? 'var(--accent)' : 'none', 'stroke-width': 1.5 }, g);
+      el('text', { x: 250 + j * 114, y: y + 18, 'font-size': 9, fill: kept ? '#fff' : 'var(--muted)', text: k.length > 21 ? k.slice(0, 20) + '…' : k }, g);
+    });
+    ['s', 'q'].forEach((kind, j) => {
+      const hit = eff === 'multi' && o.matched.some(([sid, kd]) => sid === id && kd === kind);
+      el('rect', { x: 712 + j * 88, y: y + 6, width: 82, height: 17, rx: 8, fill: hit ? 'var(--accent-soft)' : 'var(--surface-2)', stroke: hit ? 'var(--accent)' : 'none', 'stroke-width': 1.5 }, g);
+      el('text', { x: 753 + j * 88, y: y + 18, 'text-anchor': 'middle', 'font-size': 9.5, fill: hit ? 'var(--text)' : 'var(--muted)', text: kind === 's' ? 'summary' : 'question' }, g);
+    });
+    svgButton(g, `Section ${title}: read it`, () => { S.open = id; openSection(id); render(); });
+  });
+  if (dim) {
+    el('rect', { x: 200, y: 140, width: 500, height: 60, rx: 10, fill: 'var(--surface)', stroke: eff === 'none' ? 'var(--p5)' : 'var(--p3)', 'stroke-width': 2 }, svg);
+    el('text', { x: 450, y: 165, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, text: eff === 'none' ? 'No retrieval: nothing to look up' : 'The agent loop (Topics 1, 3–5)' }, svg);
+    el('text', { x: 450, y: 186, 'text-anchor': 'middle', 'font-size': 11.5, class: 'muted', text: eff === 'none' ? 'one model call, no context' : `${o.calls - (S.st === 'adaptive' ? 1 : 0)} model calls: change records, live checks, knowledge base` }, svg);
+  }
+  el('text', { x: 10, y: 324, 'font-size': 11, class: 'muted', text: dim ? '' : eff === 'chunks' ? `Returned: the ${o.matched.length} matched chunks (filled), ${fmt(o.ctx)} tokens` : `Matched units outlined · returned sections shaded green: ${o.returned.length} sections, ${fmt(o.ctx)} tokens` }, svg);
+}
+function openSection(id) {
+  const [, title, tok, kids, sum, hq] = SEC[id];
+  document.getElementById('section').innerHTML = `<b>§${esc(title)}</b> (${tok} tokens)<br>${kids.map(esc).join(' ')}<br><small style="color:var(--muted)">Summary vector: “${esc(sum)}” · question vector: “${esc(hq)}”</small>`;
+  logLine(logEl, `Opened §${esc(title)}.`);
+}
+function update(msg) {
+  render();
+  const o = outcome(S.st, S.q), q = DATA.questions.find(x => x.id === S.q), ans = document.getElementById('answer');
+  ans.className = 'note ' + o.verdict;
+  ans.innerHTML = `<b>eng-104:</b> ${esc(q.q)}<br><b>Agent:</b> ${esc(o.text)}`;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${o.calls}</b><span>model calls</span></div><div class="stat"><b>${fmt(o.tokens)}</b><span>input tokens</span></div>` +
+    `<div class="stat"><b>${o.s.toFixed(1)} s</b><span>latency</span></div>`;
+  if (msg) logLine(logEl, `${msg} → ${{ ok: 'correct', warn: 'partial', bad: 'wrong' }[o.verdict]}, ${fmt(o.tokens)} tokens`, o.verdict !== 'ok');
+}
+function compare() {
+  const mark = v => ({ ok: '✓', warn: '~', bad: '✗' }[v]), col = v => ({ ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' }[v]);
+  document.querySelector('#cmp thead').innerHTML = `<tr><th>Question</th>${STRATS.map(s => `<th>${s[1]}</th>`).join('')}</tr>`;
+  const tot = STRATS.map(() => ({ ok: 0, t: 0, s: 0 }));
+  const rows = DATA.questions.map(q => `<tr><td>${esc(q.q)}</td>${STRATS.map(([st], j) => { const o = outcome(st, q.id); tot[j].ok += o.verdict === 'ok'; tot[j].t += o.tokens; tot[j].s += o.s;
+    return `<td style="color:${col(o.verdict)}">${mark(o.verdict)}${st === 'adaptive' ? ' <small>' + o.route + '</small>' : ''}</td>`; }).join('')}</tr>`);
+  rows.push(`<tr><td><b>Correct</b></td>${tot.map(t => `<td><b>${t.ok}/5</b></td>`).join('')}</tr>`);
+  rows.push(`<tr><td><b>Input tokens</b></td>${tot.map(t => `<td>${fmt(t.t)}</td>`).join('')}</tr>`);
+  rows.push(`<tr><td><b>Latency</b></td>${tot.map(t => `<td>${t.s.toFixed(1)} s</td>`).join('')}</tr>`);
+  document.querySelector('#cmp tbody').innerHTML = rows.join('');
+  document.getElementById('cmpWrap').hidden = false;
+  const a = tot[3], g = tot[4];
+  logLine(logEl, `Adaptive ${a.ok}/5 with ${fmt(a.t)} tokens; always agentic ${g.ok}/5 with ${fmt(g.t)}: the router saves ${Math.round(100 * (1 - a.t / g.t))}%.`, true);
+}
+function seg(id, list, key) {
+  const s = document.getElementById(id);
+  list.forEach(([k, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.k = k; b.setAttribute('aria-pressed', S[key] === k);
+    b.onclick = () => { S[key] = k; s.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); update(`${label}`); };
+    s.appendChild(b);
+  });
+}
+seg('stSeg', STRATS, 'st'); seg('qSeg', DATA.questions.map(q => [q.id, q.label]), 'q');
+document.getElementById('cmpBtn').onclick = compare;
+update();
+logLine(logEl, 'Try “Why never ready?” and “perf timeout?” under each strategy, then switch to the adaptive router.');
+
+renderQuiz('quiz', [
+  { q: 'In parent-document retrieval, what is matched and what is returned?',
+    options: ['Whole sections are matched and returned', 'Small child chunks are matched against the query; each match’s whole parent section is returned',
+      'Summaries are matched; chunks are returned', 'Nothing is embedded'],
+    answer: 1,
+    explain: 'Small units embed precisely, and sections carry the context the model needs. Parent-document retrieval matches on the first and returns the second, at the price of more tokens per hit (two sections here, about 1,000–1,150 tokens).' },
+  { q: 'With plain chunks, “What readiness timeout does the perf environment use?” gets “45 s”. Why does parent-document retrieval get 30 s?',
+    options: ['It uses a better embedding model', 'The matched chunk held only the perf row, without its header; returning the parent section brings back the header, so the model reads the right column',
+      'It retrieves more chunks', 'Chunks are always wrong for numbers'],
+    answer: 1,
+    explain: 'Tables lose their meaning when rows are split from the header. Returning the parent section, or keeping each table whole as one unit, keeps the column names next to the values.' },
+  { q: '“Why do new pods never become ready after a release?” is only fully answered by multi-vector retrieval. What made the difference?',
+    options: ['It returned more tokens', 'The §Cache warm-up section is indexed with a question vector, “Why do new pods take so long to become ready?”, which matches how people ask; its raw text talks about rebuilding a routing cache',
+      'Multi-vector retrieval re-ranks results', 'It searched change records'],
+    answer: 1,
+    explain: 'Multi-vector indexing adds vectors for summaries and likely questions written at indexing time (one model call per section). Abstract or “why” questions match them better than they match the literal text. That is how the cause, the cache warm-up, reaches the prompt.' },
+  { q: 'Your team proposes running the full agent loop on every question, “since it got 5/5”. What does this page show?',
+    options: ['It is the best choice', 'The adaptive router also gets 5/5 for about 36% fewer input tokens and less latency, because only the compound question takes the agent loop',
+      'The agent loop is less accurate', 'Routing always loses accuracy'],
+    answer: 1,
+    explain: 'Adaptive RAG classifies each question by what it needs: no retrieval, one retrieval, or iterative multi-step work. Here that is 14,880 against 23,370 input tokens and 12.3 s against 15.9 s, with the same accuracy. The router itself must be evaluated, because a wrong route costs accuracy.' },
+  { q: 'For “Thanks, that’s all.”, the adaptive router uses 1,000 input tokens and two model calls; plain chunks use 940 tokens and one call. What follows?',
+    options: ['Adaptive routing is cheaper on every question', 'The router adds a fixed overhead to every question (about 300 tokens and one call); it pays off across the traffic mix, not on each question',
+      'The chunk strategy skipped retrieval', 'The router retrieved two sections'],
+    answer: 1,
+    explain: 'Skipping retrieval saves 240 tokens of chunks, but the classification call costs about 300. Judge a router on the real mix of questions: here it gets 5/5 for 14,880 tokens, against 2/5 for 4,700 with chunks and 5/5 for 23,370 when every question takes the agent loop.' }
+]);
+</script>
+</body>
+</html>

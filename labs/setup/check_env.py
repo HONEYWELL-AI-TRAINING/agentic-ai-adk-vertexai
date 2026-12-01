@@ -30,7 +30,17 @@ PACKAGES = [  # (import name, distribution, expected version from requirements.t
     ("langchain_google_genai", "langchain-google-genai", "4.4.3"),
     ("nbformat", "nbformat", "5.11.1"),
     ("agentplatform", "google-cloud-agentplatform", "2.10.0"),   # Module 2: Memory Bank
+    ("psycopg", "psycopg", "3.3.9"),                              # Module 3: the knowledge base
+    ("pgvector", "pgvector", "0.5.1"),
+    ("google.cloud.discoveryengine_v1", "google-cloud-discoveryengine", "0.20.7"),   # Module 3: ranking API
+    ("PIL", "pillow", "13.0.0"),                                  # Module 3 Lab 05: figures
+    ("langgraph.checkpoint.postgres", "langgraph-checkpoint-postgres", "3.2.1"),   # Module 4: checkpoints
+    ("langgraph.checkpoint.sqlite", "langgraph-checkpoint-sqlite", "3.1.3"),
 ]
+# Packages a later module adds: a per-module uv environment (labs/module-01) may not have them yet.
+LATER_MODULE = {"google-cloud-agentplatform": "Module 2", "psycopg": "Module 3", "pgvector": "Module 3",
+                "google-cloud-discoveryengine": "Module 3", "pillow": "Module 3",
+                "langgraph-checkpoint-postgres": "Module 4", "langgraph-checkpoint-sqlite": "Module 4"}
 OK, WARN, FAIL = "✅", "⚠️ ", "❌"
 
 
@@ -49,6 +59,8 @@ def check_package(module: str, dist: str, expected: str) -> tuple[str, str, str]
         importlib.import_module(module)
         installed = version(dist)
     except (ImportError, PackageNotFoundError) as exc:
+        if dist in LATER_MODULE:
+            return WARN, dist, f"not installed: needed from {LATER_MODULE[dist]}"
         return FAIL, dist, f"not importable ({exc.__class__.__name__}); pip install -r labs/setup/requirements.txt"
     if installed != expected:
         return WARN, dist, f"{installed} (labs pinned to {expected})"
@@ -91,6 +103,41 @@ def check_module2_settings() -> list[tuple[str, str, str]]:
     ]
 
 
+def check_module3_settings() -> list[tuple[str, str, str]]:
+    """Optional Module 3 settings: without KB_DSN the labs use an in-memory knowledge base."""
+    rows = []
+    dsn = os.getenv("KB_DSN")
+    if not dsn:
+        rows.append((WARN, "KB_DSN", "not set: Module 3 uses the in-memory knowledge base"))
+    else:
+        try:
+            import psycopg
+
+            with psycopg.connect(dsn, connect_timeout=5) as conn:
+                n = conn.execute("SELECT count(*) FROM kb_chunks").fetchone()[0]
+            rows.append((OK, "KB_DSN", f"reachable, {n} chunks loaded"))
+        except Exception as exc:  # never print the DSN: it holds a password
+            rows.append((WARN, "KB_DSN", f"set but not usable ({exc.__class__.__name__}): run load_kb.py or check the host"))
+    ranker = os.getenv("RANKER_MODEL")
+    rows.append((OK if ranker else WARN, "RANKER_MODEL", ranker or "not set: no re-ranking (Lab 04 uses a stand-in offline)"))
+    return rows
+
+
+def check_module4_settings() -> list[tuple[str, str, str]]:
+    """Optional Module 4 setting: without CHECKPOINT_DSN, checkpoints go to a local SQLite file."""
+    dsn = os.getenv("CHECKPOINT_DSN")
+    if not dsn:
+        return [(WARN, "CHECKPOINT_DSN", "not set: Module 4 checkpoints go to outputs/checkpoints.sqlite")]
+    try:
+        import psycopg
+
+        with psycopg.connect(dsn, connect_timeout=5) as conn:
+            conn.execute("SELECT 1")
+        return [(OK, "CHECKPOINT_DSN", "reachable")]
+    except Exception as exc:  # never print the DSN: it holds a password
+        return [(WARN, "CHECKPOINT_DSN", f"set but not reachable ({exc.__class__.__name__})")]
+
+
 def check_adc() -> tuple[str, str, str]:
     from lab_env import adc_status
 
@@ -130,6 +177,8 @@ def main() -> int:
     rows.append(check_env_file())
     rows += check_settings()
     rows += check_module2_settings()
+    rows += check_module3_settings()
+    rows += check_module4_settings()
     rows.append(check_adc())
     rows.append(check_cli("adk", "not on PATH: activate the course venv"))
     rows.append(check_cli("gcloud", "not on PATH: needed only to create ADC"))

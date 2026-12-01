@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sub-graphs and parallel fan-out with Send</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  label.range output { font-family: var(--mono); min-width: 3.5em; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 4 · Durable Workflows with LangGraph</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Sub-graphs and parallel fan-out with the Send API</h1>
+  <p class="lede">Gathering evidence from five systems one after another wastes the on-call engineer’s time. Fixed
+    parallel edges cannot grow when a second service is affected. <code>Send</code> creates one branch per item in
+    the plan, each with its own input, and a sub-graph per system keeps 401 raw log lines out of the parent state. Switch
+    the fan-out style, add orders-api, and drag the pod-log latency and <code>max_concurrency</code>. Watch the timeline
+    and the tokens that reach <code>assess</code>.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">fan-out</span>
+        <div class="seg" role="group" aria-label="Fan-out style" id="fanSeg">
+          <button data-v="seq">sequential edges</button><button data-v="static">fixed parallel edges</button><button data-v="send" aria-pressed="true">Send per plan item</button></div>
+        <span class="ctl-label">affected</span>
+        <div class="seg" role="group" aria-label="Affected services" id="svcSeg">
+          <button data-v="1" aria-pressed="true">payments-api</button><button data-v="2">payments-api + orders-api</button></div></div>
+      <div class="ctlrow">
+        <button id="subBtn" aria-pressed="true">Sub-graph per system (fetch → trim)</button>
+        <label class="range">pod-log fetch <input type="range" id="lat" min="0.5" max="6" step="0.1" value="1.8"> <output id="latOut">1.8 s</output></label>
+        <label class="range">max_concurrency <input type="range" id="conc" min="1" max="9" step="1" value="9"> <output id="concOut">none</output></label>
+        <button class="primary" id="runBtn">Run ▶</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Timeline of the evidence-gathering branches between triage and assess"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="streamTitle">stream(…, stream_mode="updates", subgraphs=True)</div><pre class="code" id="stream"></pre></div>
+      <div><div class="panel-title">Code</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative latencies and token counts; tool calls mirror the Module 3 lab
+      fixtures (401 log lines for DEP-8812). Offline on LangGraph 1.2.24 we checked: <code>Send</code> to a compiled sub-graph node, private
+      sub-graph keys staying out of the parent, the <code>('gather:&lt;task_id&gt;',)</code> stream namespace, and
+      <code>max_concurrency=2</code> running five 0.3 s branches in about 0.95 s.</p>
+  </div>
+
+  <h2>Three ways to fan out</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Sequential edges</th><th>Fixed parallel edges</th><th><code>Send</code></th></tr></thead>
+      <tbody>
+        <tr><td>Branches decided</td><td>When you write the graph</td><td>When you write the graph</td><td>At run time, by the conditional edge’s function</td></tr>
+        <tr><td>Input to each branch</td><td>The whole state</td><td>The whole state</td><td>Its own argument, e.g. <code>{"system": "logs", "service": "orders-api"}</code></td></tr>
+        <tr><td>Supersteps</td><td>One per node</td><td>One for all branches</td><td>One for all branches</td></tr>
+        <tr><td>Time for the gather step</td><td>Sum of the branches</td><td>The slowest branch</td><td>The slowest branch, or waves of <code>max_concurrency</code></td></tr>
+        <tr><td>A second affected service</td><td>Edit the graph</td><td>Edit the graph</td><td>The plan adds branches</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Sub-graph fact</th><th>Consequence</th></tr></thead>
+      <tbody>
+        <tr><td>A compiled graph can be added as a node</td><td><code>Send("gather", arg)</code> runs a whole fetch → trim pipeline per branch</td></tr>
+        <tr><td>Only keys in both schemas flow back to the parent</td><td><code>raw</code> stays inside; the parent receives <code>evidence</code></td></tr>
+        <tr><td>Different schemas with no shared keys</td><td>Call the sub-graph from a node function and map the state in and out yourself</td></tr>
+        <tr><td>Each run has its own namespace</td><td>Streams show <code>('gather:&lt;task_id&gt;',)</code>, and checkpoints keep sub-graph state apart</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> plan first, then fan out with <code>Send</code>, one branch per (system, service)
+    with a small typed argument. Keep each system’s fetch, trim and error handling in a sub-graph you can test on its own, and
+    return only evidence to the parent. The parent’s state is checkpointed every superstep and becomes <code>assess</code>’s prompt.</div>
+  <div class="callout warn"><b>Common trap:</b> “parallel” is not free. The gather superstep lasts as long as its slowest branch, and
+    rate-limited systems may need <code>max_concurrency</code>, which turns one wave into several. Put a timeout on each fetch, and
+    return a “no data” evidence item instead of letting one slow system hold up the whole investigation.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-human-in-the-loop.html"><small>← Previous</small>Human-in-the-loop with interrupts</a>
+    <a class="next" href="05-streaming-time-travel.html"><small>Next →</small>Streaming, time travel, and LangGraph vs ADK</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative evidence branches for INC-2041. [system, service, tool call, seconds, raw tokens, trimmed tokens, trimmed note]
+const DATA = {
+  pay: [
+    ['changes', '', 'search_changes(since="2026-11-27T18:00:00Z", until="2026-11-28T07:42:00Z")', 0.21, 420, 210, 'DEP-8812, CR-3309, CR-3318'],
+    ['tickets', 'payments-api', 'search_tickets("payments-api", days=7)', 0.30, 610, 140, 'INC-2041 open'],
+    ['knowledge', '', 'search_knowledge("readiness probe timeout cold start")', 0.40, 2300, 520, 'KB-0207, runbook §Cache warm-up'],
+    ['diagnostics', 'payments-api', 'run_diagnostic("payments-api", "pipeline")', 0.62, 90, 90, 'stalled at 0/3 ready'],
+    ['logs', 'payments-api', 'fetch_pod_logs("DEP-8812")', null, 9600, 110, '3 of 401 lines: probe timed out after 30s']],
+  ord: [
+    ['tickets', 'orders-api', 'search_tickets("orders-api", days=7)', 0.28, 380, 60, 'no open tickets'],
+    ['diagnostics', 'orders-api', 'run_diagnostic("orders-api", "dependencies")', 0.55, 85, 85, 'payments-api degraded; retries absorbing errors'],
+    ['logs', 'orders-api', 'fetch_pod_logs("DEP-8807")', 1.10, 6200, 40, 'no WARN or ERROR lines']],
+  triage: 0.9, trim: 0.03, axis: 14, assessBase: 0.8, assessPer10k: 1.0
+};
+const S = { fan: 'send', svc: 1, sub: true, lat: 1.8, conc: 9, shown: 99, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const X = t => 150 + t * (735 / DATA.axis);
+
+function branches() {
+  const base = DATA.pay.map(b => b[0] === 'logs' ? [...b.slice(0, 3), S.lat, ...b.slice(4)] : b);
+  return S.fan === 'send' && S.svc === 2 ? base.concat(DATA.ord) : base;
+}
+function schedule() {  // → {rows:[{b,t0,t1}], gatherEnd, assess, total, raw, trimmed, missed}
+  const bs = branches(), d = b => b[3] + (S.sub ? DATA.trim : 0), rows = [];
+  let t = DATA.triage;
+  if (S.fan === 'seq') bs.forEach(b => { rows.push({ b, t0: t, t1: t + d(b) }); t += d(b); });
+  else {
+    const k = S.conc >= 9 ? Infinity : S.conc, free = [];
+    bs.forEach(b => { const start = free.length < k ? DATA.triage : free.sort((x, y) => x - y).shift(); rows.push({ b, t0: start, t1: start + d(b) }); free.push(start + d(b)); });
+    t = Math.max(...rows.map(r => r.t1));
+  }
+  const tokens = bs.reduce((s, b) => s + (S.sub ? b[5] : b[4]), 0);
+  const assess = DATA.assessBase + tokens / 10000 * DATA.assessPer10k;
+  return { rows, gatherEnd: t, assess, total: t + assess, tokens, raw: bs.reduce((s, b) => s + b[4], 0), missed: S.svc === 2 && S.fan !== 'send' };
+}
+function render() {
+  svg.innerHTML = '';
+  const sc = schedule();
+  for (let t = 0; t <= DATA.axis; t += 1) { el('line', { x1: X(t), y1: 8, x2: X(t), y2: 290, stroke: 'var(--border)', 'stroke-width': t % 2 ? 0.5 : 1 }, svg); if (t % 2 === 0) el('text', { x: X(t), y: 306, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: t + ' s' }, svg); }
+  const rowY = j => 34 + j * 26;
+  el('text', { x: 8, y: 22, 'font-size': 11, 'font-weight': 700, text: 'triage' }, svg);
+  el('rect', { x: X(0), y: 10, width: X(DATA.triage) - X(0), height: 16, rx: 3, fill: 'var(--accent-soft)', stroke: 'var(--p3)' }, svg);
+  sc.rows.forEach((r, j) => {
+    const [sys, svc, , , raw, trimmed] = r.b, y = rowY(j), on = j < S.shown;
+    el('text', { x: 8, y: y + 12, 'font-size': 10.5, 'font-weight': 600, text: sys + (svc && S.svc === 2 ? ' · ' + svc.replace('-api', '') : '') }, svg);
+    if (!on) return;
+    const col = sys === 'diagnostics' || sys === 'logs' ? 'var(--p4)' : 'var(--p1)';
+    el('rect', { x: X(r.t0), y, width: Math.max(3, X(r.t1) - X(r.t0)), height: 16, rx: 3, fill: 'var(--surface)', stroke: col, 'stroke-width': 1.5 }, svg);
+    if (S.sub) el('rect', { x: X(r.t1 - DATA.trim), y, width: Math.max(2, X(r.t1) - X(r.t1 - DATA.trim)), height: 16, fill: 'var(--ok)' }, svg);
+    const lbl = `${(r.t1 - r.t0).toFixed(2)} s · ${fmt(S.sub ? trimmed : raw)} tok`, right = X(r.t1) + 130 < 895;
+    el('text', { x: right ? X(r.t1) + 5 : X(r.t0) - 5, y: y + 12, 'text-anchor': right ? 'start' : 'end', 'font-size': 9.5, class: 'muted', text: lbl }, svg);
+  });
+  const done = S.shown >= sc.rows.length, ay = rowY(sc.rows.length) + 4;
+  el('text', { x: 8, y: ay + 12, 'font-size': 11, 'font-weight': 700, text: 'assess' }, svg);
+  if (done) {
+    el('rect', { x: X(sc.gatherEnd), y: ay, width: X(sc.gatherEnd + sc.assess) - X(sc.gatherEnd), height: 16, rx: 3, fill: 'var(--accent-soft)', stroke: 'var(--p3)' }, svg);
+    const fits = X(sc.gatherEnd + sc.assess) + 150 < 895;
+    el('text', { x: fits ? X(sc.gatherEnd + sc.assess) + 5 : X(sc.gatherEnd) - 5, y: ay + 12, 'text-anchor': fits ? 'start' : 'end', 'font-size': 9.5, class: 'muted', text: `${sc.assess.toFixed(2)} s · prompt ${fmt(sc.tokens)} tok` }, svg);
+    if (S.fan !== 'seq') { el('line', { x1: X(sc.gatherEnd), y1: 8, x2: X(sc.gatherEnd), y2: 290, stroke: 'var(--warn)', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' }, svg); el('text', { x: X(sc.gatherEnd) + 4, y: 300 - 8, 'font-size': 10, fill: 'var(--warn)', 'font-weight': 600, text: 'superstep ends: slowest branch' }, svg); }
+  }
+  if (S.sub) el('text', { x: 885, y: 22, 'text-anchor': 'end', 'font-size': 10, class: 'muted', text: 'green = trim inside the sub-graph' }, svg);
+}
+function streamHtml() {
+  const sc = schedule(), cm = s => `<span class="cm">${esc(s)}</span>`;
+  if (!S.sub) return `${cm('# no sub-graph: one update per branch, raw output in the parent')}\n` + sc.rows.slice(0, 3).map(r => `()  {'${S.fan === 'send' ? 'gather' : r.b[0]}': {'evidence': [&lt;${fmt(r.b[4])} tokens of raw output&gt;]}}`).join('\n') + `\n${cm('# … and the same text in every later checkpoint')}`;
+  const tid = ['3f1c', 'a90e', '77d2', 'c41b', '0e5a', '9b13', '52f8', 'e6c0'];
+  return sc.rows.slice(0, 3).map((r, j) => `('gather:${tid[j]}…',)  {'fetch': {'raw': &lt;${fmt(r.b[4])} tokens&gt;}}\n('gather:${tid[j]}…',)  {'trim': {'evidence': [${esc(r.b[6])}]}}`).join('\n') +
+    `\n()  {'gather': {'evidence': [${fmt(sc.rows[0].b[5])} tokens]}}  ${cm('# parent sees evidence only')}\n${cm(`# … ${sc.rows.length} branches; raw never enters the parent state`)}`;
+}
+function codeHtml() {
+  const kw = s => `<span class="kw">${s}</span>`, st = s => `<span class="st">"${s}"</span>`, cm = s => `<span class="cm"># ${s}</span>`;
+  let c = '';
+  if (S.sub) c += `${kw('class')} GatherState(TypedDict):        ${cm("the sub-graph's own schema")}\n    system: str\n    service: str\n    raw: str                         ${cm('private to the sub-graph')}\n    evidence: Annotated[list, operator.add]   ${cm('shared with the parent')}\n\nsub = StateGraph(GatherState)\nsub.add_node(${st('fetch')}, fetch); sub.add_node(${st('trim')}, trim)\nsub.add_edge(START, ${st('fetch')}); sub.add_edge(${st('fetch')}, ${st('trim')}); sub.add_edge(${st('trim')}, END)\ngather = sub.compile()\n\n`;
+  if (S.fan === 'send') c += `${kw('def')} fan_out(state) -> list[Send]:\n    ${kw('return')} [Send(${st('gather')}, {${st('system')}: s, ${st('service')}: svc})\n            ${kw('for')} s, svc ${kw('in')} state[${st('plan')}]]     ${cm(`${branches().length} branches`)}\n\nbuilder.add_node(${st('gather')}, ${S.sub ? 'gather' : 'gather_node'})\nbuilder.add_conditional_edges(${st('triage')}, fan_out, [${st('gather')}])\nbuilder.add_edge(${st('gather')}, ${st('assess')})`;
+  else if (S.fan === 'static') c += `${kw('for')} s ${kw('in')} [${st('changes')}, ${st('tickets')}, ${st('knowledge')}, ${st('diagnostics')}, ${st('logs')}]:\n    builder.add_edge(${st('triage')}, s)   ${cm('always these five; each gets the whole state')}\n    builder.add_edge(s, ${st('assess')})`;
+  else c += `builder.add_edge(${st('triage')}, ${st('changes')}); builder.add_edge(${st('changes')}, ${st('tickets')})\nbuilder.add_edge(${st('tickets')}, ${st('knowledge')}); builder.add_edge(${st('knowledge')}, ${st('diagnostics')})\nbuilder.add_edge(${st('diagnostics')}, ${st('logs')}); builder.add_edge(${st('logs')}, ${st('assess')})`;
+  const mc = S.conc >= 9 || S.fan === 'seq' ? '' : `, ${st('max_concurrency')}: ${S.conc}`;
+  return c + `\n\ngraph.invoke(inp, {${st('configurable')}: {${st('thread_id')}: ${st('INC-2041')}}${mc}})`;
+}
+function show() {
+  render();
+  const sc = schedule(), seqSum = sc.rows.reduce((s, r) => s + (r.t1 - r.t0), 0), v = document.getElementById('verdict');
+  document.getElementById('latOut').textContent = S.lat.toFixed(1) + ' s';
+  document.getElementById('concOut').textContent = S.conc >= 9 ? 'none' : S.conc;
+  if (sc.missed) { v.className = 'note bad'; v.innerHTML = `<b>orders-api was never checked.</b> ${S.fan === 'seq' ? 'Sequential' : 'Fixed'} edges run the five nodes you wrote, for payments-api. Covering a second service means editing the graph; with <code>Send</code> the plan adds three branches.`; }
+  else if (!S.sub) { v.className = 'note warn'; v.innerHTML = `<b>${fmt(sc.tokens)} tokens of raw output reach the parent state.</b> They are checkpointed after every superstep and become <code>assess</code>’s prompt, which takes ${sc.assess.toFixed(1)} s. A sub-graph per system would pass on ${fmt(branches().reduce((s, b) => s + b[5], 0))}.`; }
+  else if (S.fan === 'seq') { v.className = 'note warn'; v.innerHTML = `<b>Correct but slow.</b> Each branch waits for the one before: gathering takes ${seqSum.toFixed(2)} s instead of ${Math.max(...sc.rows.map(r => r.t1 - r.t0)).toFixed(2)} s in parallel.`; }
+  else { const waves = S.conc >= 9 ? 1 : Math.ceil(sc.rows.length / S.conc); v.className = 'note ok'; v.innerHTML = `<b>${sc.rows.length} branches in ${waves === 1 ? 'one wave' : `about ${waves} waves (max_concurrency=${S.conc})`}.</b> Gathering took ${(sc.gatherEnd - DATA.triage).toFixed(2)} s, set by the slowest branch, against ${seqSum.toFixed(2)} s in sequence. <code>assess</code> reads ${fmt(sc.tokens)} tokens.`; }
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${sc.rows.length}</b><span>branches</span></div><div class="stat"><b>${(sc.gatherEnd - DATA.triage).toFixed(2)} s</b><span>gather step</span></div>` +
+    `<div class="stat"><b>${sc.total.toFixed(2)} s</b><span>triage → assess done</span></div><div class="stat"><b>${fmt(sc.tokens)}</b><span>tokens into assess</span></div>`;
+  document.getElementById('stream').innerHTML = streamHtml();
+  document.getElementById('streamTitle').textContent = S.sub ? 'stream(…, stream_mode="updates", subgraphs=True)' : 'stream(…, stream_mode="updates")';
+  document.getElementById('code').innerHTML = codeHtml();
+}
+async function run() {
+  if (S.busy) return; S.busy = true; const n = schedule().rows.length;
+  for (S.shown = 0; S.shown <= n; S.shown++) { show(); await sleep(reducedMotion ? 0 : 160); }
+  S.shown = 99; S.busy = false; show();
+  const sc = schedule(); logLine(logEl, `Run: ${sc.rows.length} branches · gather ${(sc.gatherEnd - DATA.triage).toFixed(2)} s · assess prompt ${fmt(sc.tokens)} tokens · total ${sc.total.toFixed(2)} s`, true);
+}
+function set(key, val, msg) { if (S.busy) return; S[key] = val; show(); if (msg) logLine(logEl, msg); }
+[['fanSeg', 'fan', v => v], ['svcSeg', 'svc', v => +v]].forEach(([id, key, cast]) =>
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    if (S.busy) return; document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    set(key, cast(b.dataset.v), `${key === 'fan' ? 'Fan-out' : 'Affected'}: ${b.textContent}.`);
+  }));
+document.getElementById('subBtn').onclick = e => { if (S.busy) return; S.sub = !S.sub; e.currentTarget.setAttribute('aria-pressed', S.sub); set('sub', S.sub, S.sub ? 'Each system is a fetch → trim sub-graph; raw output stays private.' : 'Plain nodes: raw tool output goes into the parent state.'); };
+document.getElementById('lat').oninput = e => set('lat', +e.target.value);
+document.getElementById('lat').onchange = () => logLine(logEl, `Pod-log fetch now ${S.lat.toFixed(1)} s: the gather superstep ends at ${schedule().gatherEnd.toFixed(2)} s.`);
+document.getElementById('conc').oninput = e => set('conc', +e.target.value);
+document.getElementById('conc').onchange = () => logLine(logEl, `max_concurrency ${S.conc >= 9 ? 'unset' : S.conc}: gather step ${(schedule().gatherEnd - DATA.triage).toFixed(2)} s.`);
+document.getElementById('runBtn').onclick = run;
+show();
+logLine(logEl, 'Try fixed edges with orders-api affected, turn the sub-graph off, then drag pod-log latency and max_concurrency.');
+
+renderQuiz('quiz', [
+  { q: 'What can <code>Send</code> do that fixed parallel edges cannot?',
+    options: ['Run branches in parallel', 'Decide at run time how many branches to create and give each its own input, such as <code>{"system": "logs", "service": "orders-api"}</code>',
+      'Skip the join before <code>assess</code>', 'Run branches in separate processes'],
+    answer: 1,
+    explain: 'Fixed edges also run in parallel, in one superstep, but the set of branches is frozen when you write the graph, and each branch receives the whole state. <code>Send</code> is returned by a conditional edge, so the plan decides the branches and their arguments.' },
+  { q: 'You drag the pod-log fetch from 1.8 s to 6 s. Why does the whole gather step get slower, when the other four branches finish in under a second?',
+    options: ['Send runs branches one at a time', 'The checkpointer waits for each branch',
+      'The model re-reads the logs', 'A superstep ends when its slowest branch finishes, and <code>assess</code> starts only after the superstep'],
+    answer: 3,
+    explain: 'Parallel branches share a superstep, and the next node waits for all of them. Give each fetch a timeout and return a “no data” evidence item, so one slow system cannot hold the investigation hostage.' },
+  { q: 'Without sub-graphs, 13,020 tokens of raw tool output land in the parent state, mostly the 401 log lines. What is the better design?',
+    options: ['Make each system a fetch → trim sub-graph with a private <code>raw</code> key, returning only trimmed <code>evidence</code> to the parent', 'Raise the model’s context window',
+      'Turn off the checkpointer for the gather step', 'Truncate the state to its first 1,000 tokens'],
+    answer: 0,
+    explain: 'The parent state is checkpointed every superstep and becomes <code>assess</code>’s prompt. Trimming per system keeps both small, about 1,070 tokens here, and gives each system a unit you can test on its own (Module 2’s context budget applies to graph state too).' },
+  { q: 'A colleague assumes a compiled sub-graph shares all of its state with the parent graph. What actually happens?',
+    options: ['Every key is merged into the parent', 'Nothing flows back unless you call <code>update_state</code>',
+      'Only keys that both schemas define flow back; private keys such as <code>raw</code> stay inside the sub-graph', 'The parent state is replaced by the sub-graph’s'],
+    answer: 2,
+    explain: 'Added as a node, a sub-graph communicates through shared keys (here <code>evidence</code>, with the same reducer). Offline on LangGraph 1.2.24, a sub-graph’s <code>raw</code> key never appeared in the parent. With no shared keys, call the sub-graph from a function and map state yourself.' },
+  { q: 'Eight branches run with <code>max_concurrency=2</code> in the run config. What is the effect?',
+    options: ['All eight run, at most two at a time, so the gather step takes about four waves instead of one', 'Only two branches run; the rest are dropped',
+      'LangGraph ignores it for Send', 'The two slowest branches are cancelled'],
+    answer: 0,
+    explain: '<code>max_concurrency</code> caps how many tasks run at once; queued tasks start as others finish. Offline, five 0.3 s branches with <code>max_concurrency=2</code> took about 0.95 s. Use it for systems that rate-limit you, and size it with the timeline.' }
+]);
+</script>
+</body>
+</html>

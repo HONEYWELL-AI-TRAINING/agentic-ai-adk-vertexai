@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge plus live data, stateful in LangGraph</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #answer { font-size: 15px; }
+  #answer .nocite { background: var(--warn-soft); border-radius: 3px; padding: 0 2px; }
+  #sources { margin: 6px 0 0; padding-left: 22px; font-size: 13px; }
+  #sources li + li { margin-top: 3px; }
+  .kv td:last-child { word-break: break-word; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 3 · Agentic RAG</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Combining knowledge and live data with sources for both; stateful agentic RAG in LangGraph</h1>
+  <p class="lede">A runbook paragraph and a live diagnostic are different kinds of evidence. One is cited by document ID;
+    the other only means something with the time it was read. Step this LangGraph graph through the outage question and
+    a follow-up 12 minutes later. Switch off provenance or the checkpointer, and click a checkpoint to inspect the state
+    the graph saved there.</p>
+
+  <div class="card">
+    <div class="controls">
+      <button id="parBtn" aria-pressed="true">Parallel fan-out (Send)</button>
+      <button id="provBtn" aria-pressed="true">Record provenance</button>
+      <button id="cpBtn" aria-pressed="true">Checkpointer (thread_id INC-2041)</button>
+    </div>
+    <div class="controls">
+      <button class="primary" id="stepBtn">Step ▶</button>
+      <button id="runBtn">Run turn ▶▶</button>
+      <button id="followBtn" disabled>Ask the follow-up (07:52)</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="A LangGraph graph: plan, then knowledge, changes and live nodes, then generate and cite check; checkpoints along the bottom can be selected"></svg></div>
+    <div class="note" id="answer"></div>
+    <ol id="sources"></ol>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="stateTitle">State</div><table class="kv" id="state"></table></div>
+      <div><div class="panel-title">Graph code</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Node results, timings and answers are scripted; live
+      results reuse the Module 1 <code>run_diagnostic</code> fixtures. The <code>operator.add</code> reducer, the <code>Send</code> fan-out
+      and the join behaviour were checked offline on LangGraph 1.2.24. The checkpoint list is simplified: LangGraph also saves an
+      input checkpoint with <code>next=('__start__',)</code> at the start of each turn.</p>
+  </div>
+
+  <h2>Two kinds of evidence, two kinds of citation</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Knowledge base</th><th>Change records</th><th>Live tools</th></tr></thead>
+      <tbody>
+        <tr><td>Changes</td><td>Rarely; re-indexed when reviewed</td><td>Append-only: new records arrive</td><td>Every few seconds</td></tr>
+        <tr><td>Cite it as</td><td>Document ID and section (KB-0207, runbook §Cache warm-up)</td><td>Record ID (DEP-8812) and the query window</td><td>Tool, arguments and <code>retrieved_at</code></td></tr>
+        <tr><td>Reuse from state</td><td>Yes, for the thread</td><td>Yes, for that window</td><td>Only within a time-to-live (5 minutes here)</td></tr>
+        <tr><td>If uncited</td><td>An unverifiable claim</td><td>The wrong change gets the blame</td><td>Stale status presented as current</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>LangGraph piece</th><th>Role here</th></tr></thead>
+      <tbody>
+        <tr><td><code>Annotated[list, operator.add]</code></td><td>A reducer: parallel nodes append evidence instead of overwriting each other, across turns too</td></tr>
+        <tr><td><code>Send(node, arg)</code></td><td>Fans out only the retrievals the plan asks for; each node receives its own arg</td></tr>
+        <tr><td><code>compile(checkpointer=…)</code> plus <code>thread_id</code></td><td>Saves state after every super-step, so a follow-up turn starts from the last state</td></tr>
+        <tr><td><code>get_state_history(config)</code></td><td>Time travel: every checkpoint with its <code>values</code> and <code>next</code> nodes (newest first)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> make every retrieval node return evidence objects, not strings:
+    <code>{kind, ref, text, retrieved_at}</code>. The generator cites <code>ref</code>, a citation check rejects
+    uncited sentences, and the planner refreshes only the live evidence that has expired. Durable checkpointing,
+    interrupts and resuming after failure are Module 4.</div>
+  <div class="callout warn"><b>Common trap:</b> joining fan-out branches with <code>add_edge(["knowledge", "changes", "live"], "generate")</code>.
+    That edge waits for all three. On the follow-up turn the plan sends only <code>live</code>, so <code>generate</code> never
+    runs, and the graph returns the previous turn’s answer without an error. Use one edge per branch, as in the code here.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-self-correcting-retrieval.html"><small>← Previous</small>Self-correcting retrieval</a>
+    <a class="next" href="06-adaptive-parent-multivector.html"><small>Next →</small>Stretch: adaptive RAG, parent-document and multi-vector retrieval</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative two-turn run on thread INC-2041. Synthetic; no live model.
+const DIAG = { pipeline: 'Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s.',
+  config: 'readinessProbe timeoutSeconds=30 and initialDelaySeconds=0; DEP-8812 added a cache warm-up of about 35 s to start-up.' };
+const DATA = {
+  q1: 'Is the payments outage related to last night’s change?', q2: 'Is it still stalled?',
+  ev: {
+    knowledge: [{ kind: 'doc', ref: 'KB-0207', text: 'Add a startupProbe or raise readinessProbe timeoutSeconds above the measured start-up time.' },
+      { kind: 'doc', ref: 'runbook §Cache warm-up ¶1', text: 'Each pod rebuilds the merchant routing cache before it reports ready.' }],
+    changes: [{ kind: 'change', ref: 'DEP-8812', tool: 'search_changes(since="2026-11-27T18:00:00Z", until="2026-11-28T07:40:00Z")', text: 'payments-api release, started 00:40, stalled since 00:55', at: '07:40:03' },
+      { kind: 'change', ref: 'CR-3309', tool: 'search_changes(…)', text: 'postgres-payments replica patch, 22:10–22:35, completed', at: '07:40:03' }],
+    live: [{ kind: 'live', ref: 'run_diagnostic(service="payments-api", check="pipeline")', text: DIAG.pipeline, at: '07:40:05' },
+      { kind: 'live', ref: 'run_diagnostic(service="payments-api", check="config")', text: DIAG.config, at: '07:40:05' }],
+    live2: [{ kind: 'live', ref: 'run_diagnostic(service="payments-api", check="pipeline")', text: DIAG.pipeline, at: '07:52:10' }]
+  },
+  answer1: [['Yes, very likely DEP-8812, last night’s payments-api release', [3]], ['As of 07:40 UTC its rollout is stalled at 0/3 ready pods: start-up takes 41 s, longer than the 30 s readiness timeout', [5]],
+    ['DEP-8812 added a cache warm-up of about 35 s', [6, 2]], ['CR-3309 finished at 22:35, before the stall began', [4]], ['KB-0207 describes the fix', [1]]],
+  ms: { plan: 900, knowledge: 140, changes: 210, live: 620, generate: 1500, cite_check: 700, generate2: 1100 }
+};
+const CODE = `<span class="kw">class</span> RagState(TypedDict):
+    question: str
+    plan: list[dict]
+    evidence: Annotated[list[dict], operator.add]  <span class="cm"># appended</span>
+    answer: str
+
+<span class="kw">def</span> fan_out(state: RagState) -> list[Send]:
+    <span class="kw">return</span> [Send(step[<span class="st">"node"</span>], step) <span class="kw">for</span> step <span class="kw">in</span> state[<span class="st">"plan"</span>]]
+
+g = StateGraph(RagState)
+<span class="kw">for</span> name, fn <span class="kw">in</span> [(<span class="st">"plan"</span>, plan), (<span class="st">"knowledge"</span>, knowledge), (<span class="st">"changes"</span>, changes),
+                 (<span class="st">"live"</span>, live), (<span class="st">"generate"</span>, generate), (<span class="st">"cite_check"</span>, cite_check)]:
+    g.add_node(name, fn)
+g.add_edge(START, <span class="st">"plan"</span>)
+g.add_conditional_edges(<span class="st">"plan"</span>, fan_out, [<span class="st">"knowledge"</span>, <span class="st">"changes"</span>, <span class="st">"live"</span>])
+<span class="kw">for</span> branch <span class="kw">in</span> (<span class="st">"knowledge"</span>, <span class="st">"changes"</span>, <span class="st">"live"</span>):
+    g.add_edge(branch, <span class="st">"generate"</span>)              <span class="cm"># one edge per branch</span>
+g.add_edge(<span class="st">"generate"</span>, <span class="st">"cite_check"</span>); g.add_edge(<span class="st">"cite_check"</span>, END)
+graph = g.compile(checkpointer=InMemorySaver())  <span class="cm"># Postgres: Module 4</span>
+
+config = {<span class="st">"configurable"</span>: {<span class="st">"thread_id"</span>: <span class="st">"INC-2041"</span>}}
+graph.invoke({<span class="st">"question"</span>: question}, config)
+history = list(graph.get_state_history(config))  <span class="cm"># newest first</span>`;
+const S = { par: true, prov: true, cp: true, trace: [], i: 0, turn: 1, cps: [], sel: null, busy: false, done1: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const NODE = { plan: [92, 118, 'plan'], knowledge: [262, 34, 'knowledge'], changes: [262, 118, 'changes'], live: [262, 202, 'live'], generate: [450, 118, 'generate'], cite_check: [610, 118, 'cite_check'] };
+const strip = e => S.prov ? e : { kind: e.kind === 'doc' ? 'doc' : 'text', ref: e.kind === 'doc' ? e.ref : undefined, text: e.text };
+
+function turnTrace(turn, base) {  // super-steps for one turn → [{active, values, next, log, ms, calls}]
+  const t = [], v = JSON.parse(JSON.stringify(base));
+  const push = (active, next, log, ms, calls) => t.push({ active, next, values: JSON.parse(JSON.stringify(v)), log, ms, calls });
+  v.question = turn === 1 ? DATA.q1 : DATA.q2;
+  push([], ['plan'], `Turn ${turn} input saved · checkpoint`, 0, 0);
+  if (turn === 2 && !S.cp) {
+    v.plan = []; v.answer = 'Which rollout do you mean? I have no earlier context in this conversation.';
+    push(['plan'], ['generate'], 'plan: no thread state, so “it” is unresolved: ask back', DATA.ms.plan, 1);
+    push(['generate'], ['cite_check'], 'generate: asks a clarifying question', 800, 1);
+    push(['cite_check'], [], 'cite_check: nothing to check', DATA.ms.cite_check, 1);
+    return t;
+  }
+  let branches;
+  if (turn === 1) branches = ['knowledge', 'changes', 'live'];
+  else branches = S.prov ? ['live'] : [];   // without retrieved_at the planner cannot see that the live result has expired
+  v.plan = branches.map(b => ({ node: b, query: b === 'knowledge' ? 'readiness probe timeout slow start-up' : b === 'changes' ? 'last night, all services' : 'payments-api pipeline, config' }));
+  push(['plan'], S.par ? (branches.length ? branches : ['generate']) : (branches.length ? [branches[0]] : ['generate']),
+    turn === 1 ? 'plan: three retrievals: knowledge, change records, live' : S.prov ? 'plan: live evidence is from 07:40:05, older than 5 minutes: refresh live only' : 'plan: evidence has no retrieved_at, so it looks current: reuse it, no retrieval', DATA.ms.plan, 1);
+  const add = b => (turn === 2 ? DATA.ev.live2 : DATA.ev[b]).map(strip);
+  if (S.par && branches.length) {
+    branches.forEach(b => v.evidence.push(...add(b)));
+    push(branches, ['generate'], `${branches.join(' ∥ ')} run in parallel · reducer appends ${branches.reduce((n, b) => n + add(b).length, 0)} evidence items`, Math.max(...branches.map(b => DATA.ms[b])), 0);
+  } else branches.forEach((b, j) => { v.evidence.push(...add(b)); push([b], [branches[j + 1] || 'generate'], `${b} runs · appends ${add(b).length} evidence items`, DATA.ms[b], 0); });
+  if (turn === 1) v.answer = S.prov ? 'cited' : 'uncited';
+  else v.answer = S.prov ? 'refreshed' : 'reused';
+  push(['generate'], ['cite_check'], `generate: answer from ${v.evidence.length} evidence items`, turn === 1 ? DATA.ms.generate : DATA.ms.generate2, 1);
+  push(['cite_check'], [], S.prov ? 'cite_check: every sentence cites evidence' : 'cite_check: sentences without a source found', DATA.ms.cite_check, 1);
+  return t;
+}
+function answerHtml(v) {
+  const ev = v.evidence || [];
+  if (S.turn === 2 && !S.cp) return ['warn', esc(v.answer), []];
+  if (S.turn === 1 || v.answer === 'cited' || v.answer === 'uncited') {
+    const parts = DATA.answer1.map(([s, cites]) => {
+      const keep = S.prov ? cites : cites.filter(n => ev[n - 1] && ev[n - 1].kind === 'doc');
+      return keep.length ? `${esc(s)} ${keep.map(n => `[${n}]`).join('')}.` : `<span class="nocite">${esc(s)}.</span>`;
+    });
+    return [S.prov ? 'ok' : 'warn', parts.join(' '), ev];
+  }
+  if (v.answer === 'refreshed') return ['ok', `Yes. As of 07:52 UTC the DEP-8812 rollout is still stalled at 0/3 ready pods [${ev.length}].`, ev];
+  return ['warn', '<span class="nocite">Yes, the rollout is stalled at 0/3 ready pods.</span> (Reused from 07:40; the agent could not tell how old it was.)', ev];
+}
+function render() {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const st = S.sel !== null ? S.cps[S.sel] : S.trace[S.i - 1], active = new Set(st && S.sel === null ? st.active : []), next = new Set(st ? st.next : []);
+  const line = (x1, y1, x2, y2, label) => { el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)' }, svg); if (label) el('text', { x: (x1 + x2) / 2 - 14, y: (y1 + y2) / 2 - 5, 'font-size': 10, class: 'muted', text: label }, svg); };
+  el('circle', { cx: 40, cy: 140, r: 18, fill: 'var(--surface)', stroke: 'var(--p0)', 'stroke-width': 2 }, svg);
+  el('text', { x: 40, y: 144, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, text: 'START' }, svg);
+  el('circle', { cx: 820, cy: 140, r: 18, fill: 'var(--surface)', stroke: 'var(--p2)', 'stroke-width': 2 }, svg);
+  el('text', { x: 820, y: 144, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, text: 'END' }, svg);
+  line(58, 140, 90, 140);
+  if (S.par) ['knowledge', 'changes', 'live'].forEach(b => { line(192, 140, 260, NODE[b][1] + 22, b === 'knowledge' ? 'Send' : ''); line(372, NODE[b][1] + 22, 448, 140); });
+  else { line(192, 140, 260, 56); line(317, 78, 317, 116); line(317, 162, 317, 200); line(372, 224, 448, 150); }
+  line(560, 140, 608, 140); line(720, 140, 800, 140);
+  Object.entries(NODE).forEach(([k, [x, y, label]]) => {
+    const on = active.has(k), nx = next.has(k);
+    el('rect', { x, y, width: k === 'plan' || k === 'generate' || k === 'cite_check' ? 110 : 110, height: 44, rx: 9, fill: on ? 'var(--accent-soft)' : 'var(--surface)', stroke: on ? 'var(--accent)' : nx ? 'var(--warn)' : k === 'live' || k === 'changes' ? 'var(--p4)' : k === 'knowledge' ? 'var(--p1)' : 'var(--p3)', 'stroke-width': on ? 3 : nx ? 2.5 : 1.5, 'stroke-dasharray': nx && !on ? '5 3' : '' }, svg);
+    el('text', { x: x + 55, y: y + 21, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, text: label }, svg);
+    el('text', { x: x + 55, y: y + 36, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: { plan: 'LLM: route', knowledge: 'search_knowledge', changes: 'search_changes', live: 'run_diagnostic', generate: 'LLM: answer', cite_check: 'LLM: check' }[k] }, svg);
+  });
+  el('text', { x: 740, y: 200, 'font-size': 10.5, class: 'muted', text: 'dashed = next' }, svg);
+  // checkpoint timeline
+  el('text', { x: 16, y: 268, 'font-size': 11, 'font-weight': 600, text: S.cp ? 'Checkpoints (click to inspect):' : 'No checkpointer: nothing is saved' }, svg);
+  S.cps.forEach((c, j) => {
+    const x = 220 + j * 50, g = el('g', {}, svg), sel = S.sel === j;
+    el('circle', { cx: x, cy: 264, r: sel ? 11 : 9, fill: sel ? 'var(--accent)' : c.turn === 1 ? 'var(--p3)' : 'var(--p4)', stroke: 'var(--surface)', 'stroke-width': 2 }, g);
+    el('text', { x, y: 268, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': 700, fill: '#fff', text: j }, g);
+    if (j === 0 || S.cps[j - 1].turn !== c.turn) el('text', { x, y: 290, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: `turn ${c.turn}` }, svg);
+    svgButton(g, `Checkpoint ${j}, turn ${c.turn}, next: ${c.next.join(', ') || 'none'}`, () => { S.sel = sel ? null : j; show(); if (!sel) logLine(logEl, `Time travel: checkpoint ${j} · next=${JSON.stringify(c.next)} · ${(c.values.evidence || []).length} evidence items`); });
+  });
+}
+function show() {
+  render();
+  const st = S.sel !== null ? S.cps[S.sel] : S.trace[S.i - 1], v = st ? st.values : { evidence: [] };
+  document.getElementById('stateTitle').textContent = S.sel !== null ? `State at checkpoint ${S.sel} (time travel)` : 'State (latest)';
+  const evRows = (v.evidence || []).map((e, n) => {
+    const expired = e.kind === 'live' && S.turn === 2 && e.at === '07:40:05' && S.prov && S.cp;
+    return `<tr${expired ? ' class="gone"' : ''}><td>evidence[${n}]</td><td>${esc(e.kind)}${e.ref ? ' · ' + esc(e.ref) : ''}${e.at ? ' · retrieved_at ' + e.at + 'Z' : ''}${expired ? ' <i>(expired)</i>' : ''}<br><span style="color:var(--muted)">${esc(e.text)}</span></td></tr>`;
+  }).join('');
+  document.getElementById('state').innerHTML = st ? `<tr><td>question</td><td>${esc(v.question || '')}</td></tr><tr><td>plan</td><td>${esc((v.plan || []).map(p => p.node).join(', ') || '[]')}</td></tr>${evRows || '<tr><td>evidence</td><td>[]</td></tr>'}<tr><td>next</td><td>${esc(JSON.stringify(st.next))}</td></tr>` : '<tr><td>—</td><td>empty: press Step</td></tr>';
+  const ans = document.getElementById('answer'), src = document.getElementById('sources'), last = S.trace[S.i - 1];
+  if (last && !last.next.length && S.sel === null) {
+    const [vd, html, ev] = answerHtml(last.values);
+    ans.className = 'note ' + vd; ans.innerHTML = `<b>eng-104:</b> ${esc(last.values.question)}<br><b>Agent:</b> ${html}`;
+    src.innerHTML = ev.map(e => `<li>${e.ref ? `<b>${esc(e.ref)}</b>` : '<i>no reference recorded</i>'} · ${e.kind === 'doc' ? 'knowledge base' : e.kind === 'change' ? 'change records, retrieved ' + e.at + ' UTC' : e.kind === 'live' ? 'live, retrieved ' + e.at + ' UTC, valid 5 min' : 'tool output'}</li>`).join('');
+  } else if (S.sel === null) { ans.className = 'note'; ans.innerHTML = `<b>eng-104:</b> ${esc(S.turn === 1 ? DATA.q1 : DATA.q2)}<br><i>${S.i ? 'Running…' : 'Press Step or Run turn.'}</i>`; src.innerHTML = ''; }
+  const done = S.trace.slice(0, S.i), ms = done.reduce((s, x) => s + x.ms, 0), calls = done.reduce((s, x) => s + x.calls, 0), steps = done.length;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${calls}</b><span>model calls this turn</span></div><div class="stat"><b>${(ms / 1000).toFixed(2)} s</b><span>latency this turn</span></div>` +
+    `<div class="stat"><b>${S.cps.length}</b><span>checkpoints saved</span></div><div class="stat"><b>${(v.evidence || []).length}</b><span>evidence items in state</span></div>`;
+  document.getElementById('stepBtn').disabled = S.i >= S.trace.length;
+  document.getElementById('followBtn').disabled = !(S.turn === 1 && S.i >= S.trace.length);
+}
+function step() {
+  if (S.i >= S.trace.length) return;
+  const s = S.trace[S.i++]; S.sel = null;
+  if (S.cp) S.cps.push({ ...s, turn: S.turn });
+  logLine(logEl, esc(s.log), !s.next.length || /refresh|reuse|without|unresolved/.test(s.log));
+  if (!s.next.length) { const [vd] = answerHtml(s.values); logLine(logEl, `Turn ${S.turn} done · <b>${vd === 'ok' ? 'grounded, every claim sourced' : 'answer needs attention'}</b>`, true); }
+  show();
+}
+async function runTurn() { if (S.busy) return; S.busy = true; while (S.i < S.trace.length) { step(); await sleep(reducedMotion ? 0 : 350); } S.busy = false; }
+function startTurn(turn) {
+  const last = S.trace[S.trace.length - 1];
+  const base = turn === 2 && S.cp && last ? { evidence: last.values.evidence, plan: [], answer: '' } : { evidence: [], plan: [], answer: '' };
+  S.turn = turn; S.trace = turnTrace(turn, base); S.i = 0; S.sel = null; show();
+}
+function reset(msg) { S.cps = []; startTurn(1); if (msg) logLine(logEl, msg); }
+[['parBtn', 'par', 'Parallel fan-out'], ['provBtn', 'prov', 'Provenance'], ['cpBtn', 'cp', 'Checkpointer']].forEach(([id, key, label]) =>
+  document.getElementById(id).onclick = e => { if (S.busy) return; S[key] = !S[key]; e.currentTarget.setAttribute('aria-pressed', S[key]); reset(`${label} ${S[key] ? 'on' : 'off'}; back to turn 1.`); });
+document.getElementById('stepBtn').onclick = () => { if (!S.busy) step(); };
+document.getElementById('runBtn').onclick = runTurn;
+document.getElementById('followBtn').onclick = () => { if (S.busy) return; startTurn(2); logLine(logEl, `07:52 · eng-104: “${DATA.q2}” on the same thread.`, true); runTurn(); };
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset to turn 1.'); };
+document.getElementById('code').innerHTML = CODE;
+reset();
+logLine(logEl, 'Run turn 1, then ask the follow-up. Then repeat with provenance off, and with the checkpointer off.');
+
+renderQuiz('quiz', [
+  { q: 'Why does a live diagnostic need <code>retrieved_at</code> in its citation when KB-0207 does not?',
+    options: ['Live tools are less reliable', 'A live result describes a moment; without its time, nobody can tell whether it still holds. A KB article is stable until it is re-indexed',
+      'Citations need timestamps to be valid JSON', 'KB articles are never wrong'],
+    answer: 1,
+    explain: 'Cite documents by ID and section, and live data by tool, arguments and time. The time is what lets the planner (and the reader) see that “stalled at 07:40” may not be true at 07:52.' },
+  { q: 'On the follow-up turn with every option on, only the <code>live</code> node runs. Why?',
+    options: ['The other nodes failed', 'The checkpointer restored the thread’s evidence; knowledge and change records are still valid, but the 07:40 live results are older than the 5-minute TTL',
+      'LangGraph caches nodes automatically', 'The question is shorter'],
+    answer: 1,
+    explain: 'The state, including the evidence list, was saved under thread_id INC-2041. The planner checks <code>retrieved_at</code> and refreshes only what has expired. That is one tool call instead of three, and the answer cites the new 07:52 result.' },
+  { q: 'With provenance off, the citation check flags three sentences of the first answer. What do you change?',
+    options: ['Switch the citation check off', 'Make the changes and live nodes return evidence objects with <code>ref</code>, tool arguments and <code>retrieved_at</code>, not bare result strings',
+      'Ask the model to cite harder', 'Use only the knowledge base'],
+    answer: 1,
+    explain: 'The model can only cite what it can name. When a node returns a bare string, the generator has no reference to attach, and the follow-up cannot tell how old the status is. Provenance is a data-model decision in your nodes, not a prompt tweak.' },
+  { q: 'With the checkpointer off, the follow-up “Is it still stalled?” gets “Which rollout do you mean?”. A colleague says the model should remember. What is actually happening?',
+    options: ['The model forgot because the context was too long', 'Each invocation starts from the input you pass; conversation state lives in the checkpointer under the thread_id, not in the model',
+      'The planner is broken', 'LangGraph deletes state after 10 minutes'],
+    answer: 1,
+    explain: 'A model is stateless between calls. LangGraph restores a thread’s state from its checkpointer when you pass the same thread_id. Without one, “it” has nothing to refer to, so asking back is the correct behaviour.' },
+  { q: 'You join the three branches with <code>add_edge(["knowledge", "changes", "live"], "generate")</code>. What happens on the follow-up turn, when the plan sends only <code>live</code>?',
+    options: ['generate runs as usual', '<code>generate</code> waits for all three, never runs, and the graph silently returns the previous turn’s answer',
+      'LangGraph raises an error', 'knowledge and changes run automatically'],
+    answer: 1,
+    explain: 'A list of sources creates a barrier that needs every named node to finish. With a partial fan-out the barrier never fills. Checked offline on LangGraph 1.2.24: the turn ended after <code>live</code> with the old answer. One edge per branch triggers <code>generate</code> after whichever branches ran.' }
+]);
+</script>
+</body>
+</html>

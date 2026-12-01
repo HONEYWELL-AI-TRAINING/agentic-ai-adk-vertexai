@@ -1,0 +1,42 @@
+[
+ {
+  "id": "CR-3301",
+  "service": "payments-api",
+  "title": "payments-api: raise the connection pool size to 40 (fix for INC-1964)",
+  "status": "completed",
+  "started_at": "2026-11-20T21:00:00+00:00",
+  "ended_at": "2026-11-20T21:20:00+00:00"
+ },
+ {
+  "id": "DEP-8807",
+  "service": "orders-api",
+  "title": "orders-api release (contract test quarantine)",
+  "status": "completed",
+  "started_at": "2026-11-26T14:00:00+00:00",
+  "ended_at": "2026-11-26T14:40:00+00:00"
+ },
+ {
+  "id": "CR-3309",
+  "service": "postgres-payments",
+  "title": "postgres-payments replica patch (minor version)",
+  "status": "completed",
+  "started_at": "2026-11-27T22:10:00+00:00",
+  "ended_at": "2026-11-27T22:35:00+00:00"
+ },
+ {
+  "id": "DEP-8812",
+  "service": "payments-api",
+  "title": "payments-api release (cache warm-up, ledger schema migration)",
+  "status": "stalled at 0/3 ready since 00:55",
+  "started_at": "2026-11-28T00:40:00+00:00",
+  "ended_at": null
+ },
+ {
+  "id": "CR-3318",
+  "service": "payments-api",
+  "title": "payments-api: add a startupProbe and raise the readiness timeout (fix for INC-2041)",
+  "status": "waiting for CAB approval",
+  "started_at": "2026-11-28T03:05:00+00:00",
+  "ended_at": null
+ }
+]

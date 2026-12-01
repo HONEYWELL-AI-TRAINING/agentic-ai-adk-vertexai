@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graphs as explicit control flow</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #steps td:nth-child(3) { word-break: break-word; }
+  #steps tr.err td { background: var(--bad-soft); }
+  #steps tr.now td { background: var(--accent-soft); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 4 · Durable Workflows with LangGraph</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Graphs as explicit control flow: state schemas, reducers, nodes, conditional edges, cycles</h1>
+  <p class="lede">In a LangGraph graph you write the control flow yourself. The state schema is the contract, every node
+    returns a partial update, and each key’s reducer decides how updates merge. Build the major-incident investigation:
+    five gatherers write evidence in parallel, and pod logs time out on the first pass. Choose a reducer, decide whether
+    <code>assess</code> may loop back, add a stop condition, then compile and run. Find the settings that crash, loop
+    for hours or quietly duplicate evidence.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">evidence reducer</span>
+        <div class="seg" role="group" aria-label="Reducer for the evidence key" id="redSeg">
+          <button data-v="none">none (plain list)</button><button data-v="add" aria-pressed="true">operator.add</button><button data-v="merge">merge_by_ref</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">after assess</span>
+        <div class="seg" role="group" aria-label="Edge after assess" id="afterSeg">
+          <button data-v="fixed" aria-pressed="true">fixed edge → report</button><button data-v="cycle">conditional edge (cycle)</button></div>
+        <span class="ctl-label">stop condition</span>
+        <div class="seg" role="group" aria-label="Stop condition on the cycle" id="capSeg">
+          <button data-v="none" aria-pressed="true">none</button><button data-v="cap">attempts ≥ 3</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">pod logs</span>
+        <div class="seg" role="group" aria-label="Pod logs behaviour after the first timeout" id="logsSeg">
+          <button data-v="recovers" aria-pressed="true">recover on retry</button><button data-v="down">stay down</button></div>
+        <button class="primary" id="runBtn">Compile &amp; run ▶▶</button><button id="stepBtn">Step ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="The investigation graph: START, plan, five evidence gatherers, assess, report, END, with an optional cycle from assess back to plan"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title">Supersteps</div><table class="kv" id="steps"></table></div>
+      <div><div class="panel-title">The graph you built</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Evidence comes from the Module 3 lab fixtures and the timings
+      are scripted. The <code>InvalidUpdateError</code> and <code>GraphRecursionError</code> messages, the default recursion limit of 10,007
+      and the silently dropped key were checked offline on LangGraph 1.2.24.</p>
+  </div>
+
+  <h2>The parts of a graph</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Piece</th><th>What it is</th><th>In this investigation</th></tr></thead>
+      <tbody>
+        <tr><td>State schema (<code>TypedDict</code>)</td><td>The contract every node reads and returns partial updates to</td><td><code>incident</code>, <code>attempts</code>, <code>evidence</code>, <code>report</code></td></tr>
+        <tr><td>Reducer (<code>Annotated[T, fn]</code>)</td><td>How an update merges into the current value. Without one, the update replaces the value, and two updates in one superstep are an error</td><td>Five gatherers append to <code>evidence</code></td></tr>
+        <tr><td>Node</td><td>A function from state to a partial update; nodes in the same superstep run in parallel</td><td><code>plan</code>, five gatherers, <code>assess</code>, <code>report</code></td></tr>
+        <tr><td>Conditional edge</td><td>A function that returns the next node, a list of nodes or <code>Send</code> packets</td><td><code>plan</code> fans out; <code>assess</code> chooses <code>plan</code> or <code>report</code></td></tr>
+        <tr><td>Cycle and stop condition</td><td>A conditional edge back to an earlier node, ended by a counter you keep in state</td><td><code>attempts ≥ 3</code> sends the run to <code>report</code> with the gap stated</td></tr>
+        <tr><td><code>recursion_limit</code></td><td>A backstop on supersteps per run; exceeding it raises <code>GraphRecursionError</code></td><td>10,007 by default in LangGraph 1.2.24; set it per run in the config</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Reducer on <code>evidence</code></th><th>Five writes in one superstep</th><th>A source gathered again</th><th>Use it for</th></tr></thead>
+      <tbody>
+        <tr><td>None (plain <code>list</code>)</td><td><code>InvalidUpdateError</code></td><td>Replaces the whole list</td><td>Single-writer values: <code>report</code>, <code>attempts</code></td></tr>
+        <tr><td><code>operator.add</code></td><td>Appended</td><td>Both readings kept (a duplicate)</td><td>Append-only logs and audit trails</td></tr>
+        <tr><td>Custom <code>merge_by_ref</code></td><td>Appended</td><td>Replaced; the newest reading wins</td><td>Evidence keyed by source</td></tr>
+        <tr><td><code>add_messages</code></td><td>Appended</td><td>Replaced when the message ID matches</td><td>Chat message lists</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> keep the stop condition in state that you control (<code>attempts</code>), route to
+    an honest “not enough evidence” report when it trips, and treat <code>recursion_limit</code> only as a backstop. Older tutorials
+    say the limit is 25. In LangGraph 1.2.24, the version this course pins, it is 10,007 supersteps, so pass <code>{"recursion_limit": 40}</code> in the run config
+    if you want the backstop to catch a runaway loop in minutes rather than hours.</div>
+  <div class="callout warn"><b>Common trap:</b> a misspelt key in a node’s return value, such as <code>{"evidance": [...]}</code>,
+    is silently dropped in LangGraph 1.2.24. There is no error and no evidence. Give each node a unit test that checks its update
+    lands in the state.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-durable-execution.html"><small>Next →</small>Durable execution: checkpointers, threads, resuming</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative investigation of INC-2041 (payments-api, Sat 28 Nov). Evidence mirrors the Module 3 lab fixtures.
+const DATA = {
+  systems: ['changes', 'tickets', 'knowledge', 'diagnostics', 'logs'],
+  tool: { changes: 'search_changes', tickets: 'search_tickets', knowledge: 'search_knowledge', diagnostics: 'run_diagnostic', logs: 'fetch_pod_logs' },
+  ev: {
+    changes: [{ ref: 'DEP-8812', text: 'payments-api release, started 00:40, stalled since 00:55' }, { ref: 'CR-3309', text: 'postgres-payments replica patch, 22:10–22:35, completed' }],
+    tickets: [{ ref: 'INC-2041', text: 'P2, open: DEP-8812 rollout stuck, pods never become ready' }],
+    knowledge: [{ ref: 'KB-0207', text: 'Readiness probe timeouts on cold start' }, { ref: 'runbook §Cache warm-up', text: 'Each pod rebuilds the routing cache before it reports ready' }],
+    diagnostics: [{ ref: 'run_diagnostic("payments-api", "pipeline")', text: 'Stalled at 0/3 ready: readiness probe times out after 30 s; start-up takes 41 s' }],
+    logs: [{ ref: 'fetch_pod_logs("DEP-8812")', text: 'WARN readiness probe failed: GET /ready timed out after 30s' }]
+  },
+  ms: { plan: 900, changes: 210, tickets: 300, knowledge: 400, diagnostics: 620, logs: 1800, logsTimeout: 5000, assess: 1200, report: 1500 },
+  limit: 10007, start: 7 * 3600 + 42 * 60   // 07:42:00 UTC
+};
+const S = { red: 'add', after: 'fixed', cap: 'none', logs: 'recovers', trace: [], i: 0, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const hhmmss = ms => { const t = Math.floor(DATA.start + ms / 1000); return [t / 3600, t % 3600 / 60, t % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':'); };
+
+function simulate() {  // returns supersteps [{step, ran, failed, text, evidence, attempts, ms, calls, error, final}]
+  const out = []; let ev = [], attempts = 0, ms = 0, calls = 0, step = 0;
+  const push = o => out.push({ step: step++, evidence: ev.map(e => ({ ...e })), attempts, msEnd: ms, calls, ...o });
+  for (let pass = 1; ; pass++) {
+    attempts = pass; ms += DATA.ms.plan; calls++;
+    const todo = pass === 1 ? DATA.systems : ['diagnostics', 'logs'];
+    push({ ran: ['plan'], text: `attempts=${attempts} · Send → ${todo.join(', ')}` });
+    const logsOk = pass > 1 && S.logs === 'recovers';
+    if (S.red === 'none') {
+      push({ ran: todo, error: true, text: 'InvalidUpdateError: At key \'evidence\': Can receive only one value per step. Use an Annotated key to handle multiple values.' });
+      return out;
+    }
+    const got = [];
+    todo.forEach(s => { if (s !== 'logs' || logsOk) DATA.ev[s].forEach(e => got.push({ ...e, sys: s, at: hhmmss(ms + DATA.ms[s]) })); });
+    if (S.red === 'add') ev = ev.concat(got);
+    else { const by = new Map(ev.map(e => [e.ref, e])); got.forEach(e => by.set(e.ref, e)); ev = [...by.values()]; }
+    ms += logsOk || !todo.includes('logs') ? Math.max(...todo.map(s => DATA.ms[s])) : DATA.ms.logsTimeout;
+    push({ ran: todo, failed: logsOk ? [] : ['logs'], text: `${got.length} item${got.length === 1 ? '' : 's'} returned${logsOk ? '' : ' · fetch_pod_logs timed out after 5 s'}` });
+    ms += DATA.ms.assess; calls++;
+    const missing = DATA.systems.filter(s => !ev.some(e => e.sys === s));
+    let next;
+    if (!missing.length) next = 'report';
+    else if (S.after === 'fixed') next = 'report';
+    else if (S.cap === 'cap' && attempts >= 3) next = 'report';
+    else next = 'plan';
+    push({ ran: ['assess'], text: missing.length ? `missing: ${missing.join(', ')} → ${next}` : `all five systems present → report` });
+    if (next === 'report') {
+      ms += DATA.ms.report; calls++;
+      push({ ran: ['report'], final: true, missing, text: missing.length ? `report written; ${S.after === 'fixed' ? 'no retry was possible' : 'states the gap after 3 attempts'}` : 'report written from all five systems' });
+      return out;
+    }
+    if (pass === 3) {  // unbounded loop: fast-forward to the recursion limit
+      const passes = Math.floor(DATA.limit / 3), perPass = DATA.ms.plan + DATA.ms.logsTimeout + DATA.ms.assess;
+      const dup = S.red === 'add' ? ev.length + (passes - 3) : ev.length;
+      out.push({ step: DATA.limit, ran: [], error: true, runaway: { passes, hours: (passes * perPass / 3.6e6), calls: passes * 2, dup }, evidence: ev, attempts: passes, msEnd: passes * perPass, calls: passes * 2,
+        text: `… passes 4 to ${fmt(passes)} repeat the same three supersteps … GraphRecursionError: Recursion limit of 10007 reached without hitting a stop condition.` });
+      return out;
+    }
+  }
+}
+function render() {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const cur = S.trace[S.i - 1], ran = new Set(cur ? cur.ran : []), failed = new Set(cur && cur.failed ? cur.failed : []), err = cur && cur.error;
+  const line = (x1, y1, x2, y2, dash) => el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)', 'stroke-dasharray': dash ? '5 4' : '' }, svg);
+  const box = (k, x, y, w, h, sub, col) => {
+    const on = ran.has(k), bad = (err && on) || failed.has(k);
+    el('rect', { x, y, width: w, height: h, rx: 9, fill: bad ? 'var(--bad-soft)' : on ? 'var(--accent-soft)' : 'var(--surface)', stroke: bad ? 'var(--bad)' : on ? 'var(--accent)' : col, 'stroke-width': on || bad ? 3 : 1.5 }, svg);
+    el('text', { x: x + w / 2, y: y + h / 2 - 2, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, text: k }, svg);
+    el('text', { x: x + w / 2, y: y + h / 2 + 12, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: sub }, svg);
+  };
+  el('circle', { cx: 34, cy: 150, r: 18, fill: 'var(--surface)', stroke: 'var(--p0)', 'stroke-width': 2 }, svg);
+  el('text', { x: 34, y: 154, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, text: 'START' }, svg);
+  el('circle', { cx: 862, cy: 150, r: 18, fill: 'var(--surface)', stroke: 'var(--p2)', 'stroke-width': 2 }, svg);
+  el('text', { x: 862, y: 154, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, text: 'END' }, svg);
+  line(52, 150, 80, 150);
+  box('plan', 82, 128, 104, 44, 'attempts += 1', 'var(--p3)');
+  DATA.systems.forEach((s, j) => { const y = 10 + j * 52; line(186, 150, 268, y + 20, true); line(386, y + 20, 466, 150); box(s, 270, y, 114, 40, DATA.tool[s], s === 'diagnostics' || s === 'logs' ? 'var(--p4)' : 'var(--p1)'); });
+  el('text', { x: 196, y: 120, 'font-size': 10, class: 'muted', text: 'Send' }, svg);
+  box('assess', 468, 128, 104, 44, 'LLM: enough?', 'var(--p3)');
+  box('report', 664, 128, 104, 44, 'LLM: write', 'var(--p3)');
+  line(572, 150, 662, 150, S.after === 'cycle'); line(768, 150, 842, 150);
+  if (S.after === 'cycle') {
+    el('path', { d: 'M520,172 C520,332 134,332 134,174', fill: 'none', stroke: S.cap === 'cap' ? 'var(--ok)' : 'var(--warn)', 'stroke-width': 1.8, 'stroke-dasharray': '5 4', 'marker-end': 'url(#ah)' }, svg);
+    el('text', { x: 327, y: 318, 'text-anchor': 'middle', 'font-size': 11, fill: S.cap === 'cap' ? 'var(--ok)' : 'var(--warn)', 'font-weight': 600, text: S.cap === 'cap' ? 'missing evidence and attempts < 3 → plan' : 'missing evidence → plan (no stop condition)' }, svg);
+    el('text', { x: 590, y: 140, 'font-size': 10, class: 'muted', text: 'route' }, svg);
+  }
+  if (cur) el('text', { x: 600, y: 230, 'font-size': 11, 'font-weight': 600, fill: err ? 'var(--bad)' : 'var(--text)', text: cur.runaway ? `superstep ${fmt(DATA.limit)}: limit reached` : `superstep ${cur.step} · attempts=${cur.attempts}` }, svg);
+}
+function codeHtml() {
+  const kw = s => `<span class="kw">${s}</span>`, st = s => `<span class="st">"${s}"</span>`, cm = s => `<span class="cm"># ${s}</span>`;
+  const red = { none: 'list[Evidence]                          ' + cm('no reducer'), add: 'Annotated[list[Evidence], operator.add]', merge: 'Annotated[list[Evidence], merge_by_ref]' }[S.red];
+  let c = `${kw('class')} Investigation(TypedDict):\n    incident: str\n    attempts: int\n    evidence: ${red}\n    report: str\n`;
+  if (S.red === 'merge') c += `\n${kw('def')} merge_by_ref(old, new):\n    by_ref = {e[${st('ref')}]: e ${kw('for')} e ${kw('in')} old}\n    by_ref.update({e[${st('ref')}]: e ${kw('for')} e ${kw('in')} new})  ${cm('newest wins')}\n    ${kw('return')} list(by_ref.values())\n`;
+  c += `\n${kw('def')} fan_out(state) -> list[Send]:\n    todo = SYSTEMS ${kw('if')} state[${st('attempts')}] == 1 ${kw('else')} missing(state) + [${st('diagnostics')}]\n    ${kw('return')} [Send(s, state) ${kw('for')} s ${kw('in')} todo]\n`;
+  if (S.after === 'cycle') c += `\n${kw('def')} route(state) -> Literal[${st('plan')}, ${st('report')}]:\n    ${kw('if')} ${kw('not')} missing(state)${S.cap === 'cap' ? ` ${kw('or')} state[${st('attempts')}] >= 3` : ''}:\n        ${kw('return')} ${st('report')}\n    ${kw('return')} ${st('plan')}${S.cap === 'cap' ? '' : '  ' + cm('no way out if logs stay down')}\n`;
+  c += `\ng = StateGraph(Investigation)\n${cm('add_node: plan, changes, tickets, knowledge, diagnostics, logs, assess, report')}\ng.add_edge(START, ${st('plan')})\ng.add_conditional_edges(${st('plan')}, fan_out, SYSTEMS)\n${kw('for')} s ${kw('in')} SYSTEMS:\n    g.add_edge(s, ${st('assess')})\n`;
+  c += S.after === 'cycle' ? `g.add_conditional_edges(${st('assess')}, route, [${st('plan')}, ${st('report')}])\n` : `g.add_edge(${st('assess')}, ${st('report')})\n`;
+  return c + `g.add_edge(${st('report')}, END)\ngraph = g.compile()`;
+}
+function verdict() {
+  const last = S.trace[S.trace.length - 1];
+  if (last.runaway) return ['bad', `<b>Runaway cycle.</b> Pod logs never return and nothing ends the loop, so it stops only at the recursion limit: about ${fmt(last.runaway.passes)} passes, ${fmt(last.runaway.calls)} model calls and ${last.runaway.hours.toFixed(1)} hours of timeouts${S.red === 'add' ? `, with ${fmt(last.runaway.dup)} evidence items, mostly repeated diagnostics` : ''}.`];
+  if (last.error) return ['bad', '<b>Crash at superstep 1.</b> Five gatherers wrote <code>evidence</code> in the same superstep, and a key with no reducer can take only one value per step.'];
+  const dups = last.evidence.length - new Set(last.evidence.map(e => e.ref)).size;
+  if (last.missing.length && S.after === 'fixed') return ['warn', `<b>Report without pod logs.</b> The fixed edge goes straight to <code>report</code>, so the timeout is never retried. ${last.evidence.length} evidence items.`];
+  if (dups) return ['warn', `<b>Duplicated evidence.</b> <code>operator.add</code> kept every diagnostics reading: ${last.evidence.length} items, ${dups} of them repeats, so the report cites the same source more than once${last.missing.length ? ', and pod logs never arrived' : ''}. Use a reducer that merges by <code>ref</code>.`];
+  if (last.missing.length) return ['ok', `<b>Bounded and honest.</b> After 3 attempts the run stops and the report states that pod logs were unavailable. ${last.evidence.length} evidence items, no repeats.`];
+  return ['ok', `<b>Complete.</b> The retry fetched pod logs on pass ${last.attempts}. ${last.evidence.length} evidence items, one per source${S.cap === 'none' ? '. It worked only because the logs recovered: nothing would have stopped the loop' : ''}.`];
+}
+function show() {
+  render();
+  const done = S.trace.slice(0, S.i), cur = done[done.length - 1];
+  document.getElementById('steps').innerHTML = done.length ? '<tr><td><b>step</b></td><td><b>ran · update</b></td></tr>' + done.map((s, j) =>
+    `<tr class="${s.error ? 'err' : j === done.length - 1 ? 'now' : ''}"><td>${s.runaway ? fmt(s.step) : s.step}</td><td><b>${esc(s.ran.join(' ∥ ') || '…')}</b> · ${esc(s.text)}</td></tr>`).join('') : '<tr><td>—</td><td>Press Compile &amp; run, or Step.</td></tr>';
+  const v = document.getElementById('verdict');
+  if (S.i >= S.trace.length) { const [k, html] = verdict(); v.className = 'note ' + k; v.innerHTML = html; } else { v.className = 'note'; v.innerHTML = S.i ? 'Running…' : 'Choose the reducer and edges, then run.'; }
+  const ev = cur ? cur.evidence : [], dups = ev.length - new Set(ev.map(e => e.ref)).size;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${cur ? (cur.runaway ? fmt(DATA.limit) : done.length) : 0}</b><span>supersteps</span></div>` +
+    `<div class="stat"><b>${cur && cur.runaway && S.red === 'add' ? fmt(cur.runaway.dup) : ev.length}</b><span>evidence items</span></div><div class="stat"><b>${cur && cur.runaway && S.red === 'add' ? fmt(cur.runaway.dup - 6) : dups}</b><span>repeated sources</span></div>` +
+    `<div class="stat"><b>${cur ? fmt(cur.calls) : 0}</b><span>model calls</span></div><div class="stat"><b>${cur ? (cur.msEnd >= 3.6e6 ? (cur.msEnd / 3.6e6).toFixed(1) + ' h' : (cur.msEnd / 1000).toFixed(1) + ' s') : '0 s'}</b><span>wall time</span></div>`;
+  document.getElementById('code').innerHTML = codeHtml();
+  document.getElementById('stepBtn').disabled = S.i >= S.trace.length;
+  document.querySelectorAll('#capSeg button').forEach(b => b.disabled = S.after !== 'cycle');
+}
+function step() {
+  if (S.i >= S.trace.length) return;
+  const s = S.trace[S.i++];
+  logLine(logEl, `${s.runaway ? '' : `step ${s.step} · `}<b>${esc(s.ran.join(' ∥ ') || 'cycle')}</b> · ${esc(s.text)}`, s.error || s.final || (s.failed && s.failed.length));
+  if (S.i >= S.trace.length) logLine(logEl, `Result: ${verdict()[1].replace(/<[^>]+>/g, '')}`, true);
+  show();
+}
+async function run() { if (S.busy) return; if (S.i >= S.trace.length) reset(); S.busy = true; while (S.i < S.trace.length) { step(); await sleep(reducedMotion ? 0 : 420); } S.busy = false; }
+function reset(msg) { S.trace = simulate(); S.i = 0; show(); if (msg) logLine(logEl, msg); }
+[['redSeg', 'red', 'evidence reducer'], ['afterSeg', 'after', 'after assess'], ['capSeg', 'cap', 'stop condition'], ['logsSeg', 'logs', 'pod logs']].forEach(([id, key, label]) =>
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    if (S.busy) return; S[key] = b.dataset.v;
+    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    reset(`Rebuilt the graph: ${label} = ${b.textContent}.`);
+  }));
+document.getElementById('runBtn').onclick = run;
+document.getElementById('stepBtn').onclick = () => { if (!S.busy) step(); };
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+reset();
+logLine(logEl, 'Run the default first, then try: reducer none; cycle with no stop condition and logs that stay down; operator.add on a retry.');
+
+renderQuiz('quiz', [
+  { q: 'What does a reducer on a state key decide?',
+    options: ['Which node runs next', 'How long the key is kept in the checkpoint',
+      'How an update to that key merges with its current value, including several updates in the same superstep', 'Whether the key is sent to the model'],
+    answer: 2,
+    explain: 'Edges decide what runs next; reducers decide how state changes. <code>Annotated[list, operator.add]</code> appends, a custom function can merge by key, and a key with no reducer is replaced by the update.' },
+  { q: 'With <code>evidence: list[Evidence]</code> and no reducer, the run fails at superstep 1 with <code>InvalidUpdateError</code>. Why?',
+    options: ['Five gatherers wrote the same key in one superstep, and a key without a reducer can take only one value per step', 'The evidence list is too long',
+      'Send cannot target five nodes', 'The state schema needs default values'],
+    answer: 0,
+    explain: 'Nodes in one superstep run in parallel, so LangGraph has no order in which to apply their writes. The error says: “Can receive only one value per step. Use an Annotated key to handle multiple values.”' },
+  { q: 'Pod logs are down for the whole incident, and the graph cycles from <code>assess</code> back to <code>plan</code> with no stop condition. What do you change?',
+    options: ['Nothing: LangGraph stops a cycle after 25 steps', 'Remove the logs gatherer',
+      'Catch <code>GraphRecursionError</code> and retry the whole run', 'Count attempts in state, route to <code>report</code> with the gap stated after N attempts, and set a <code>recursion_limit</code> as a backstop'],
+    answer: 3,
+    explain: 'The stop condition belongs in your graph, where it can end the run with an honest report. The recursion limit only raises an error, and in LangGraph 1.2.24 the default is 10,007 supersteps: here that is hours of timeouts and thousands of model calls.' },
+  { q: 'A colleague says: “A node’s return value is validated against the state schema, so a typo fails fast.” Is that right in LangGraph 1.2.24?',
+    options: ['Yes, it raises <code>KeyError</code>', 'No. An unknown key such as <code>evidance</code> is silently dropped: no error, and the evidence never reaches state',
+      'Yes, it raises <code>InvalidUpdateError</code>', 'No, the unknown key is added to state'],
+    answer: 1,
+    explain: 'The update is applied to the channels the schema defines, and anything else is ignored. A unit test per node that checks the returned update lands in state catches this; a type checker on the return value helps too.' },
+  { q: 'Logs recover on retry, and the cycle re-gathers <code>logs</code> and <code>diagnostics</code>. With <code>operator.add</code> the run ends with 8 evidence items. Why 8, and what fixes it?',
+    options: ['A bug in Send; upgrade LangGraph', 'The model invented an item; add a grader',
+      'Six from pass 1 plus a second diagnostics reading and the logs: the two diagnostics items share a <code>ref</code>. A reducer that merges by <code>ref</code> keeps the newest and ends with 7', 'Pass 1 was saved twice by the checkpointer'],
+    answer: 2,
+    explain: '<code>operator.add</code> only concatenates. When a cycle re-gathers a source, you need a reducer that knows what “the same evidence” means, here the <code>ref</code>, so the newest reading replaces the old one.' }
+]);
+</script>
+</body>
+</html>

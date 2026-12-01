@@ -1,0 +1,12 @@
+[
+  {
+    "id": "POL-004",
+    "title": "Service desk automation is read-only",
+    "text": "Automated agents may read tickets, knowledge-base articles and diagnostics. Restarts, rollbacks, scaling and configuration changes need an approved change request and are performed by a human."
+  },
+  {
+    "id": "POL-011",
+    "title": "Synthetic data only in labs",
+    "text": "Lab environments use synthetic tickets, articles and deployments. Do not paste production data into lab agents."
+  }
+]

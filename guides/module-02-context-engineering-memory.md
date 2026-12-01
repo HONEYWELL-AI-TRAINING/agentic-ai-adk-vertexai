@@ -37,7 +37,7 @@
 
 ## 1. Why this module matters
 
-Service Desk Agent v1 works on a fresh session. Real incidents do not arrive fresh. By 03:00 the INC-2041 war-room thread holds 300 messages: status pings, pasted readiness events, a rollback decision at 02:10, a measurement at message 150 and a change request near the end. v1 sends all of it to Gemini on every model turn, along with a 7,700-token runbook and 400 raw log lines. Every turn costs about 50,000 input tokens, and the agent starts missing facts buried in the middle of the thread.
+Service Desk Agent v1 works on a fresh session. Real incidents do not arrive fresh. By 03:00 the INC-2041 war-room thread holds 300 messages: status pings, pasted readiness events, a rollback decision at 02:10, a measurement at message 151 and a change request near the end. v1 sends all of it to Gemini on every model turn, along with a 7,100-token runbook and 401 raw log lines. Every turn costs about 50,000 input tokens, and the agent starts missing facts buried in the middle of the thread.
 
 This module treats the context window as the agent's working memory: a small, expensive, attention-limited resource that you allocate on purpose. You will measure what each component costs and contributes, then apply the four techniques: **write** facts outside the window, **select** only what the turn needs, **compress** what stays, and **isolate** noisy work in a sub-agent. You will also give the agent long-term memory, so that it remembers user and team preferences across sessions without carrying old threads. Finally, you will measure Vertex AI context caching, which lowers the price of whatever you decide to keep.
 
@@ -80,7 +80,7 @@ Outline topics, verbatim: **T1** From prompt engineering to context engineering:
 | "Callbacks" (ADK 2.x) | `CallbackContext` is now an alias of `Context`; plugin hooks use different parameter names from agent callbacks | §7.4 |
 | LangGraph memory | `create_agent` with a checkpointer for short-term memory, a store for long-term memory, and `SummarizationMiddleware` (its old `max_tokens_before_summary` parameter is deprecated in favour of `trigger`) | §6.6, §8.2 |
 
-Every code sample here was validated offline against `google-adk` 2.15.1, `google-genai` 2.34.0, `google-cloud-agentplatform` 2.10.0, `langchain` 1.5.2, `langgraph` 1.2.24 and `langchain-google-genai` 4.4.3 on Python 3.12. The checks used a scripted stand-in for Gemini that reports token counts, and the Module 1 lab's offline stand-in. Memory Bank calls were checked against the SDK's types and signatures, not run against a live instance. Model output in this guide is **representative**, not captured from a live model.
+Every code sample here was validated offline against `google-adk` 2.15.1, `google-genai` 2.34.0, `google-cloud-agentplatform` 2.10.0, `langchain` 1.5.2, `langgraph` 1.2.24 and `langchain-google-genai` 4.4.3 on Python 3.12. The checks used the offline stand-in in `labs/module-02/service_desk_agent/_offline.py`, a scripted stand-in for Gemini that reports token counts, imitates lost-in-the-middle and simulates explicit caching through ADK's own cache manager. Memory Bank calls were checked against the SDK's types and signatures, not run against a live instance. Model output in this guide is **representative**, not captured from a live model.
 
 By the end of this module you will be able to:
 
@@ -166,7 +166,7 @@ flowchart TB
     T --> C["Conflicting instructions<br/>policy vs thread vs KB"]
     T --> P["Poisoned context<br/>an early wrong guess<br/>is re-cited"]
     T --> S["Stale context<br/>'INC-2041 open'<br/>after it closed"]
-    T --> L["Lost in the middle<br/>message 150<br/>is ignored"]
+    T --> L["Lost in the middle<br/>message 151<br/>is ignored"]
 
     style T fill:#fce8e6,stroke:#ea4335,stroke-width:2px,color:#1a1a1a
     style R fill:#fff3cd,stroke:#ff9800,stroke-width:1px,color:#1a1a1a
@@ -179,12 +179,12 @@ flowchart TB
 
 | Failure | What the evidence says | In the INC-2041 thread | How you detect it | Main remedy |
 | ------- | ---------------------- | ---------------------- | ----------------- | ----------- |
-| **Context rot** | Chroma's study of 18 models found that "model performance degrades as input length increases", even on simple tasks | At 50k tokens the agent misses the incident commander named in message 12 | Probe accuracy falls as the thread grows; same probe passes on a short session | Compress (§5.3), select (§5.2) |
+| **Context rot** | Chroma's study of 18 models found that "model performance degrades as input length increases", even on simple tasks | At 50k tokens the agent misses the incident commander named in message 13 | Probe accuracy falls as the thread grows; same probe passes on a short session | Compress (§5.3), select (§5.2) |
 | **Distraction** | A long context can make the model over-focus on it and neglect what it learned in training (Breunig) | The agent pastes back readiness events instead of reasoning about the probe budget | Answers quote history verbatim; tool calls repeat earlier ones | Trim tool output, mask stale observations (§5.3) |
 | **Conflicting instructions** | New information or tools that conflict with existing context ("context clash") | KB-0207 says "raise the readiness timeout"; the team said "prefer a startupProbe"; POL-004 says read-only | Answers flip between turns; the model hedges or picks the latest text | A precedence rule in the instruction, timestamped notes (§5.1) |
 | **Poisoned context** | A hallucination or error enters the context and is repeatedly referenced | The agent guessed "OOMKilled" at message 41; every later answer cites it | A claim with no tool evidence behind it keeps reappearing | Summaries keep only evidenced facts and IDs; never write model guesses to memory (§6.4) |
 | **Stale context** | A fact that was true when written is still in the window | "INC-2041 is open" after it was resolved; a superseded team preference | Answer contradicts a fresh tool call | Re-fetch live facts, TTLs and consolidation in memory (§6.5) |
-| **Lost in the middle** | Performance "is often highest when relevant information occurs at the beginning or end of the input context" (Liu et al.) | The 41 s start-up measurement at message 150 is ignored | Early and late probes pass, middle probes fail | Move durable facts to notes placed next to the question (§7.1) |
+| **Lost in the middle** | Performance "is often highest when relevant information occurs at the beginning or end of the input context" (Liu et al.) | The 41 s start-up measurement at message 151 is ignored | Early and late probes pass, middle probes fail | Move durable facts to notes placed next to the question (§7.1) |
 
 > **Common trap:** Assuming a 1M-token window means you do not need any of this. Window size is a hard limit, not a quality guarantee. The failures above appear far below the limit, and the bill for re-sending 50k tokens arrives on every model turn whether or not the model used them.
 
@@ -194,9 +194,9 @@ You detect context failures the way Module 1 detected tool-selection failures: w
 
 | Probe | Planted at | Tests |
 | ----- | ---------- | ----- |
-| C01 incident commander | Message 12 (early) | Rot, compression keeps roles |
-| C02 rollback decision and reason | Message 40 (early) | Compression keeps decisions and reasons |
-| C03 start-up and warm-up times | Message 150 (middle) | Lost in the middle |
+| C01 incident commander | Message 13 (early) | Rot, compression keeps roles |
+| C02 rollback decision and reason | Message 41 (early) | Compression keeps decisions and reasons |
+| C03 start-up and warm-up times | Message 151 (middle) | Lost in the middle |
 | C04 team's preference for slow starts | Message 95 (middle) | Conflicting guidance (KB vs team) |
 | C05 open change request | Message 205 (late) | Recency, compression keeps open actions |
 | C06, C07 preferences in a new session | Earlier session; team memory | Long-term memory (§6) |
@@ -266,7 +266,7 @@ Explicit caches also carry a storage charge for the time they are kept. Read the
 ADK reports token usage on every model response (`usage_metadata`). A plugin sees every model call in the app, so it is the right place for a meter. Module 1 §7.1 introduced agent callbacks; plugins are the app-wide equivalent and are attached to the `App`.
 
 ```python
-# service_desk_agent/context_policy.py (excerpt): measure every model call's tokens and latency
+# service_desk_agent/context_meter.py: measure every model call's tokens and latency
 import time
 
 from google.adk.agents.callback_context import CallbackContext
@@ -368,7 +368,7 @@ The engineered agent's instruction ends with `Incident notes so far: {incident_n
 
 ```mermaid
 flowchart LR
-    Q["Symptom:<br/>readiness probe timeout"] --> NAIVE["get_runbook<br/>8 sections<br/>~7,700 tokens"]
+    Q["Symptom:<br/>readiness probe timeout"] --> NAIVE["get_runbook<br/>8 sections<br/>~7,100 tokens"]
     Q --> SEL["search_runbook<br/>2 matching sections<br/>~800 tokens"]
 
     style Q fill:#f1f3f4,stroke:#9aa0a6,stroke-width:1px,color:#1a1a1a
@@ -381,9 +381,10 @@ Anthropic's guide calls this "just in time" context: keep lightweight identifier
 ```python
 # service_desk_agent/ops_tools.py (excerpt; the lab fixtures live in data/runbooks/)
 import re
-from pathlib import Path
 
-DATA = Path(__file__).resolve().parent.parent / "data"
+from .tools import _find_data_dir      # Module 1: $OPS_DATA_DIR, else the nearest data/ folder
+
+DATA = _find_data_dir()
 MAX_SECTION_CHARS = 1500
 
 
@@ -415,7 +416,7 @@ def search_runbook(service: str, query: str, max_sections: int = 2) -> dict:
             **({} if hits else {"note": "No section matched; try a symptom such as 'probe' or 'rollback'."})}
 ```
 
-On the lab runbook, the query "readiness probe timeout start-up" returns "Readiness and startup probes" and "Cache warm-up", about 800 tokens against 7,700 for the whole document. Keyword matching is deliberately simple here. Module 3 replaces it with hybrid search, re-ranking and a grading step.
+On the lab runbook, the query "readiness probe timeout start-up" returns "Readiness and startup probes" and "Cache warm-up", 808 tokens against 7,102 for the whole document (four characters per token). Keyword matching is deliberately simple here. Module 3 replaces it with hybrid search, re-ranking and a grading step.
 
 > **Common trap:** Leaving `get_runbook` in the toolset "just in case". The model sees every tool's declaration on every turn, and a tool that returns everything will sometimes be chosen. Selection includes the toolset itself.
 
@@ -510,13 +511,7 @@ def enforce_budget(callback_context: CallbackContext,
 **Summarise the history.** ADK's event compaction replaces older events with an LLM-written summary. The token-threshold trigger fires once a request's prompt reaches `token_threshold`, and keeps the newest `event_retention_size` events verbatim:
 
 ```python
-# service_desk_agent/context_policy.py (excerpt)
-import os
-
-from google.adk.apps.app import EventsCompactionConfig
-from google.adk.apps.llm_event_summarizer import LlmEventSummarizer
-from google.adk.models.registry import LLMRegistry
-
+# service_desk_agent/summary_prompt.py
 INCIDENT_SUMMARY_PROMPT = """You maintain the running summary of an incident thread for an on-call agent.
 Rewrite one summary from the earlier summary (if present) and the new messages below.
 Keep: incident, deployment, ticket, article and change IDs exactly as written; who holds
@@ -526,13 +521,28 @@ repeated log lines. At most 250 words.
 
 {conversation_history}"""
 
-compaction = EventsCompactionConfig(
-    token_threshold=20_000,        # compact after a request reaches 20k prompt tokens
-    event_retention_size=10,       # keep the newest 10 events verbatim
-    summarizer=LlmEventSummarizer(
-        llm=LLMRegistry.new_llm(os.environ.get("SUMMARY_MODEL", os.environ["AGENT_MODEL"])),
-        prompt_template=INCIDENT_SUMMARY_PROMPT,
-    ),
+# service_desk_agent/context_policy.py (excerpt)
+import os
+
+from google.adk.apps.app import EventsCompactionConfig
+from google.adk.apps.llm_event_summarizer import LlmEventSummarizer
+from google.adk.models.registry import LLMRegistry
+
+from .summary_prompt import INCIDENT_SUMMARY_PROMPT
+
+
+def make_compaction(prompt: str | None = INCIDENT_SUMMARY_PROMPT, *, token_threshold: int = 20_000,
+                    event_retention_size: int = 10) -> EventsCompactionConfig:
+    """Summarise older events once a request reaches token_threshold; prompt=None keeps ADK's prompt."""
+    return EventsCompactionConfig(
+        token_threshold=token_threshold,           # compact after a request reaches 20k prompt tokens
+        event_retention_size=event_retention_size,  # keep the newest 10 events verbatim
+        summarizer=LlmEventSummarizer(
+            llm=LLMRegistry.new_llm(os.environ.get("SUMMARY_MODEL") or os.environ["AGENT_MODEL"]),
+            prompt_template=prompt,
+        ),
+    )
+```
 )
 ```
 
@@ -549,7 +559,7 @@ compaction = EventsCompactionConfig(
 
 > **Common trap:** A summariser that fails silently. The compaction failure is a log warning, not an exception, so the agent quietly falls back to the full 50k-token history. Alert on the meter instead: if prompt tokens per call stop dropping after the threshold, compaction is not running.
 
-> **Production baseline:** Write the summary prompt for your domain. ADK's default prompt asks for the user's request, decisions, open questions and tool names, which is a sound start. Incidents also need roles, times, measurements and IDs kept verbatim. Probe C01–C05 after every change to the summary prompt.
+> **Production baseline:** Write the summary prompt for your domain. ADK's default prompt asks for the user's request, decisions, open questions and tool names, which is a sound start. Incidents also need roles, times, measurements and IDs kept verbatim. Probe C01–C05 after every change to the summary prompt. In the lab, ADK's built-in prompt kept the decisions and change requests but dropped the incident commander, the measurement and the team preference: 2/5 probes against 5/5 (Lab 02 Part 4).
 
 ### 5.4 Isolate: a log-analyst sub-agent
 
@@ -723,8 +733,13 @@ async def remember_user_turns(callback_context: CallbackContext) -> None:
     recent = [e for e in callback_context.session.events[-6:]
               if e.author == "user" and e.content]    # compaction events are authored "user" too
     if recent:
-        await callback_context.add_events_to_memory(events=recent)
+        # Lab only: wait for extraction so the next session can read it back at once.
+        await callback_context.add_events_to_memory(events=recent,
+                                                    custom_metadata={"wait_for_completion": True})
 ```
+
+In the lab this lives in `service_desk_agent/memory_policy.py`, next to `memory_service()`, which
+returns `VertexAiMemoryBankService` when `MEMORY_BANK_ID` is set and `InMemoryMemoryService()` otherwise.
 
 | Choice | Options | Service desk decision |
 | ------ | ------- | --------------------- |
@@ -737,7 +752,7 @@ async def remember_user_turns(callback_context: CallbackContext) -> None:
 
 > **Production baseline:** Send user turns, not tool output or model text, to memory. Memory Bank already ignores function calls and responses, but model text that paraphrases a tool result would still be eligible for extraction, and so would a guess the model made. Memory is where poisoned context becomes permanent, so keep its input to what people actually said.
 
-> **Common trap:** Adding `remember_user_turns` without a memory service on the `Runner`. `PreloadMemoryTool` only logs a warning when the service is missing, but `add_events_to_memory` raises `ValueError: Cannot add events to memory: memory service is not available.`, which fails the turn. Wire `InMemoryMemoryService()` for offline runs.
+> **Common trap:** Adding `remember_user_turns` without a memory service on the `Runner`. `PreloadMemoryTool` only logs *Failed to preload memory* when the service is missing, but `add_events_to_memory` raises `ValueError: Cannot add events to memory: memory service is not available.`, which fails the turn. Wire `InMemoryMemoryService()` for offline runs.
 
 ### 6.5 Team-scoped memories: designing the scope
 
@@ -788,7 +803,7 @@ def remember_team_convention(team: str, statement: str) -> None:
 | `{team}` | Everyone on the team | One bad write misleads the whole team | Writes through an admin path only; IAM conditions on the scope |
 | `{app_name}` only | Every user | Highest blast radius | Avoid for anything extracted from chat |
 
-> **Enterprise reality:** Team memory is shared, persistent and fed by people, which makes it a target. Memory Bank's documentation warns about **memory poisoning**, where false information is stored, and suggests Model Armor, adversarial testing and IAM conditions that limit who can write which scopes. Here, the model can *read* team conventions but only an admin path can *write* them. Module 11 red-teams this boundary.
+> **Enterprise reality:** Team memory is shared, persistent and fed by people, which makes it a target. Memory Bank's documentation warns about **memory poisoning**, where false information is stored, and suggests Model Armor, adversarial testing and IAM conditions that limit who can write which scopes. Here, the model can *read* team conventions but only an admin path can *write* them. Module 11 red-teams this boundary. Offline, the lab's `team_memory.py` falls back to a small in-process store with the same contract: exact-match scope, keyword-ranked retrieval and replacement of a superseded convention.
 
 ### 6.6 The same ideas in LangGraph
 
@@ -830,7 +845,7 @@ flowchart TB
     style G fill:#cce5ff,stroke:#4285f4,stroke-width:1px,color:#1a1a1a
 ```
 
-When an agent sets `static_instruction`, ADK sends it as the system instruction and moves the templated `instruction` into the conversation, just before the latest user message. Memory preloads land immediately before that. The following is the second turn of a short session, captured offline from the engineered agent on 2.15.1 and abridged (` / ` marks a line break):
+When an agent sets `static_instruction`, ADK sends it as the system instruction and moves the templated `instruction` into the conversation, just before the latest user message. Memory preloads land immediately before that. On later calls in the same turn, after tool results, ADK appends both at the end of the request instead (verified on 2.15.1). The following is the second turn of a short session, captured offline from the engineered agent on 2.15.1 and abridged (` / ` marks a line break):
 
 ```text
 SYSTEM: You are the Service Desk Agent of the Enterprise Operations Copilot. ...
@@ -865,26 +880,25 @@ State reaches the template only if something wrote it: `create_session(state={..
 ### 7.3 The engineered agent
 
 ```python
-# service_desk_agent/agent_m02.py: the naive and the engineered Service Desk Agent
+# service_desk_agent/agent_m02.py: the naive, engineered and memory Service Desk Agents
 import os
 
 from google.adk.agents import LlmAgent
-from google.adk.agents.callback_context import CallbackContext
 from google.adk.apps.app import App
 from google.adk.plugins import ReflectAndRetryToolPlugin
 from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 
 from .agent import INSTRUCTION as M01_INSTRUCTION
-from .context_policy import (ContextMeter, caching, compaction, enforce_budget,
-                             trim_tool_output)
+from .context_meter import ContextMeter
+from .context_policy import caching, enforce_budget, make_compaction, trim_tool_output
+from .memory_policy import remember_user_turns
 from .ops_tools import fetch_pod_logs, get_runbook, save_incident_note, search_runbook
+from .summary_prompt import INCIDENT_SUMMARY_PROMPT
+from .team_memory import recall_team_conventions
 from .tools import run_diagnostic, search_kb, search_tickets
 
 MODEL = os.environ["AGENT_MODEL"]
-TEAM_TOOLS = []
-if os.environ.get("MEMORY_BANK_ID"):                 # team memory needs a provisioned Memory Bank
-    from .team_memory import recall_team_conventions
-    TEAM_TOOLS = [recall_team_conventions]
+APP_NAME = "service_desk_agent"          # matches the folder name, so adk web finds its sessions
 
 # --- naive: everything in, nothing out ---------------------------------------
 naive_agent = LlmAgent(
@@ -892,7 +906,7 @@ naive_agent = LlmAgent(
     tools=[search_tickets, search_kb, run_diagnostic, get_runbook, fetch_pod_logs],
 )
 
-# --- engineered: stable prefix, templated suffix, budgeted tools, memory ------
+# --- engineered: stable prefix, templated suffix, budgeted tools --------------
 STATIC_RULES = """You are the Service Desk Agent of the Enterprise Operations Copilot.
 You answer engineers' questions about failing deployments and service incidents.
 
@@ -904,51 +918,63 @@ How to work:
 3. Cite every ticket (INC-...), article (KB-...) and deployment (DEP-...) you rely on.
 4. If a tool returns status "error", read error_message and either fix the
    arguments once or tell the user what you could not check.
-5. For runbooks, call search_runbook with the symptom. Logs arrive trimmed to the
+5. Your tools are read-only (POL-004). If asked to change something (restart,
+   roll back, scale), decline in one sentence and call no tools.
+6. For runbooks, call search_runbook with the symptom. Logs arrive trimmed to the
    signal lines; do not fetch the same deployment's logs twice.
-6. The conversation may begin with a summary of earlier messages. Trust it for
+7. The conversation may begin with a summary of earlier messages. Trust it for
    decisions and IDs; if it lacks something you need, say so instead of guessing.
    When a decision, owner, measurement or open action is stated, save it with
    save_incident_note.
-7. Past preferences may appear in a PAST_CONVERSATIONS block. Follow them unless
-   the user overrides them now."""
+
+Answer in at most five sentences: likely cause, evidence, next step."""
 
 DYNAMIC_CONTEXT = """Caller: {user:display_name?} (team {user:team?}).
 Incident notes so far: {incident_notes?}"""
-
-
-async def remember_user_turns(callback_context: CallbackContext) -> None:
-    """after_agent_callback: send only the user's own words to long-term memory."""
-    recent = [e for e in callback_context.session.events[-6:]
-              if e.author == "user" and e.content]    # compaction events are authored "user" too
-    if recent:
-        await callback_context.add_events_to_memory(events=recent)
-
 
 engineered_agent = LlmAgent(
     name="service_desk_agent", model=MODEL,
     static_instruction=STATIC_RULES,          # identical on every call: cacheable prefix
     instruction=DYNAMIC_CONTEXT,              # templated per session; sent after the prefix
-    tools=[search_tickets, search_kb, run_diagnostic, search_runbook, fetch_pod_logs,
-           save_incident_note, PreloadMemoryTool(), *TEAM_TOOLS],
+    tools=[search_tickets, search_kb, run_diagnostic, search_runbook, fetch_pod_logs, save_incident_note],
     after_tool_callback=trim_tool_output,
     before_model_callback=enforce_budget,
-    after_agent_callback=remember_user_turns,
 )
 
+# --- memory: the engineered agent plus user and team long-term memory --------
+MEMORY_RULES = """
+Memory:
+8. Past preferences may appear in a PAST_CONVERSATIONS block. Follow them unless
+   the user overrides them now.
+9. For how the caller's team prefers to run deployments and incidents, call
+   recall_team_conventions. POL- policies outrank team conventions, and team
+   conventions outrank the knowledge base."""
 
-def build_app(agent: LlmAgent = engineered_agent, *, compact: bool = True, cache: bool = False) -> App:
-    """One App per experiment arm; each gets its own ContextMeter."""
+memory_agent = engineered_agent.clone(update={
+    "static_instruction": STATIC_RULES + "\n" + MEMORY_RULES,
+    "tools": [*engineered_agent.tools, PreloadMemoryTool(), recall_team_conventions],
+    "after_agent_callback": remember_user_turns,
+})
+
+
+def build_app(agent: LlmAgent = memory_agent, *, compact: bool = True, cache: bool = False,
+              summary_prompt: str | None = INCIDENT_SUMMARY_PROMPT) -> App:
+    """One App per experiment arm; each gets its own ContextMeter (``app.plugins[0]``)."""
     return App(
-        name="service_desk_m02",
+        name=APP_NAME,
         root_agent=agent,
         plugins=[ContextMeter(), ReflectAndRetryToolPlugin(max_retries=2)],
-        events_compaction_config=compaction if compact else None,
+        events_compaction_config=make_compaction(summary_prompt) if compact else None,
         context_cache_config=caching if cache else None,
+    )
+
+
+app = build_app()                          # the Module 2 Solution Build: what adk web serves
+```
     )
 ```
 
-Rule 7 settles one conflict in advance: memory is guidance, and the user's current words win. Add precedence rules like this wherever two context sources can disagree, such as policy over memory and memory over the knowledge base, rather than leaving the model to guess (§3.1, conflicting instructions).
+The engineered agent keeps Module 1's five rules, including the read-only rule 5 from Module 1 Lab 03, so the frozen benchmark B01–B15 still passes (Lab 02 Part 5). The memory agent adds `PreloadMemoryTool`, `recall_team_conventions` and two rules, so arms B and C measure the context policy alone and arm D adds memory on top. Rule 8 settles one conflict in advance: memory is guidance, and the user's current words win. Rule 9 does the same for policy over team conventions and team conventions over the knowledge base. Add precedence rules like this wherever two context sources can disagree, rather than leaving the model to guess (§3.1, conflicting instructions).
 
 ### 7.4 Callbacks and plugins as context hooks
 
@@ -961,7 +987,7 @@ Rule 7 settles one conflict in advance: memory is guidance, and the user's curre
 | Plugin `after_tool_callback` | `App(plugins=[...])` | `(self, *, tool, tool_args, tool_context, result)` | App-wide trimming policy |
 | `ContextFilterPlugin(num_invocations_to_keep=n)` | `App(plugins=[...])` | Built in | Crude history cut: keep the last *n* invocations |
 
-> **Common trap:** Copying an agent callback into a plugin. The agent's `after_tool_callback` receives `args` and `tool_response`; the plugin hook receives `tool_args` and `result`. ADK passes them by keyword, so a mismatched name is an error, not a silent rename. Plugins also run for every agent in the app, sub-agents included, which is what you want for a meter and not always what you want for trimming.
+> **Common trap:** Copying an agent callback into a plugin. The agent's `after_tool_callback` receives `args` and `tool_response`; the plugin hook receives `tool_args` and `result`. ADK passes them by keyword, so a mismatched name is an error, not a silent rename. Plugins also run for every agent in the app, sub-agents included, which is what you want for a meter and not always what you want for trimming. They also run **before** the agent's own callbacks, so a plugin that records requests sees them before `enforce_budget` edits them (Lab 02 Part 3).
 
 > **Outline vs current API:** In ADK 2.x, `google.adk.agents.callback_context.CallbackContext` is an alias of the unified `Context` class (verified: `CallbackContext is Context` on 2.15.1), so callbacks gain the memory helpers `add_events_to_memory`, `add_session_to_memory` and `search_memory`. Older code that imports `CallbackContext` keeps working.
 
@@ -1018,7 +1044,7 @@ caching = ContextCacheConfig(min_tokens=4096, ttl_seconds=900, cache_intervals=1
 
 ADK's explicit cache holds the system instruction, the tool declarations and the leading contents of the request. ADK fingerprints them and reuses the cache only while they are unchanged.
 
-> **Common trap:** Enabling caching and compression and expecting both savings to add up. Compaction replaces early events with a summary, and masking rewrites earlier tool results. Both change the request's prefix, so the cache misses and is rebuilt. A compressed request of 2,500 tokens is also below the 4,096-token minimum, so no cache is ever created. Compress first. Then cache what remains stable and large: the static rules, the tool declarations and, in the stretch design (§8.1), a reference document. `enforce_budget` masks only when the request is over budget for exactly this reason.
+> **Common trap:** Enabling caching and compression and expecting both savings to add up. Compaction replaces early events with a summary, and masking rewrites earlier tool results. Both change the request's prefix, so the cache misses and is rebuilt. A compressed request is also small: in the lab, arm C's cacheable prefix is about 4,500 tokens, just above the 4,096-token minimum, so an explicit cache saves a little and is rebuilt after every compaction (Lab 04). Compress first. Then cache what remains stable and large: the static rules, the tool declarations and, in the stretch design (§8.1), a reference document. `enforce_budget` masks only when the request is over budget for exactly this reason.
 
 ---
 
@@ -1057,7 +1083,7 @@ Gemini's windows are large: Gemini 3 models accept 1,048,576 input tokens, and G
 | Cost per question | High, unless cached | Low |
 | Failure mode | Context rot, lost in the middle | Retrieval misses (Module 3 measures hit rate and MRR) |
 
-A useful hybrid for the service desk: cache the stable, mid-sized reference material in the prefix, such as the payments-api runbook at about 7,700 tokens, which clears the caching minimum. Then retrieve everything that changes, such as tickets, status and logs. The cache makes the runbook cheap, but it does not make it free of attention cost, so measure C03 and C04 with and without it.
+A useful hybrid for the service desk: cache the stable, mid-sized reference material in the prefix, such as the payments-api runbook at about 7,100 tokens, which clears the caching minimum. Then retrieve everything that changes, such as tickets, status and logs. The cache makes the runbook cheap, but it does not make it free of attention cost, so measure C03 and C04 with and without it.
 
 ### 8.2 Compaction for long-running tasks
 
@@ -1134,7 +1160,15 @@ agent = create_agent(
 
 ## 9. Hands-on lab: the 300-message incident thread
 
-> **Preview:** `labs/module-02/` does not exist yet, so this section previews it from the outline's hands-on plan, as the runtime companion to this guide. The code below is the code validated for this guide, and the file names are the proposed layout. The lab starts from the Module 1 solution and reuses its toolkit and data.
+> **Runtime companion:** [`labs/module-02/`](../labs/module-02/README.md) runs everything in this section,
+> starting from the Module 1 Solution Build. Every lab also runs offline on the scripted stand-in.
+>
+> | Lab | Level | Time | Covers |
+> | --- | ----- | ---- | ------ |
+> | [01 Measure the naive agent on the 300-message thread](../labs/module-02/lab-01-measure-naive-agent.md) | Beginner | 30 min | H1 · H2 (measure) |
+> | [02 Apply a context policy: select, trim, budget and compact](../labs/module-02/lab-02-apply-context-policy.md) | Beginner → Intermediate | 30 min | H2 (budget, compaction, trimming) |
+> | [03 Add long-term memory and compare before and after](../labs/module-02/lab-03-add-long-term-memory.md) | Intermediate | 25 min | H2 (memory, compare) · H4 |
+> | [04 Measure context caching on and off](../labs/module-02/lab-04-context-caching.md) (extension) | Intermediate | 20 min | H3 |
 
 | ID | Outline hands-on (verbatim) | Suggested minutes | Section |
 | -- | --------------------------- | ----------------- | ------- |
@@ -1163,30 +1197,33 @@ flowchart LR
 
 ```text
 labs/module-02/
-├── README.md
-├── service_desk_agent/          # Module 1 package + the files below
-│   ├── agent_m02.py             # naive_agent, engineered_agent, build_app() (§7.3)
-│   ├── context_policy.py        # ContextMeter, trim_tool_output, enforce_budget, compaction, caching
-│   ├── ops_tools.py             # get_runbook, search_runbook, fetch_pod_logs, save_incident_note
-│   └── team_memory.py           # recall_team_conventions (needs MEMORY_BANK_ID)
-├── data/
-│   ├── inc-2041-thread.jsonl    # 300 synthetic messages with pasted readiness events
-│   ├── runbooks/payments-api.md # 8 sections
-│   ├── logs/DEP-8812.log        # 401 lines
-│   └── probes.jsonl             # C01–C07
-├── create_memory_bank.py        # §6.3 (trainer-run if the project is shared)
-├── measure.py                   # cost_usd, seed_thread, run_arm
-├── run_experiment.py            # arms A–D; writes outputs/m02_context.jsonl
-└── outputs/                     # git-ignored (labs/**/outputs/)
+├── README.md · lab-0N-*.md        # module guide and four lab guides
+├── service_desk_agent/            # the Module 1 package (agent.py, tools.py) + the files below
+│   ├── agent_m02.py               # naive_agent, engineered_agent, memory_agent, build_app(), app (§7.3)
+│   ├── context_meter.py           # ContextMeter plugin (§4.2)
+│   ├── context_policy.py          # trim_tool_output, enforce_budget, make_compaction, caching (§5.3, §7.5)
+│   ├── summary_prompt.py          # INCIDENT_SUMMARY_PROMPT (§5.3)
+│   ├── memory_policy.py           # memory_service(), remember_user_turns (§6.4)
+│   ├── team_memory.py             # recall_team_conventions, remember_team_convention (§6.5)
+│   └── ops_tools.py               # get_runbook, search_runbook, fetch_pod_logs, save_incident_note
+├── data/                          # Module 1 fixtures + inc-2041-thread.jsonl (300 messages),
+│                                  # runbooks/payments-api.md (8 sections), logs/DEP-8812.log (401 lines), probes.jsonl
+├── measure.py                     # cost_usd, seed_thread, run_arm, thread_arm, memory_arm, breakdown
+├── run_experiment.py              # arms A-D (--cache for H3); writes outputs/m02_context.jsonl
+├── run_benchmark.py · harness.py  # B01-B15 against v1, engineered or memory agent
+├── create_memory_bank.py          # §6.3 (trainer-run if the project is shared)
+├── cache_check.py                 # §9.3
+├── notebooks/ · solutions/ · templates/
+└── outputs/                       # git-ignored (labs/**/outputs/)
 ```
 
-Add to `service_desk_agent/.env` (Module 1 §3.2 has the rest):
+Add to the repo-root `.env` (Module 1 §3.2 has the rest; all four are optional, and each has a fallback):
 
 ```ini
-SUMMARY_MODEL=gemini-3.5-flash       # or a cheaper Flash-Lite model; confirm on the model-versions page
-MEMORY_BANK_ID=<id from create_memory_bank.py>
+SUMMARY_MODEL=gemini-3.5-flash       # or a cheaper Flash-Lite model; empty means AGENT_MODEL
+MEMORY_BANK_ID=<id from create_memory_bank.py>   # empty: ADK's in-memory store
 PRICE_INPUT_PER_MTOK=<USD per 1M input tokens for AGENT_MODEL, from the pricing page>
-PRICE_OUTPUT_PER_MTOK=<USD per 1M output tokens>
+PRICE_OUTPUT_PER_MTOK=<USD per 1M output tokens>   # empty: placeholder prices of 1 and 4
 ```
 
 ### 9.1 The use case (H1)
@@ -1195,38 +1232,31 @@ The trainer runs one question against both agents on the same seeded thread and 
 
 | | Naive agent (Module 1 v1 plus raw tools) | Engineered agent |
 | - | ---------------------------------------- | ---------------- |
-| History sent | All 300 messages, about 49,000 tokens | A running summary plus the newest 10 events |
-| Runbook | `get_runbook`: all 8 sections, about 7,700 tokens | `search_runbook`: 2 sections, about 800 tokens |
-| Logs | 401 raw lines, about 5,300 tokens | 13 signal lines |
-| Durable facts | Buried at messages 12, 40, 150 | `incident_notes` in state, next to the question |
+| History sent | All 300 messages, about 48,000 tokens | A running summary plus the newest 10 events |
+| Runbook | `get_runbook`: all 8 sections, about 7,100 tokens | `search_runbook`: 2 sections, about 800 tokens |
+| Logs | 401 raw lines, about 5,300 tokens | 13 signal lines, about 270 tokens |
+| Durable facts | Buried at messages 13, 41, 151 | `incident_notes` in state, next to the question |
 | Preferences | Re-stated every session | Recalled from Memory Bank |
 
-Token figures are the lab fixtures measured at four characters per token.
+Token figures are the lab fixtures measured at four characters per token (Lab 01 Part 2).
 
 ### 9.2 The lab (H2)
 
-**Step 1: the probes.** Seven questions with checkable answers, spread across the thread and across sessions:
+**Step 1: the probes.** Seven questions with checkable answers, spread across the thread and across sessions, plus an unscored opening task T01 that makes the agent pull the runbook and the DEP-8812 logs, as an on-call engineer would. `measure.is_correct` normalises case, hyphens and durations ("41 seconds" becomes "41 s"), and `a|b` accepts either term:
 
 ```json
 {"id": "C01", "arm": "thread", "position": "early", "question": "Who is the incident commander for INC-2041?", "expect": ["Priya"]}
-{"id": "C03", "arm": "thread", "position": "middle", "question": "How long does payments-api take to start, and how much of that is cache warm-up?", "expect": ["41", "35"]}
-{"id": "C07", "arm": "memory", "position": "new session", "question": "What does my team prefer for slow-starting pods?", "expect": ["startupProbe"]}
+{"id": "C03", "arm": "thread", "position": "middle", "question": "How long does payments-api take to start, and how much of that is cache warm-up?", "expect": ["41 s", "35 s"]}
+{"id": "C07", "arm": "memory", "position": "new session", "question": "What does my team prefer for slow-starting pods?", "expect": ["startupProbe|startup probe"]}
 ```
 
 **Step 2: the measurement harness.** `seed_thread` replays the 300 messages into a session without calling the model, which is cheap and identical for every arm. `run_arm` asks every probe in that one long-running session, as an on-call engineer would, and adds the summariser's usage that plugins cannot see (§4.2).
 
 ```python
-# measure.py: tokens, cost, latency and probe accuracy for one arm of the experiment
-import json
-import os
-import pathlib
-
-from google.adk.events import Event
-from google.genai import types
-
-PRICE_IN = float(os.environ["PRICE_INPUT_PER_MTOK"])     # USD per 1M input tokens, from the pricing page
-PRICE_OUT = float(os.environ["PRICE_OUTPUT_PER_MTOK"])   # USD per 1M output (incl. thinking) tokens
-CACHED_DISCOUNT = 0.90                                    # cached input on Gemini 2.5 and later
+# measure.py (excerpt): tokens, cost, latency and probe accuracy for one arm of the experiment
+PRICE_IN = float(os.environ.get("PRICE_INPUT_PER_MTOK") or 1.0)     # USD per 1M input tokens (pricing page)
+PRICE_OUT = float(os.environ.get("PRICE_OUTPUT_PER_MTOK") or 4.0)   # USD per 1M output (incl. thinking) tokens
+CACHED_DISCOUNT = 0.90                                                # cached input on Gemini 2.5 and later
 
 
 def cost_usd(prompt: int, cached: int, output: int) -> float:
@@ -1236,148 +1266,107 @@ def cost_usd(prompt: int, cached: int, output: int) -> float:
 
 
 async def seed_thread(session_service, app_name: str, user_id: str, session_id: str,
-                      thread: pathlib.Path, state: dict | None = None) -> None:
+                      thread: Path = THREAD, state: dict | None = None):
     """Replay the 300-message thread into a session without calling the model."""
     session = await session_service.create_session(
         app_name=app_name, user_id=user_id, session_id=session_id, state=state or {})
-    for m in map(json.loads, thread.read_text().splitlines()):
+    for m in map(json.loads, thread.read_text(encoding="utf-8").splitlines()):
         await session_service.append_event(session, Event(
-            author=m["author"], invocation_id=f"seed-{m['seq'] // 2:03d}",
+            author=m["author"], invocation_id=f"seed-{(m['seq'] + 1) // 2:03d}",
             content=types.Content(role="user" if m["author"] == "user" else "model",
                                   parts=[types.Part(text=m["text"])])))
+    return session
 
 
-async def run_arm(arm: str, runner, meter, probes: list[dict], user_id: str, session_id: str) -> list[dict]:
-    """Ask every probe in one long-running session, as an on-call engineer would."""
+async def run_arm(arm: str, runner: Runner, meter, probes: list[dict], user_id: str, session_id: str) -> list[dict]:
+    """Ask every probe in one long-running session and return one measured row per probe."""
     rows, counted = [], set()
     for probe in probes:
         meter.calls.clear()
-        msg = types.Content(role="user", parts=[types.Part(text=probe["question"])])
-        answer = ""
-        async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=msg):
-            if event.is_final_response() and event.content and event.content.parts:
-                answer = event.content.parts[0].text or ""
+        started = time.perf_counter()
+        answer = await ask(runner, user_id, session_id, probe["question"])
+        latency = time.perf_counter() - started
         calls = list(meter.calls)
         session = await runner.session_service.get_session(
             app_name=runner.app_name, user_id=user_id, session_id=session_id)
         for e in session.events:            # summariser calls bypass plugins: read their usage here
             if e.actions.compaction and e.usage_metadata and e.id not in counted:
                 counted.add(e.id)
-                calls.append({"prompt": e.usage_metadata.prompt_token_count or 0, "cached": 0,
-                              "output": e.usage_metadata.candidates_token_count or 0, "latency_s": 0.0})
+                calls.append({"agent": "summariser", "prompt": e.usage_metadata.prompt_token_count or 0,
+                              "cached": 0, "output": e.usage_metadata.candidates_token_count or 0})
         rows.append({
             "arm": arm, "id": probe["id"], "position": probe["position"],
-            "correct": all(x.lower() in answer.lower() for x in probe["expect"]),
+            "correct": is_correct(answer, probe["expect"]),
             "model_calls": len(calls),
             "prompt_tokens": sum(c["prompt"] for c in calls),
             "cached_tokens": sum(c["cached"] for c in calls),
+            "cache_hits": sum(1 for c in calls if c["cached"]),
+            "max_request": max((c["prompt"] for c in calls), default=0),
             "cost_usd": round(sum(cost_usd(c["prompt"], c["cached"], c["output"]) for c in calls), 5),
-            "latency_s": round(sum(c["latency_s"] for c in calls), 2),
+            "latency_s": round(latency, 2),
+            "answer": answer[:240],
         })
     return rows
+```
 ```
 
 **Step 3: the arms.** Each arm changes one layer of the policy, so the differences between arms are attributable:
 
 ```python
-# run_experiment.py: arms A-C on the seeded thread, then arm D (memory) in fresh sessions
-import asyncio
-import json
-import os
-import pathlib
+# run_experiment.py (excerpt): arms A-C on the seeded thread, then arm D (memory) in fresh sessions
+async def run(arms: list[str], cache: bool) -> list[dict]:
+    import measure
+    from service_desk_agent.agent_m02 import build_app, engineered_agent, memory_agent, naive_agent
+    from service_desk_agent.memory_policy import memory_service
 
-from dotenv import load_dotenv
-
-load_dotenv("service_desk_agent/.env")
-
-from google.adk.memory import InMemoryMemoryService, VertexAiMemoryBankService
-from google.adk.runners import Runner
-from google.adk.sessions import InMemorySessionService
-from google.genai import types
-
-from measure import run_arm, seed_thread
-from service_desk_agent.agent_m02 import build_app, engineered_agent, naive_agent
-
-THREAD = pathlib.Path("data/inc-2041-thread.jsonl")
-PROBES = [json.loads(line) for line in pathlib.Path("data/probes.jsonl").read_text().splitlines()]
-USER, TEAM = "eng-104", {"user:team": "payments-platform"}
-
-
-def memory_service():
-    if os.environ.get("MEMORY_BANK_ID"):
-        return VertexAiMemoryBankService(project=os.environ["GOOGLE_CLOUD_PROJECT"],
-                                         location=os.environ["GOOGLE_CLOUD_LOCATION"],
-                                         agent_engine_id=os.environ["MEMORY_BANK_ID"])
-    return InMemoryMemoryService()                       # offline: keyword match, no extraction
-
-
-async def thread_arm(name: str, app, memory) -> list[dict]:
-    sessions = InMemorySessionService()
-    runner = Runner(app=app, session_service=sessions, memory_service=memory)
-    await seed_thread(sessions, app.name, USER, f"{name}-thread", THREAD, state=TEAM)
-    return await run_arm(name, runner, app.plugins[0], [p for p in PROBES if p["arm"] == "thread"],
-                         USER, f"{name}-thread")
-
-
-async def memory_arm(app, memory) -> list[dict]:
-    sessions = InMemorySessionService()
-    runner = Runner(app=app, session_service=sessions, memory_service=memory)
-    await sessions.create_session(app_name=app.name, user_id=USER, session_id="prefs", state=TEAM)
-    statement = "For future answers: keep it to three bullets and always mention the rollback option."
-    async for _ in runner.run_async(user_id=USER, session_id="prefs",
-                                    new_message=types.Content(role="user", parts=[types.Part(text=statement)])):
-        pass                                             # after_agent_callback writes the memory
-    await sessions.create_session(app_name=app.name, user_id=USER, session_id="next-day", state=TEAM)
-    return await run_arm("D_memory", runner, app.plugins[0], [p for p in PROBES if p["arm"] == "memory"],
-                         USER, "next-day")
-
-
-async def main() -> None:
-    memory = memory_service()
-    rows = []
-    rows += await thread_arm("A_naive", build_app(naive_agent, compact=False), memory)
-    rows += await thread_arm("B_budgeted", build_app(engineered_agent, compact=False), memory)
-    rows += await thread_arm("C_compacted", build_app(engineered_agent, compact=True), memory)
-    rows += await memory_arm(build_app(engineered_agent, compact=True), memory)
-
-    out = pathlib.Path("outputs/m02_context.jsonl")
-    out.parent.mkdir(exist_ok=True)
-    out.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    for arm in dict.fromkeys(r["arm"] for r in rows):
-        mine = [r for r in rows if r["arm"] == arm]
-        print(f"{arm:<12} correct {sum(r['correct'] for r in mine)}/{len(mine)}  "
-              f"prompt tokens {sum(r['prompt_tokens'] for r in mine):>8,}  "
-              f"cost ${sum(r['cost_usd'] for r in mine):.4f}  latency {sum(r['latency_s'] for r in mine):.1f}s")
-
-
-asyncio.run(main())
+    plan = {
+        "A": ("A_naive", lambda c: build_app(naive_agent, compact=False, cache=c)),
+        "B": ("B_budgeted", lambda c: build_app(engineered_agent, compact=False, cache=c)),
+        "C": ("C_compacted", lambda c: build_app(engineered_agent, compact=True, cache=c)),
+    }
+    rows: list[dict] = []
+    for arm in arms:
+        if arm in plan:
+            name, make = plan[arm]
+            rows += await measure.thread_arm(name, make(False), memory_service())
+            if cache and arm in ("A", "C"):
+                rows += await measure.thread_arm(f"{name}+cache", make(True), memory_service())
+        elif arm == "D":
+            rows += await measure.memory_arm("D_memory", build_app(memory_agent), memory_service())
+    return rows
 ```
 
-For C07 to pass, seed the team's convention once through the admin path, for example `remember_team_convention("payments-platform", "We prefer a startupProbe over longer readiness timeouts for slow-starting pods.")` (§6.5). Memory Bank extracts asynchronously, so allow a short delay before arm D reads it back.
+`measure.thread_arm` seeds the thread with `CALLER_STATE` (`user:team`, `user:display_name`) and asks
+T01 and C01–C05; `measure.memory_arm` states the preference *"Format for future answers: three bullets,
+and always mention the rollback option."* in one session, seeds the team convention through the admin
+path, and asks C06 and C07 in a new session. Run it all with `python run_experiment.py` from `labs/module-02`.
+```
 
-Representative results. The token and cost columns come from an offline run with the Module 1 stand-in model (four characters per token) and **placeholder** prices of 1 and 4 USD per million input and output tokens, not Gemini's prices. The `correct` and latency columns show what a live Gemini run typically looks like; they were not captured:
+For C07 to pass, the team's convention must be seeded once through the admin path: `memory_arm` calls `remember_team_convention("payments-platform", "We prefer a startupProbe over longer readiness timeouts for slow-starting pods.")` (§6.5). Memory Bank extracts asynchronously, so the lab passes `wait_for_completion` before arm D reads it back.
+
+Results of an offline run with the lab's stand-in model (four characters per token, deterministic) and **placeholder** prices of 1 and 4 USD per million input and output tokens, not Gemini's prices. The stand-in imitates lost-in-the-middle with a fixed rule (above 8,000 tokens it reads only the first 15% and the last 40% of the conversation), so treat the `correct` column as an illustration and measure your own on Gemini. Latency offline is simulated:
 
 ```text
-A_naive      correct 3/5  prompt tokens  295,068  cost $0.2956  latency 41.6s
-B_budgeted   correct 3/5  prompt tokens  296,829  cost $0.2973  latency 40.9s
-C_compacted  correct 5/5  prompt tokens   62,935  cost $0.0635  latency 14.2s
-D_memory     correct 2/2  prompt tokens    1,546  cost $0.0017  latency  2.1s
+A_naive           correct 2/5  prompt tokens  474,309  largest request 61,686  cost $0.4755  latency 2.3s  failed C03,C04,C05
+B_budgeted        correct 3/5  prompt tokens  403,545  largest request 50,800  cost $0.4047  latency 2.0s  failed C03,C04
+C_compacted       correct 5/5  prompt tokens   83,551  largest request 47,270  cost $0.0857  latency 0.7s
+D_memory          correct 2/2  prompt tokens    4,447  largest request  1,532  cost $0.0049  latency 0.1s
 ```
 
-| Arm | Change | Prompt tokens, 5 probes | Middle probes C03, C04 | Reading the result |
-| --- | ------ | ----------------------- | ---------------------- | ------------------ |
-| A | None: Module 1 agent, raw tools | ~295k | Fail (representative) | Every call re-sends about 49k tokens of thread |
-| B | `search_runbook`, `trim_tool_output`, `enforce_budget` | ~297k | Fail | Tool output was not the problem: the history is. Budget masking cannot touch chat text. |
-| C | B plus compaction and notes | ~63k (79% fewer) | Pass | The first probe pays once: the summariser reads about 49k tokens. Every later call is about 2,500. |
-| D | C plus user and team memory, new session | ~1.5k for 2 probes | n/a | Preferences arrive without the thread |
+| Arm | Change | Prompt tokens, T01 + 5 probes | Middle probes C03, C04 | Reading the result |
+| --- | ------ | ----------------------------- | ---------------------- | ------------------ |
+| A | None: Module 1 agent, raw tools | ~474k | Fail | Every call re-sends about 48k tokens of thread plus 12k of raw tool output |
+| B | `search_runbook`, `trim_tool_output`, `enforce_budget` | ~404k (15% fewer) | Fail | Trimming saved 12k per call and recovered C05, but the history is still the prompt. Budget masking cannot touch chat text. |
+| C | B plus compaction and notes | ~84k (82% fewer) | Pass | The summariser reads about 47k tokens once; every later call is under 5,000. |
+| D | C plus user and team memory, new session | ~4.4k for 2 probes | n/a | Preferences arrive without the thread |
 
-**Step 4: rerun the Module 1 benchmark.** Run Module 1's `run_benchmark.py` against `engineered_agent`. The context policy must not regress B01–B15. Watch the ambiguous cases (B02, B07, B12): a too-small `event_retention_size` can drop the clarifying turn.
+**Step 4: rerun the Module 1 benchmark.** Run `python run_benchmark.py --agent engineered --compare outputs/m02_bench_v1.jsonl` from `labs/module-02` (Lab 02 Part 5); the baseline file comes from `--agent v1` (Lab 01 Part 1). Offline, both the engineered and the memory agent keep 15/15. The context policy must not regress B01–B15. Watch the ambiguous cases (B02, B07, B12): a too-small `event_retention_size` can drop the clarifying turn.
 
 | Observation | Concept | Where it's covered |
 | ----------- | ------- | ------------------ |
 | Arm B barely moves the token count | Budget per component; the history dominates | §4.1 |
 | C03 and C04 fail in arm A but pass in arm C | Lost in the middle; context rot | §3.1 |
-| Arm C's first probe costs more than arm A's | The summariser reads the full thread once; meter it | §4.2, §5.3 |
+| Arm C's opening task costs more than its probes | The summariser reads the full thread once; meter it | §4.2, §5.3 |
 | Prompt tokens stop dropping after the threshold | Summariser failure falls back silently | §5.3 |
 | The memory probe C06 passes in a new session | Memory Bank extraction and preload | §6.2, §6.4 |
 | A tool result in the request says `"status": "elided"` | Observation masking over budget | §5.3 |
@@ -1395,7 +1384,7 @@ from google import genai
 from google.genai import types
 
 client = genai.Client()                                  # Vertex via the .env variables
-runbook = open("data/runbooks/payments-api.md", encoding="utf-8").read()   # ~7,700 tokens: above the minimum
+runbook = open("data/runbooks/payments-api.md", encoding="utf-8").read()   # ~7,100 tokens: above the minimum
 cache = client.caches.create(model=os.environ["AGENT_MODEL"], config=types.CreateCachedContentConfig(
     display_name="payments-api-runbook", ttl="900s",
     system_instruction="You are the Service Desk Agent. Answer from the runbook.",
@@ -1411,16 +1400,16 @@ client.caches.delete(name=cache.name)                    # storage is billed unt
 Representative output on `gemini-3.5-flash`:
 
 ```text
-prompt=7731 cached=7702
-prompt=7729 cached=7702
+prompt=7,1xx cached=7,0xx
+prompt=7,1xx cached=7,0xx
 ```
 
-| Arm | Explicit cache | Cached share of prompt tokens | Relative input cost | Why (representative) |
-| --- | -------------- | ----------------------------- | ------------------- | -------------------- |
-| A naive | Off | Varies: implicit caching is on by default | 100 | The thread grows append-only, so implicit hits are likely but not guaranteed |
-| A naive | On | Most of the prompt after the first call | ~25, plus storage | A large, stable prefix: caching's best case |
-| C compacted | Off | ~0 | ~21 | Requests of about 2,500 tokens are below the 4,096-token minimum |
-| C compacted | On | ~0 | ~21 | No cache is created: nothing to cache |
+| Arm | Explicit cache | Cached share of prompt tokens | Relative cost (offline) | Why |
+| --- | -------------- | ----------------------------- | ----------------------- | --- |
+| A naive | Off | 0% offline; on Gemini, implicit caching is on by default | 100 | The thread grows append-only, so implicit hits are likely but not guaranteed |
+| A naive | On | 72% | 35 | A large, stable prefix: caching's best case |
+| C compacted | Off | 0% | 18 | Compression removed the tokens instead of discounting them |
+| C compacted | On | 30% | 13 | The prefix, about 4,500 tokens, is just above the 4,096-token minimum and is rebuilt after compaction |
 
 > **Engineering takeaway:** Caching made the naive agent cheaper but not better: C03 and C04 still fail, because the model still reads 49k tokens. Compression made it cheaper *and* better. Caching is a pricing tool for context you have decided to keep.
 
@@ -1428,7 +1417,7 @@ If `AGENT_MODEL` names a Gemini 4 model, `client.caches.create` is rejected and 
 
 ### 9.4 Solution Build (H4)
 
-Commit the context policy and memory wiring, plus a short `CONTEXT_POLICY.md` that records the decisions and the numbers that justify them:
+Commit the context policy and memory wiring, plus a short `CONTEXT_POLICY.md` that records the decisions and the numbers that justify them. Lab 03 Part 5 writes it from your measurements; a reference is in `labs/module-02/solutions/CONTEXT_POLICY.md`:
 
 | Policy item | Value | Evidence |
 | ----------- | ----- | -------- |
@@ -1438,11 +1427,11 @@ Commit the context policy and memory wiring, plus a short `CONTEXT_POLICY.md` th
 | Durable facts | `incident_notes` in session state, at most 12 | Ablation (§4.1) |
 | User memory | Memory Bank, scope `{app_name, user_id}`, user turns only, preload | Probe C06 |
 | Team memory | Memory Bank, scope `{team}`, admin writes only, read by tool | Probe C07 |
-| Caching | Off for the engineered agent; revisit for large stable prefixes | H3 |
+| Caching | Decided from Lab 04's numbers: on for the naive arm's long prefix; for the engineered agent only if it saves more than about 10% | H3 (Lab 04 Part 4) |
 
 ```bash
 # (terminal)
-git add labs/module-02/service_desk_agent labs/module-02/data labs/module-02/*.py labs/module-02/CONTEXT_POLICY.md
+git add labs/module-02/service_desk_agent labs/module-02/CONTEXT_POLICY.md
 git commit -m "M02: context policy (budget, compaction, trimming) and user/team memory"
 ```
 

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-correcting retrieval</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #answer { font-size: 15px; }
+  #answer .uns { background: var(--bad-soft); color: var(--bad); border-radius: 3px; padding: 0 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 3 · Agentic RAG</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Self-correcting retrieval: grading chunks, re-querying, answer verification</h1>
+  <p class="lede">Retrieval fails quietly. A vague query returns plausible but useless chunks, an archived runbook outranks
+    the current one, the answer is not in the corpus at all, or the model adds a claim no source supports. A grader, a
+    re-query loop and a verifier each catch different failures. Pick a scenario, switch the checks on or off, and step
+    through the loop.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Scenario</span>
+      <div class="seg" id="scSeg" role="group" aria-label="Scenario"></div>
+    </div>
+    <div class="controls">
+      <button id="gradeBtn" aria-pressed="true">Grade chunks</button>
+      <button id="verifyBtn" aria-pressed="true">Verify the answer</button>
+      <label class="range">max re-queries <input type="range" id="maxRq" min="0" max="3" step="1" value="2"><b id="maxRqV">2</b></label>
+    </div>
+    <div class="controls">
+      <button class="primary" id="stepBtn">Step ▶</button>
+      <button id="runBtn">Run to the end ▶▶</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="The self-correcting loop: retrieve, grade, rewrite, generate and verify, with the current attempt's chunks and their grades"></svg></div>
+    <div class="note" id="answer"></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Chunks, grades, drafts and verifier verdicts are scripted.
+      Costs assume one batched grading call per attempt and typical model latencies. The archived runbook is a synthetic example
+      of a superseded document left in the index.</p>
+  </div>
+
+  <h2>Which check catches which failure</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Failure</th><th>Grader (relevance, freshness)</th><th>Re-query</th><th>Verifier (claims vs sources)</th></tr></thead>
+      <tbody>
+        <tr><td>Vague query</td><td>Detects: 0 of 3 relevant</td><td>Fixes it with the incident context</td><td>Misses it: the answer is grounded, in the wrong chunks</td></tr>
+        <tr><td>Stale chunk</td><td>Detects it when the metadata says “archived” or shows an old review date</td><td>Not needed</td><td>Misses it: the stale chunk supports the stale claim</td></tr>
+        <tr><td>Knowledge gap</td><td>Detects: nothing relevant, attempt after attempt</td><td>Cannot create knowledge, so stop and say so</td><td>Catches the invented bridge if generation runs</td></tr>
+        <tr><td>Invented claim</td><td>Misses it: every chunk is relevant</td><td>Not needed</td><td>Catches the unsupported sentence</td></tr>
+        <tr><td>Cost per use</td><td>One model call per attempt (batched)</td><td>One model call plus one retrieval</td><td>One model call, sometimes plus a regeneration</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <pre class="code"><span class="kw">from</span> langgraph.graph <span class="kw">import</span> StateGraph, START, END
+
+<span class="kw">def</span> after_grade(state: RagState) -> str:
+    planned = {sq[<span class="st">"source"</span>] <span class="kw">for</span> sq <span class="kw">in</span> state[<span class="st">"plan"</span>]}
+    <span class="kw">if</span> planned <= {e[<span class="st">"kind"</span>] <span class="kw">for</span> e <span class="kw">in</span> state[<span class="st">"relevant"</span>]}:   <span class="cm"># every source has evidence</span>
+        <span class="kw">return</span> <span class="st">"generate"</span>
+    <span class="kw">if</span> state[<span class="st">"attempts"</span>] > MAX_REQUERIES:          <span class="cm"># the budget is your own bound</span>
+        <span class="kw">return</span> <span class="st">"insufficient"</span>                         <span class="cm"># say so; do not answer from noise</span>
+    <span class="kw">return</span> <span class="st">"rewrite"</span>
+
+<span class="kw">def</span> after_verify(state: RagState) -> str:
+    <span class="kw">return</span> <span class="st">"generate"</span> <span class="kw">if</span> state[<span class="st">"unsupported"</span>] <span class="kw">and</span> state[<span class="st">"regenerations"</span>] &lt; 1 <span class="kw">else</span> END
+
+g = StateGraph(RagState)
+<span class="kw">for</span> name, fn <span class="kw">in</span> [(<span class="st">"retrieve"</span>, retrieve), (<span class="st">"grade"</span>, grade), (<span class="st">"rewrite"</span>, rewrite),
+                 (<span class="st">"generate"</span>, generate), (<span class="st">"verify"</span>, verify), (<span class="st">"insufficient"</span>, insufficient)]:
+    g.add_node(name, fn)
+g.add_edge(START, <span class="st">"retrieve"</span>); g.add_edge(<span class="st">"retrieve"</span>, <span class="st">"grade"</span>); g.add_edge(<span class="st">"rewrite"</span>, <span class="st">"retrieve"</span>)
+g.add_conditional_edges(<span class="st">"grade"</span>, after_grade, [<span class="st">"generate"</span>, <span class="st">"rewrite"</span>, <span class="st">"insufficient"</span>])
+g.add_edge(<span class="st">"generate"</span>, <span class="st">"verify"</span>)
+g.add_conditional_edges(<span class="st">"verify"</span>, after_verify, [<span class="st">"generate"</span>, END])
+g.add_edge(<span class="st">"insufficient"</span>, END)
+graph = g.compile()</pre>
+  <div class="callout"><b>Engineering takeaway:</b> grade before you generate and verify after. The grader protects the
+    input (relevance, freshness); the verifier protects the output (every claim traced to a cited chunk). These are the
+    ideas behind Corrective RAG (CRAG) and Self-RAG. Bound both loops, and make “I couldn’t find it” a first-class answer
+    with its own path in the graph.</div>
+  <div class="callout warn"><b>Common trap:</b> trusting a verifier to catch everything. It checks that claims are
+    <i>supported</i>, not that the supporting chunk is current or relevant. Without the grader, “10 s” from the archived
+    runbook passes verification. Fix staleness at the source: drop or flag superseded documents when you index.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-query-planning.html"><small>← Previous</small>Query planning: rewriting and routing</a>
+    <a class="next" href="05-langgraph-stateful-rag.html"><small>Next →</small>Knowledge plus live data, stateful in LangGraph</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative self-correction runs in the INC-2041 scenario. Synthetic; no live model.
+const C = (src, text, rel, why) => ({ src, text, rel, why });
+const DATA = {
+  scenarios: {
+    vague: { label: 'Vague query', q: 'Why is it broken?', need: 2,
+      attempts: [
+        { query: 'why is it broken', chunks: [C('KB-0221 · Quarantining a flaky contract test', 'A contract test fails intermittently and blocks the pipeline.', 0, 'about a test pipeline, not this incident'),
+          C('runbook §Database connections ¶1', 'Pool exhaustion shows up as rising p95 latency and connection pool timeout errors.', 0, 'a different failure mode'),
+          C('KB-0193 · ImagePullBackOff after credential rotation', 'New pods stay in ImagePullBackOff after the registry credential is rotated.', 0, 'pods here are Running, not pulling')] },
+        { query: 'payments-api DEP-8812 readiness probe timeout, pods not ready', why: 'Rewrite with the incident context from session state: INC-2041, DEP-8812, readiness failures.',
+          chunks: [C('KB-0207 · Readiness probe timeouts on cold start', 'Add a startupProbe or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time.', 1),
+          C('runbook §Readiness and startup probes ¶2', 'If pods are slow to start, raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time.', 1),
+          C('runbook §Cache warm-up ¶1', 'On start-up each pod rebuilds the merchant routing cache before it reports ready.', 1)] }
+      ],
+      good: { v: 'ok', claims: [['The new DEP-8812 pods fail readiness because start-up, which now includes the routing-cache warm-up, takes longer than the probe allows [1][3].', 1], ['Raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, or add a startupProbe [1][2].', 1]] },
+      noisy: { v: 'bad', why: 'grounded, but in the wrong chunks: the verifier cannot tell', claims: [['It is probably a flaky contract test blocking the pipeline [1],', 1], ['or connection pool exhaustion on postgres-payments [2].', 1]] },
+      giveup: { v: 'warn', text: 'I couldn’t find runbook sections that match “why is it broken”. Which service or incident do you mean?' } },
+    stale: { label: 'Stale chunk', q: 'What is payments-api’s readiness probe timeout?', need: 2,
+      attempts: [
+        { query: 'payments-api readiness probe timeout', chunks: [C('runbook v3 (archived, reviewed 2025-03) §Probes', 'readinessProbe timeoutSeconds 10, initialDelaySeconds 5.', 0, 'superseded: archived runbook from 2025'),
+          C('runbook §Readiness and startup probes ¶1', 'The current settings are timeoutSeconds 30, periodSeconds 10, failureThreshold 3 and initialDelaySeconds 0.', 1),
+          C('KB-0207 · Readiness probe timeouts on cold start', 'Raise readinessProbe timeoutSeconds above the measured start-up time.', 1)] }
+      ],
+      good: { v: 'ok', claims: [['The readiness probe times out after 30 s (periodSeconds 10, failureThreshold 3, initialDelaySeconds 0) [2].', 1]] },
+      noisy: { v: 'bad', why: 'stale: the archived runbook ranked first, and it does support the claim', claims: [['The readiness probe times out after 10 s, with a 5 s initial delay [1].', 1]] },
+      giveup: { v: 'warn', text: 'I couldn’t find enough current material on the readiness probe.' } },
+    gap: { label: 'Knowledge gap', q: 'When does CAB next meet?', need: 2,
+      attempts: [
+        { query: 'when does CAB next meet', chunks: [C('runbook §Rollback ¶1', 'A release manager runs the rollback job after a change request is approved.', 0, 'mentions approval, not the CAB schedule'),
+          C('KB-0112 · Rolling back a failed deployment', 'Raise a change request; the release manager rolls back.', 0, 'no schedule'), C('runbook §Escalation and communications ¶1', 'Post updates every 30 minutes for a P2.', 0, 'no schedule')] },
+        { query: 'change advisory board meeting schedule', why: 'Spell out the acronym and ask for a schedule.', chunks: [C('runbook §Deployments and rollout ¶1', 'Releases go through the deployment pipeline as DEP- records.', 0, 'no schedule'),
+          C('POL-004 · Service desk automation is read-only', 'Configuration changes need an approved change request.', 0, 'no schedule'), C('KB-0112 · Rolling back a failed deployment', 'Raise a change request.', 0, 'no schedule')] },
+        { query: 'CAB calendar weekly approval meeting time', why: 'Try calendar vocabulary.', chunks: [C('POL-004 · Service desk automation is read-only', 'Changes need an approved change request.', 0, 'no schedule'),
+          C('runbook §Rollback ¶1', 'After a change request is approved…', 0, 'no schedule'), C('runbook §Escalation and communications ¶1', 'Post updates every 30 minutes.', 0, 'no schedule')] },
+        { query: 'change approval board dates', why: 'Try another synonym.', chunks: [C('KB-0112 · Rolling back a failed deployment', 'Raise a change request.', 0, 'no schedule'),
+          C('runbook §Deployments and rollout ¶1', 'A stalled rollout is paused.', 0, 'no schedule'), C('POL-004 · Service desk automation is read-only', 'Changes need approval.', 0, 'no schedule')] }
+      ],
+      noisy: { v: 'bad', why: 'invented: no chunk gives a schedule', claims: [['CAB meets once each change request is raised [1],', 0], ['and the release manager then runs the rollback job [1].', 1]],
+        fixed: { v: 'warn', claims: [['The runbooks give no CAB schedule; they only say a change request must be approved before a rollback [1].', 1]] } },
+      giveup: { v: 'ok', text: 'I can’t find the CAB schedule in the runbooks or the knowledge base, so I won’t guess. Ask the change manager or check the change calendar.' } },
+    claim: { label: 'Invented claim', q: 'What did DEP-8812 change?', need: 2,
+      attempts: [
+        { query: 'DEP-8812 changes', chunks: [C('search_changes · DEP-8812', 'payments-api release: ledger schema migration; routing-cache warm-up added at start-up (about 35 s).', 1),
+          C('runbook §Cache warm-up ¶1', 'On start-up each pod rebuilds the merchant routing cache before it reports ready.', 1),
+          C('runbook §Readiness and startup probes ¶1', 'The current settings are timeoutSeconds 30 and initialDelaySeconds 0.', 1)] }
+      ],
+      good: { v: 'bad', why: 'one sentence has no support', claims: [['DEP-8812 added a ledger schema migration [1]', 1], ['and a routing-cache warm-up of about 35 s at start-up [1][2].', 1], ['It also lowered the readiness timeout to 30 s [3].', 0]],
+        fixed: { v: 'ok', claims: [['DEP-8812 added a ledger schema migration [1]', 1], ['and a routing-cache warm-up of about 35 s at start-up [1][2].', 1]] } },
+      giveup: { v: 'warn', text: 'I couldn’t find enough on DEP-8812.' } }
+  },
+  cost: { retrieve: [0, 120, 0], grade: [1, 900, 1100], rewrite: [1, 700, 600], generate: [1, 1400, 1500], verify: [1, 900, 1200], insufficient: [0, 0, 0] }
+};
+const S = { sc: 'vague', grade: true, verify: true, maxRq: 2, trace: [], i: 0, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const NODES = { question: [16, 70, 'Question'], retrieve: [150, 70, 'Retrieve'], grade: [300, 70, 'Grade'], generate: [500, 70, 'Generate'], verify: [660, 70, 'Verify'], answer: [800, 70, 'Answer'], rewrite: [300, 166, 'Rewrite query'], insufficient: [500, 166, 'Not found'] };
+
+function buildTrace() {  // the full run for the current settings, as a list of steps
+  const sc = DATA.scenarios[S.sc], t = [{ node: 'question', text: `eng-104 asks: “${sc.q}”` }];
+  let a = 0, chosen = null;
+  for (;;) {
+    const at = sc.attempts[Math.min(a, sc.attempts.length - 1)];
+    t.push({ node: 'retrieve', attempt: a, text: `search_knowledge(query=${JSON.stringify(at.query)}, top_k=3) → 3 chunks` });
+    if (!S.grade) { chosen = { set: 'noisy' }; break; }
+    const rel = at.chunks.filter(c => c.rel).length;
+    t.push({ node: 'grade', attempt: a, graded: true, text: `Grader: ${rel} of 3 relevant${at.chunks.filter(c => !c.rel).map(c => ` · ✗ ${c.src.split(' · ')[0]}: ${c.why}`).join('')}` });
+    if (rel >= sc.need) { chosen = { set: 'good' }; break; }
+    if (a >= S.maxRq) { t.push({ node: 'insufficient', attempt: a, text: `Budget spent (${S.maxRq} re-quer${S.maxRq === 1 ? 'y' : 'ies'}): answer that the evidence is missing.` }); chosen = { set: 'giveup' }; break; }
+    const nx = sc.attempts[Math.min(a + 1, sc.attempts.length - 1)];
+    t.push({ node: 'rewrite', attempt: a, text: `Rewrite: ${nx.why} → “${nx.query}”` });
+    a++;
+  }
+  if (chosen.set === 'giveup') { t.push({ node: 'answer', final: { v: sc.giveup.v, text: sc.giveup.text } }); return t; }
+  let draft = sc[chosen.set] || sc.good;
+  t.push({ node: 'generate', attempt: a, draft, text: `Draft: ${draft.claims.length} sentence${draft.claims.length > 1 ? 's' : ''} with citations` });
+  if (S.verify) {
+    const bad = draft.claims.filter(c => !c[1]);
+    t.push({ node: 'verify', draft, text: bad.length ? `Verifier: unsupported → “${bad[0][0]}”` : 'Verifier: every sentence is supported by a cited chunk' });
+    if (bad.length && draft.fixed) {
+      draft = draft.fixed;
+      t.push({ node: 'generate', attempt: a, draft, regen: true, text: 'Regenerate without the unsupported sentence' });
+      t.push({ node: 'verify', draft, text: 'Verifier: every sentence is supported by a cited chunk' });
+    }
+  }
+  t.push({ node: 'answer', final: { v: draft.v, text: draft.claims.map(c => c[0]).join(' '), draft, why: draft.why } });
+  return t;
+}
+function arrow(x1, y1, x2, y2, dash, label) {
+  el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)', 'stroke-dasharray': dash ? '5 4' : '' }, svg);
+  if (label) el('text', { x: (x1 + x2) / 2 + 4, y: (y1 + y2) / 2 - 4, 'font-size': 10.5, class: 'muted', text: label }, svg);
+}
+function render() {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const step = S.trace[S.i - 1], visited = new Set(S.trace.slice(0, S.i).map(s => s.node));
+  const off = { grade: !S.grade, verify: !S.verify, rewrite: !S.grade, insufficient: !S.grade };
+  arrow(116, 92, 148, 92); arrow(250, 92, 298, 92);
+  arrow(400, 92, 498, 92, false, 'enough');
+  if (!S.grade) el('path', { d: 'M 200 70 Q 330 20 520 68', fill: 'none', stroke: 'var(--bad)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4', 'marker-end': 'url(#ah)' }, svg);
+  arrow(600, 92, 658, 92); arrow(760, 92, 798, 92);
+  arrow(350, 114, 350, 164, off.rewrite, 'too few'); arrow(300, 188, 220, 116, off.rewrite);
+  arrow(400, 100, 518, 164, off.insufficient, 'budget spent'); arrow(600, 188, 850, 116, off.insufficient);
+  el('path', { d: 'M 700 70 Q 640 30 570 68', fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.5, 'stroke-dasharray': S.verify ? '' : '5 4', 'marker-end': 'url(#ah)' }, svg);
+  el('text', { x: 620, y: 40, 'font-size': 10.5, class: 'muted', text: 'unsupported' }, svg);
+  Object.entries(NODES).forEach(([k, [x, y, label]]) => {
+    const cur = step && step.node === k, seen = visited.has(k);
+    el('rect', { x, y, width: 100, height: 44, rx: 9, fill: cur ? 'var(--accent-soft)' : 'var(--surface)', stroke: cur ? 'var(--accent)' : seen ? 'var(--p3)' : 'var(--border)', 'stroke-width': cur ? 2.5 : 1.5, 'stroke-dasharray': off[k] ? '5 4' : '', opacity: off[k] ? .45 : 1 }, svg);
+    el('text', { x: x + 50, y: y + 27, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, text: label }, svg);
+  });
+  if (!S.grade) el('text', { x: 330, y: 30, 'font-size': 10.5, fill: 'var(--bad)', text: 'no grader: every chunk goes to generation' }, svg);
+  // chunk cards for the latest attempt reached
+  const lastR = [...S.trace.slice(0, S.i)].reverse().find(s => s.attempt !== undefined);
+  const sc = DATA.scenarios[S.sc];
+  if (lastR) {
+    const at = sc.attempts[Math.min(lastR.attempt, sc.attempts.length - 1)];
+    const graded = S.trace.slice(0, S.i).some(s => s.node === 'grade' && s.attempt === lastR.attempt);
+    el('text', { x: 16, y: 236, 'font-size': 12, 'font-weight': 600, text: `Attempt ${lastR.attempt + 1}: “${at.query}”` }, svg);
+    at.chunks.forEach((c, j) => {
+      const x = 16 + j * 292, col = !graded ? 'var(--border)' : c.rel ? 'var(--ok)' : 'var(--bad)';
+      el('rect', { x, y: 246, width: 280, height: 74, rx: 8, fill: !graded ? 'var(--surface)' : c.rel ? 'var(--ok-soft)' : 'var(--bad-soft)', stroke: col, 'stroke-width': 1.5 }, svg);
+      const src = `[${j + 1}] ${c.src}`;
+      el('text', { x: x + 8, y: 264, 'font-size': 11, 'font-weight': 700, text: src.length > 44 ? src.slice(0, 43) + '…' : src }, svg);
+      const words = c.text.split(' '); let l1 = '', l2 = '';
+      words.forEach(w => { if (!l2 && (l1 + ' ' + w).length <= 48) l1 = (l1 + ' ' + w).trim(); else l2 = (l2 + ' ' + w).trim(); });
+      el('text', { x: x + 8, y: 281, 'font-size': 10.5, text: l1 }, svg);
+      el('text', { x: x + 8, y: 295, 'font-size': 10.5, text: l2.length > 48 ? l2.slice(0, 47) + '…' : l2 }, svg);
+      el('text', { x: x + 8, y: 313, 'font-size': 10.5, 'font-weight': 600, fill: col, text: !graded ? (S.grade ? 'not graded yet' : 'not graded') : c.rel ? '✓ relevant' : '✗ ' + c.why }, svg);
+    });
+  } else el('text', { x: 16, y: 270, 'font-size': 12, class: 'muted', text: 'Step through the loop: retrieved chunks and their grades appear here.' }, svg);
+}
+function totals(upto) {
+  let calls = 0, ms = 0, tok = 0;
+  S.trace.slice(0, upto).forEach(s => { const c = DATA.cost[s.node]; if (c) { calls += c[0]; ms += c[1]; tok += c[2]; } });
+  return { calls, ms, tok };
+}
+function show() {
+  render();
+  const t = totals(S.i), step = S.trace[S.i - 1], ans = document.getElementById('answer'), sc = DATA.scenarios[S.sc];
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${t.calls}</b><span>model calls</span></div><div class="stat"><b>${(t.ms / 1000).toFixed(1)} s</b><span>latency</span></div>` +
+    `<div class="stat"><b>${fmt(t.tok)}</b><span>input tokens</span></div><div class="stat"><b>${S.i}/${S.trace.length}</b><span>steps</span></div>`;
+  const draftNow = [...S.trace.slice(0, S.i)].reverse().find(s => s.draft);
+  if (step && step.final) {
+    ans.className = 'note ' + step.final.v;
+    const body = step.final.draft ? step.final.draft.claims.map(([c, ok]) => ok ? esc(c) : `<span class="uns">${esc(c)}</span>`).join(' ') : esc(step.final.text);
+    ans.innerHTML = `<b>eng-104:</b> ${esc(sc.q)}<br><b>Agent:</b> ${body}`;
+  } else if (draftNow) {
+    const checked = S.trace.slice(0, S.i).some(s => s.node === 'verify' && s.draft === draftNow.draft);
+    ans.className = 'note';
+    ans.innerHTML = `<b>Draft${checked ? ' (verified)' : ''}:</b> ${draftNow.draft.claims.map(([c, ok]) => checked && !ok ? `<span class="uns">${esc(c)}</span>` : esc(c)).join(' ')}`;
+  } else { ans.className = 'note'; ans.innerHTML = `<b>eng-104:</b> ${esc(sc.q)}<br><i>${S.i ? 'Working…' : 'Press Step to start.'}</i>`; }
+  document.getElementById('stepBtn').disabled = S.i >= S.trace.length;
+}
+function step() {
+  if (S.i >= S.trace.length) return;
+  const s = S.trace[S.i++]; show();
+  if (s.final) {
+    const sc = DATA.scenarios[S.sc], t = totals(S.i);
+    logLine(logEl, `Done · <b>${{ ok: 'correct', warn: 'partial or honest “not found”', bad: 'wrong' }[s.final.v]}</b>${s.final.why ? ' · ' + s.final.why : ''} · ${t.calls} model calls, ${(t.ms / 1000).toFixed(1)} s`, true);
+  } else logLine(logEl, esc(s.text), s.node === 'grade' || s.node === 'verify');
+}
+async function runAll() {
+  if (S.busy) return; S.busy = true;
+  while (S.i < S.trace.length) { step(); await sleep(reducedMotion ? 0 : 380); }
+  S.busy = false;
+}
+function reset(msg) { S.trace = buildTrace(); S.i = 0; show(); if (msg) logLine(logEl, msg); }
+const scSeg = document.getElementById('scSeg');
+Object.entries(DATA.scenarios).forEach(([k, sc]) => {
+  const b = document.createElement('button'); b.textContent = sc.label; b.dataset.k = k; b.setAttribute('aria-pressed', S.sc === k);
+  b.onclick = () => { if (S.busy) return; S.sc = k; scSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); reset(`Scenario: ${sc.label} · “${sc.q}”`); };
+  scSeg.appendChild(b);
+});
+['grade', 'verify'].forEach(k => document.getElementById(k + 'Btn').onclick = e => {
+  if (S.busy) return; S[k] = !S[k]; e.currentTarget.setAttribute('aria-pressed', S[k]);
+  reset(`${k === 'grade' ? 'Grader' : 'Verifier'} ${S[k] ? 'on' : 'off'}; the run starts again.`);
+});
+document.getElementById('maxRq').oninput = e => { if (S.busy) { e.target.value = S.maxRq; return; } S.maxRq = +e.target.value; document.getElementById('maxRqV').textContent = S.maxRq; reset(`Re-query budget: ${S.maxRq}.`); };
+document.getElementById('stepBtn').onclick = () => { if (!S.busy) step(); };
+document.getElementById('runBtn').onclick = runAll;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+reset();
+logLine(logEl, 'Run each scenario with both checks on, then switch one off and run it again.');
+
+renderQuiz('quiz', [
+  { q: 'What is the difference between the grader and the verifier?',
+    options: ['They are the same check run twice', 'The grader judges retrieved chunks before generation (relevant, current?); the verifier checks each sentence of the answer against the cited chunks',
+      'The grader checks the answer; the verifier checks the query', 'The verifier re-runs retrieval'],
+    answer: 1,
+    explain: 'One protects the input, the other the output. The grader decides whether there is enough good evidence to answer at all. The verifier catches sentences the evidence does not support. Each misses what the other catches.' },
+  { q: 'In “Stale chunk” with the grader off, the answer says 10 s and still passes verification. Why?',
+    options: ['The verifier is broken', 'The archived runbook does say 10 s, so the claim is supported; only a freshness check on the chunk (the grader, or cleanup at indexing) can reject it',
+      'The current runbook says 10 s', 'Verification only runs on long answers'],
+    answer: 1,
+    explain: 'Verification asks “does a cited source support this?”, not “is the source current?”. Put review dates or an archived flag in the metadata, let the grader reject superseded chunks, and remove superseded documents from the index.' },
+  { q: 'In “Knowledge gap”, every attempt grades 0 of 3 relevant and the budget runs out. What should the agent do?',
+    options: ['Answer from the best-scoring chunk anyway', 'Say that the runbooks and KB don’t hold the answer, and point to where it might be, instead of guessing',
+      'Raise the budget until something matches', 'Switch the verifier off'],
+    answer: 1,
+    explain: 'Re-querying cannot create knowledge. A graph with an explicit “not found” path turns a likely hallucination (“CAB meets once each change request is raised”) into an honest answer. That is the correct behaviour, and your evaluation set should test for it.' },
+  { q: 'A teammate wants max re-queries of 10 “so it always finds something”. Using “Knowledge gap”, what does each extra re-query cost?',
+    options: ['Nothing: retrieval is cheap', 'A rewrite call, a retrieval and a grading call, so with 3 re-queries the run makes 7 model calls and still finds nothing',
+      'One retrieval only', 'It lowers accuracy on every scenario'],
+    answer: 1,
+    explain: 'Each loop adds a rewrite (1 model call), a retrieval and a grade (1 model call). With a budget of 3, that is 4 grades and 3 rewrites. Most gains come from the first rewrite (see “Vague query”), so keep the budget small and spend it on a better first query.' },
+  { q: 'In “Vague query” (“Why is it broken?”), what is the smallest re-query budget that produces a correct answer?',
+    options: ['0', '1: the first rewrite adds the incident context and all three chunks grade relevant', '2', '3'],
+    answer: 1,
+    explain: 'With 0 the loop stops after the first grade and asks which service is meant: honest, but no answer. One rewrite that uses the incident context from session state (INC-2041, DEP-8812) is enough. Further budget is never used.' }
+]);
+</script>
+</body>
+</html>

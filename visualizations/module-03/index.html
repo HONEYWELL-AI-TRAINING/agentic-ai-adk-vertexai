@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 3 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-02/index.html">← Module 2</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 3 · Day 2 · 2.5 hours</div>
+  <h1>Agentic RAG</h1>
+  <p class="lede">Interactive visualizations for each Module 3 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model.</p>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Build code-based agents in Google ADK and LangGraph with engineered context, long-term memory, agentic RAG and
+    durable workflows with human interrupts. <i>(Programme learning outcome 1. This module covers agentic RAG.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Google ADK</span><span class="pill">LangGraph</span><span class="pill">Pre-built knowledge base (pgvector)</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-rag-chain-vs-agentic.html">
+      <div class="num">01</div><h3>From RAG chain to agentic RAG</h3>
+      <p>Ask five questions of a retrieve-every-time chain and of an agent that treats retrieval as a tool, and compare answers, sources, tokens and latency.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-retrieval-quality.html">
+      <div class="num">02</div><h3>Retrieval quality: hybrid search, re-ranking, filters</h3>
+      <p>Slide the keyword–vector weight, switch to reciprocal rank fusion, add a service filter and a re-ranker, and watch hit rate and MRR move across eight queries.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-query-planning.html">
+      <div class="num">03</div><h3>Query planning: rewriting and routing</h3>
+      <p>Build the plan for “Is the payments outage related to last night’s change?”: rewrite it, split it, and route each part to the knowledge base, ticket data or a live tool.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-self-correcting-retrieval.html">
+      <div class="num">04</div><h3>Self-correcting retrieval</h3>
+      <p>Step a grade–re-query–verify loop through a vague query, a stale chunk, a knowledge gap and an invented claim, with each safeguard on or off.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-langgraph-stateful-rag.html">
+      <div class="num">05</div><h3>Knowledge plus live data, stateful in LangGraph</h3>
+      <p>Step a LangGraph graph that fans out to the knowledge base, change records and a live check, then inspect each checkpoint and cite both kinds of source.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-adaptive-parent-multivector.html">
+      <div class="num">06</div><h3>Stretch: adaptive RAG, parent-document and multi-vector retrieval</h3>
+      <p>Compare chunk, parent-document and multi-vector retrieval on the same runbook, then let an adaptive router pick a strategy for each question.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: "Is the payments outage related to last night's change?" - the agent searches change records, the incident runbook and service status, and explains its conclusion with sources</li>
+      <li>Lab: add the pre-built retrieval tool with source routing and a grading step; compare with plain RAG on the benchmark set</li>
+      <li>Extension: tune hybrid-search weighting and the re-ranker; record hit rate and MRR</li>
+      <li>Solution Build: agentic RAG with source routing; self-correction step</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2.5 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module numbers now
+    follow it: Module 4 (durable workflows) comes next on Day 2, before the two MCP modules.</p>
+</div>
+<script>renderProgramme('progmap', 'M03', ['M01', 'M02', 'M03', 'M04']);</script>
+</body>
+</html>

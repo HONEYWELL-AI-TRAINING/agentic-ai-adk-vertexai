@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming, time travel, and LangGraph vs ADK</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #ui { min-height: 150px; font-size: 14px; }
+  #ui .row { padding: 3px 0; border-bottom: 1px dashed var(--border); }
+  #ui .typing { font-family: var(--mono); font-size: 13px; }
+  #raw { max-height: 240px; overflow: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 4 · Durable Workflows with LangGraph</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Streaming and time-travel debugging; LangGraph vs ADK for a given workflow</h1>
+  <p class="lede">The on-call engineer should not stare at a spinner for ten seconds, and when an assessment looks
+    wrong you need to see the state that produced it. Stream the same investigation in each <code>stream_mode</code>
+    and compare what a UI could show. Then click a checkpoint in the history, replay from it or fork it with edited state,
+    and watch the history grow instead of being rewritten. The tables below compare LangGraph and ADK for this workflow.</p>
+  <div class="note">In the labs, <code>python timetravel.py INC-2041</code> lists the real history (steps −1 to 7), <code>--from escalate</code> returns <code>exists</code>, and <code>--from approve</code> pauses again for a new decision (Lab 02 Part 5). This page's <code>triage</code> and <code>assess</code> are the lab graph's <code>intake</code> and <code>explain</code> + <code>propose</code>.</div>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">stream_mode</span>
+        <div class="seg" role="group" aria-label="Stream mode" id="modeSeg">
+          <button data-v="values">"values"</button><button data-v="updates" aria-pressed="true">"updates"</button><button data-v="custom">"custom"</button><button data-v="messages">"messages"</button><button data-v="multi">["updates", "custom"]</button></div>
+        <button id="subBtn" aria-pressed="false">subgraphs=True</button>
+        <button class="primary" id="streamBtn">Stream the run ▶</button></div>
+      <div class="ctlrow"><span class="ctl-label">time travel</span>
+        <button id="replayBtn" disabled>Replay from the selected checkpoint</button><button id="forkBtn" disabled>Fork: add the support note, then continue</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 250" role="img" aria-label="Checkpoint history of thread INC-2041 as a tree; checkpoints can be selected"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="uiTitle">What a UI can show</div><div class="note" id="ui"></div></div>
+      <div><div class="panel-title" id="rawTitle">Chunks the stream yields</div><pre class="code" id="raw"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative content and IDs. Offline on LangGraph 1.2.24 we checked:
+      5 <code>values</code> chunks and 8 <code>updates</code> chunks for this graph (five parallel gathers stream separately); the
+      <code>(namespace, …)</code> tuples with <code>subgraphs=True</code>; <code>messages</code> metadata
+      (<code>langgraph_node</code>, <code>langgraph_step</code>); replay adding a <code>fork</code> checkpoint; and
+      <code>update_state</code> adding an <code>update</code> checkpoint, so the history grew from 6 to 11.</p>
+  </div>
+
+  <h2>Which stream mode for which consumer</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th><code>stream_mode</code></th><th>Each chunk is</th><th>Good for</th></tr></thead>
+      <tbody>
+        <tr><td><code>"values"</code></td><td>The whole state after each superstep (the default for <code>invoke</code>)</td><td>Dashboards that redraw from state; large states make it heavy</td></tr>
+        <tr><td><code>"updates"</code></td><td><code>{node: update}</code>, one chunk per node, even within one superstep (the default for <code>stream</code> on a compiled <code>StateGraph</code>)</td><td>Activity feeds: “logs done”, “assess done”</td></tr>
+        <tr><td><code>"custom"</code></td><td>Whatever a node passes to <code>get_stream_writer()</code></td><td>Progress from inside long nodes: “fetched 401 lines”</td></tr>
+        <tr><td><code>"messages"</code></td><td><code>(message_chunk, metadata)</code>, token by token, from any chat model call</td><td>Typing out the assessment as it is generated</td></tr>
+        <tr><td><code>"checkpoints"</code>, <code>"tasks"</code>, <code>"debug"</code></td><td>Checkpoint snapshots, task start and finish, or everything</td><td>Tooling and debugging, not end users</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h2>LangGraph or ADK for this workflow?</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Need</th><th>LangGraph 1.2</th><th>Google ADK 2.15</th></tr></thead>
+      <tbody>
+        <tr><td>Explicit control flow</td><td><code>StateGraph</code>: reducers, conditional edges, cycles, <code>Send</code></td><td><code>Workflow</code> graphs (nodes, edges, <code>JoinNode</code>, routes), or an <code>LlmAgent</code> that decides</td></tr>
+        <tr><td>Durability</td><td>A checkpoint per superstep under a <code>thread_id</code>; resume from the latest or any checkpoint</td><td>Session events in a session service; <code>App(resumability_config=ResumabilityConfig(is_resumable=True))</code> resumes a paused or failed invocation</td></tr>
+        <tr><td>Human pause</td><td><code>interrupt(payload)</code> and <code>Command(resume=…)</code></td><td>Long-running function tools; <code>FunctionTool(…, require_confirmation=True)</code> or <code>tool_context.request_confirmation()</code></td></tr>
+        <tr><td>Guarantee on resume</td><td>Per node, at least once: the node in flight runs again</td><td>Best effort, at least once: resumed tool calls must be idempotent, and in-memory state is lost (ADK’s own docstring)</td></tr>
+        <tr><td>Going back</td><td><code>get_state_history</code>, replay, and forks with <code>update_state</code></td><td><code>Runner.rewind_async(…, rewind_before_invocation_id=…)</code>: back to before a whole invocation</td></tr>
+        <tr><td>Best fit</td><td>Long-running, pausable, auditable workflows like this investigation</td><td>Agent-centred apps on Agent Engine sessions and memory (Modules 1–3); specialists and A2A later in the course</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> stream <code>["updates", "custom", "messages"]</code> to the on-call UI: an activity
+    feed, per-system progress and a typed-out assessment, each tagged with its mode. Keep <code>"values"</code> for tools, because it
+    re-sends every evidence item after every superstep. When an assessment looks wrong, open <code>get_state_history</code> before
+    you change a prompt: the checkpoint shows exactly what <code>assess</code> was given.</div>
+  <div class="callout warn"><b>Common trap:</b> treating replay as a deterministic re-run. Replaying from a checkpoint executes the later
+    nodes again: <code>assess</code> makes a new model call, and its output can differ, and any side effects run again. Time travel
+    is for inspecting and branching, not for reproducing a model call byte for byte.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-subgraphs-send.html"><small>← Previous</small>Sub-graphs and parallel fan-out with Send</a>
+    <a class="next" href="06-postgres-platform.html"><small>Next →</small>Stretch: Postgres in production; serving a graph</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative run of thread INC-2041 up to the on-call interrupt. Content mirrors the Module 3 lab fixtures.
+const SYS = [['changes', 2, 'DEP-8812, CR-3309'], ['tickets', 1, 'INC-2041'], ['knowledge', 2, 'KB-0207, runbook §Cache warm-up'], ['diagnostics', 1, 'stalled at 0/3 ready'], ['logs', 1, '3 of 401 lines']];
+const TOKENS = ['DEP', '-8812', ' is', ' stalled', ' at', ' 0/3', ' ready', ' since', ' 00:55', ':', ' the', ' readiness', ' probe', ' times', ' out', ' after', ' 30', ' s', ' and', ' start-up', ' takes', ' 41', ' s', '.', ' CR', '-3309', ' finished', ' before', ' the', ' stall', '.'];
+const DATA = {
+  main: [{ step: -1, src: 'input', next: '__start__', keys: 'incident' }, { step: 0, src: 'loop', next: 'triage', keys: 'incident, evidence=[]' },
+    { step: 1, src: 'loop', next: 'gather ×5', keys: '+ plan (5 systems)' }, { step: 2, src: 'loop', next: 'assess', keys: '+ evidence (7 items)' },
+    { step: 3, src: 'loop', next: 'escalate', keys: '+ summary · 1 pending interrupt' }],
+  ids: ['14354d', 'ecae6a', '870b6f', '10264d', '05ab5d', 'ad9bf2', '4e05f7', '25bb9f', '59fe28', 'c81e07', '9d70e6', '7d3951'],
+  llm: { triage: true, assess: true }
+};
+const S = { mode: 'updates', sub: false, ran: false, busy: false, sel: null, branches: [], last: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function chunks() {  // the stream for the selected mode → [{raw, ui}], in LangGraph's v1 tuple shapes
+  const id = j => `'gather:${DATA.ids[j + 5].slice(0, 4)}…'`;
+  const fmtc = (mode, ns, data) => { const n = ns === null ? '()' : `(${id(ns)},)`;
+    return S.mode === 'multi' ? (S.sub ? `(${n}, '${mode}', ${data})` : `('${mode}', ${data})`) : (S.sub ? `(${n}, ${data})` : data); };
+  if (S.mode === 'values') return [["{'incident': 'INC-2041', 'evidence': []}", 'State: incident only'], ["{'incident': …, 'plan': [5 systems], 'evidence': []}", 'State: plan with 5 systems'],
+    ["{'incident': …, 'plan': […], 'evidence': [7 items]}", 'State: 7 evidence items'], ["{…, 'evidence': [7 items], 'summary': 'DEP-8812 is stalled…'}", 'State: summary written'],
+    ["{…, 'summary': '…', '__interrupt__': [Interrupt(value={…}, id='29e4…')]}", '<b>Waiting for on-call</b>']].map(([r, u]) => ({ raw: fmtc('values', null, r), ui: u }));
+  if (S.mode === 'messages') return TOKENS.map(t => ({ raw: fmtc('messages', null, `(AIMessageChunk(content=${JSON.stringify(t)}), {'langgraph_node': 'assess', 'langgraph_step': 3, …})`), tok: t }));
+  const out = [], wantU = S.mode !== 'custom', wantC = S.mode === 'custom' || S.mode === 'multi';
+  if (wantU) out.push({ raw: fmtc('updates', null, "{'triage': {'plan': [5 systems]}}"), ui: '✓ triage: 5 systems planned' });
+  SYS.forEach(([sys, n, txt], j) => {
+    const ns = S.sub ? j : null;
+    if (wantC) out.push({ raw: fmtc('custom', ns, `{'system': '${sys}', 'status': 'fetched'${sys === 'logs' ? ", 'lines': 401" : ''}}`), ui: `… ${sys}: fetched${sys === 'logs' ? ' 401 lines' : ''}` });
+    if (wantU && S.sub) { out.push({ raw: fmtc('updates', j, "{'fetch': {'raw': '…'}}") }); out.push({ raw: fmtc('updates', j, `{'trim': {'evidence': [${n} item${n > 1 ? 's' : ''}]}}`) }); }
+    if (wantU) out.push({ raw: fmtc('updates', null, `{'gather': {'evidence': [${esc(txt)}]}}`), ui: `✓ ${sys}: ${n} evidence item${n > 1 ? 's' : ''}` });
+  });
+  if (wantU) {
+    out.push({ raw: fmtc('updates', null, "{'assess': {'summary': 'DEP-8812 is stalled…'}}"), ui: '✓ assess: summary written' });
+    out.push({ raw: fmtc('updates', null, "{'__interrupt__': (Interrupt(value={…}, id='29e4…'),)}"), ui: '<b>Waiting for on-call (eng-104)</b>' });
+  }
+  return out;
+}
+function tree() {  // nodes: main checkpoints plus branches
+  const nodes = S.ran ? DATA.main.map((c, j) => ({ ...c, id: DATA.ids[j], x: 70 + j * 110, y: 70, row: 0 })) : [];
+  S.branches.forEach((b, r) => {
+    const from = nodes.find(n => n.id === b.from), y = 140 + r * 62;
+    b.cps.forEach((c, j) => nodes.push({ ...c, x: from.x + 60 + j * 110, y, row: r + 1, parentX: j ? null : from.x, parentY: from.y, kind: b.kind }));
+  });
+  return nodes;
+}
+function render() {
+  svg.innerHTML = '';
+  const nodes = tree();
+  el('text', { x: 14, y: 22, 'font-size': 12, 'font-weight': 700, text: S.ran ? 'get_state_history(config) · thread INC-2041 · click a checkpoint' : 'Stream the run to create the history' }, svg);
+  const head = nodes.length ? nodes[nodes.length - 1] : null;
+  nodes.forEach((n, j) => {
+    const prev = nodes[j - 1];
+    if (n.parentX !== undefined && n.parentX !== null) el('path', { d: `M${n.parentX},${n.parentY + 12} C${n.parentX},${n.y} ${n.x - 40},${n.y} ${n.x - 13},${n.y}`, fill: 'none', stroke: n.kind === 'fork' ? 'var(--p5)' : 'var(--warn)', 'stroke-width': 1.6 }, svg);
+    else if (prev && prev.row === n.row) el('line', { x1: prev.x + 13, y1: n.y, x2: n.x - 13, y2: n.y, stroke: 'var(--muted)', 'stroke-width': 1.5 }, svg);
+  });
+  nodes.forEach(n => {
+    const g = el('g', {}, svg), sel = S.sel === n.id, col = n.src === 'update' ? 'var(--warn)' : n.src === 'fork' ? 'var(--p5)' : 'var(--p3)';
+    el('circle', { cx: n.x, cy: n.y, r: sel ? 14 : 12, fill: sel ? 'var(--accent)' : col, stroke: 'var(--surface)', 'stroke-width': 2 }, g);
+    el('text', { x: n.x, y: n.y + 4, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#fff', text: n.step }, g);
+    el('text', { x: n.x, y: n.row ? n.y + 28 : n.y - 20, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: `${n.src} · next: ${n.next}` }, g);
+    if (n === head) el('text', { x: n.x + 18, y: n.y + 4, 'text-anchor': 'start', 'font-size': 10, 'font-weight': 700, fill: 'var(--accent)', text: 'head' }, svg);
+    svgButton(g, `Checkpoint step ${n.step}, source ${n.src}, next ${n.next}`, () => { if (S.busy) return; S.sel = sel ? null : n.id; show(); if (!sel) logLine(logEl, `Selected checkpoint ${n.id} · step ${n.step} · source ${n.src} · next=(${n.next}) · values: ${esc(n.keys)}`); });
+  });
+  if (S.ran) [['var(--p3)', 'loop / input'], ['var(--p5)', 'fork (replay)'], ['var(--warn)', 'update (edited state)']].forEach(([c, t], j) => {
+    el('circle', { cx: 560 + j * 108, cy: 18, r: 5, fill: c }, svg); el('text', { x: 568 + j * 108, y: 22, 'font-size': 10, class: 'muted', text: t }, svg); });
+}
+function selNode() { return tree().find(n => n.id === S.sel); }
+function show() {
+  render();
+  const n = selNode(), canAct = S.ran && !S.busy && n && n.row === 0 && n.step >= 0 && S.branches.length < 2;
+  document.getElementById('replayBtn').disabled = !canAct;
+  document.getElementById('forkBtn').disabled = !(canAct && n.step >= 1 && n.step <= 2);
+  document.getElementById('streamBtn').disabled = S.busy;
+  const total = tree().length, v = document.getElementById('verdict');
+  if (S.last) { v.className = 'note ' + S.last[0]; v.innerHTML = S.last[1]; }
+  else { v.className = 'note'; v.innerHTML = S.ran ? 'Select a checkpoint on the top row, then replay from it or fork it. Steps 1 and 2 can be forked.' : 'Pick a stream mode and stream the run.'; }
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${total}</b><span>checkpoints in history</span></div><div class="stat"><b>${S.branches.length}</b><span>branches</span></div>` +
+    `<div class="stat"><b>${S.lastRun ? S.lastRun.nodes : '–'}</b><span>nodes re-executed (last action)</span></div><div class="stat"><b>${S.lastRun ? S.lastRun.llm : '–'}</b><span>model calls (last action)</span></div>`;
+  document.getElementById('rawTitle').textContent = `Chunks: stream(…, stream_mode=${S.mode === 'multi' ? '["updates", "custom"]' : `"${S.mode}"`}${S.sub ? ', subgraphs=True' : ''})`;
+}
+async function stream() {
+  if (S.busy) return; S.busy = true; S.ran = false; S.branches = []; S.sel = null; S.last = null; S.lastRun = null; show();
+  const raw = document.getElementById('raw'), ui = document.getElementById('ui'), cs = chunks();
+  raw.innerHTML = ''; ui.innerHTML = S.mode === 'messages' ? '<b>Assessment</b><div class="typing"></div>' : '';
+  for (const c of cs) {
+    raw.innerHTML += c.raw.replace(/&(?!amp;|lt;|gt;)/g, '&amp;') + '\n'; raw.scrollTop = raw.scrollHeight;
+    if (c.tok !== undefined) ui.querySelector('.typing').textContent += c.tok;
+    else if (c.ui) ui.insertAdjacentHTML('beforeend', `<div class="row">${c.ui}</div>`);
+    await sleep(reducedMotion ? 0 : (S.mode === 'messages' ? 45 : 150));
+  }
+  const summary = { values: 'five full-state snapshots: the last carries __interrupt__', updates: `${cs.length} chunks: the five gathers arrive separately although they ran in one superstep`, custom: 'five progress events from get_stream_writer() inside the gatherers; nothing else', messages: `${cs.length} token chunks from assess's model call, tagged with langgraph_node`, multi: `${cs.length} (mode, chunk) tuples: activity and progress interleaved` }[S.mode];
+  logLine(logEl, `stream_mode=${S.mode === 'multi' ? '["updates", "custom"]' : S.mode}${S.sub ? ', subgraphs=True' : ''}: ${summary}${S.sub && S.mode !== 'messages' && S.mode !== 'values' ? '; sub-graph chunks carry a (\'gather:<task_id>\',) namespace' : ''}`, true);
+  S.ran = true; S.busy = false; show();
+}
+function act(kind) {
+  const n = selNode(); if (!n || S.busy) return;
+  const runs = [n.next, ...DATA.main.filter(c => c.step > n.step).map(c => c.next)].filter(x => x !== '__start__');
+  const llm = runs.filter(r => r === 'triage' || r === 'assess').length, count = runs.reduce((t, r) => t + (r === 'gather ×5' ? 5 : 1), 0);
+  if (kind === 'replay') {
+    const cps = [{ step: n.step + 1, src: 'fork', next: n.next, keys: n.keys + ' (copy)' }];
+    let s = n.step + 2; DATA.main.filter(c => c.step > n.step).forEach(c => cps.push({ step: s++, src: 'loop', next: c.next, keys: c.keys }));
+    S.branches.push({ kind: 'fork', from: n.id, cps });
+    S.lastRun = { nodes: count, llm };
+    logLine(logEl, `graph.invoke(None, {"configurable": {"thread_id": "INC-2041", "checkpoint_id": "${n.id}"}}) · re-executes ${runs.join(' → ')} · pauses again at escalate`, true);
+    S.last = ['warn', `<b>Replayed from step ${n.step}.</b> LangGraph wrote a <code>fork</code> checkpoint and executed ${runs.join(' → ')} again: ${llm} new model call${llm === 1 ? '' : 's'}, whose output may differ. Nothing before step ${n.step} ran, and nothing was deleted.`];
+  } else {
+    const cps = [{ step: n.step + 1, src: 'update', next: n.next, keys: n.keys + ' + support note' }];
+    let s = n.step + 2; DATA.main.filter(c => c.step > n.step).forEach(c => cps.push({ step: s++, src: 'loop', next: c.next, keys: c.keys + (c.next === 'escalate' ? ' · proposes SEV1' : '') }));
+    S.branches.push({ kind: 'update', from: n.id, cps });
+    S.lastRun = { nodes: count, llm };
+    logLine(logEl, `new_cfg = graph.update_state(<checkpoint ${n.id}>, {"evidence": [support note: card payments failing for about 4% of checkouts]}) · graph.invoke(None, new_cfg)`, true);
+    S.last = ['ok', `<b>Forked at step ${n.step}.</b> <code>update_state</code> wrote an <code>update</code> checkpoint with the support note, and the branch ran ${runs.join(' → ')}. The new escalation proposes SEV1. The original branch is still in the history, and the newest checkpoint is now the thread’s head.`];
+  }
+  S.sel = null; show();
+}
+function reset(msg) { S.ran = false; S.branches = []; S.sel = null; S.last = null; S.lastRun = null; document.getElementById('raw').innerHTML = ''; document.getElementById('ui').innerHTML = ''; show(); if (msg) logLine(logEl, msg); }
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => { if (S.busy) return; S.mode = b.dataset.v; document.querySelectorAll('#modeSeg button').forEach(x => x.setAttribute('aria-pressed', x === b)); logLine(logEl, `stream_mode = ${b.textContent}. Stream the run again.`); show(); });
+document.getElementById('subBtn').onclick = e => { if (S.busy) return; S.sub = !S.sub; e.currentTarget.setAttribute('aria-pressed', S.sub); logLine(logEl, `subgraphs=${S.sub ? 'True: chunks become (namespace, …) tuples' : 'False'}.`); show(); };
+document.getElementById('streamBtn').onclick = stream;
+document.getElementById('replayBtn').onclick = () => act('replay');
+document.getElementById('forkBtn').onclick = () => act('fork');
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+reset();
+logLine(logEl, 'Stream in each mode, then select checkpoint 2 and replay it, and select checkpoint 1 or 2 and fork it.');
+
+renderQuiz('quiz', [
+  { q: 'For this run, <code>"values"</code> yields 5 chunks and <code>"updates"</code> yields 8. Why the difference?',
+    options: ['“updates” retries failed nodes', '“values” skips the interrupt',
+      '“values” sends the whole state once per superstep; “updates” sends each node’s own update, so the five gathers in one superstep arrive as five chunks', '“updates” includes the checkpoints'],
+    answer: 2,
+    explain: 'The superstep is the unit for <code>"values"</code> (the input, then after triage, gather, assess, and the interrupt). <code>"updates"</code> reports per node: triage, five gathers, assess, and the <code>__interrupt__</code> chunk.' },
+  { q: 'You replay from the checkpoint whose next node is <code>assess</code>. What runs?',
+    options: ['Nothing: replay only displays the old state', '<code>assess</code> again, a new model call whose output may differ, then <code>escalate</code>, which pauses again. Nodes before the checkpoint do not run',
+      'The whole graph from START', 'Only <code>escalate</code>'],
+    answer: 1,
+    explain: '<code>invoke(None, {"configurable": {"thread_id": …, "checkpoint_id": …}})</code> continues from that checkpoint. LangGraph writes a <code>fork</code> checkpoint and executes every later node, side effects included.' },
+  { q: 'The on-call UI should show per-system progress while gathering and then type out the assessment. Which stream do you open?',
+    options: ['<code>stream_mode="values"</code>, and diff successive states', '<code>stream_mode="debug"</code>',
+      'Poll <code>get_state</code> every second', '<code>stream_mode=["custom", "messages"]</code>, with <code>get_stream_writer()</code> in the gatherers, plus <code>subgraphs=True</code> if the writer is inside a sub-graph'],
+    answer: 3,
+    explain: '<code>"custom"</code> carries what your nodes write; <code>"messages"</code> carries model tokens with <code>langgraph_node</code> metadata. With a list of modes each chunk is a <code>(mode, chunk)</code> tuple, so the UI can route them.' },
+  { q: 'A colleague worries that forking from step 2 will “rewind” thread INC-2041 and delete the paused run. What actually happens?',
+    options: ['Nothing is deleted: <code>update_state</code> adds an <code>update</code> checkpoint whose parent is step 2, the fork continues from it, and the history grows. Offline it went from 6 to 11 checkpoints', 'The later checkpoints are deleted',
+      'The thread is copied to a new thread_id', 'The fork stays in memory and is not saved'],
+    answer: 0,
+    explain: 'History is append-only. Each checkpoint records its parent, so branches form a tree. <code>get_state(config)</code> without a <code>checkpoint_id</code> returns the newest checkpoint: the head of whichever branch ran last.' },
+  { q: 'The investigation pauses for hours, must resume on any replica, and you want to fork its state to test a what-if. Which framework fits it more naturally?',
+    options: ['ADK, because it has sessions', 'Either; they are the same',
+      'Neither: write a cron job', 'LangGraph with a Postgres checkpointer: checkpoints per superstep, <code>interrupt</code>/<code>Command(resume)</code>, and forks with <code>update_state</code>'],
+    answer: 3,
+    explain: 'ADK can resume a paused or failed invocation (best effort, at least once) and rewind to before a whole invocation. It is a strong fit for agent-centred apps on Agent Engine. For a workflow you pause, edit mid-run and branch, LangGraph’s per-superstep checkpoints are the natural tool.' }
+]);
+</script>
+</body>
+</html>

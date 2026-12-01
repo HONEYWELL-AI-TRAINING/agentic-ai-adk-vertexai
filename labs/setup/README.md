@@ -30,6 +30,10 @@ pip install -r labs/setup/requirements.txt
 
 `.venv/` is git-ignored. Check that `adk --version` prints `2.15.1`.
 
+> **Using uv instead:** `labs/module-01/` is also a uv project with the same pins in a
+> lockfile. From that folder, `uv sync` builds a Module 1 environment and `uv run jupyter lab
+> notebooks/` runs the notebooks in it. See the Module 1 README, *Or run everything with uv*.
+
 ## 2. Google Cloud access
 
 The labs call Gemini on Google Cloud through **Application Default Credentials (ADC)**.
@@ -37,8 +41,14 @@ They need no API key.
 
 ```bash
 # (terminal) - skip the login on the lab VM: its service account already provides ADC
+gcloud auth login
 gcloud auth application-default login
+
 gcloud config set project <lab-project-id>
+gcloud auth application-default set-quota-project <lab-project-id>
+
+gcloud config list
+gcloud auth list
 ```
 
 | Situation | What provides credentials |
@@ -77,6 +87,33 @@ From Module 2, four optional settings are added. Each has a fallback, so leaving
 | `MEMORY_BANK_ID` | The ID printed by `labs/module-02/create_memory_bank.py` (trainer-run) | ADK's in-memory memory store |
 | `PRICE_INPUT_PER_MTOK` · `PRICE_OUTPUT_PER_MTOK` | USD per 1M tokens for `AGENT_MODEL`, from the Vertex AI pricing page | Placeholder prices of 1 and 4, labelled as such |
 
+From Module 3, five more optional settings are added:
+
+| Variable | Value | Fallback when empty |
+| -------- | ----- | ------------------- |
+| `KB_DSN` | The pre-built knowledge base, `postgresql://<user>:<password>@<host>:5432/opskb` (trainer-provided) | An in-memory copy of the same chunks |
+| `EMBED_MODEL` | `gemini-embedding-001` | The offline hashing stand-in (also used whenever `AGENT_MODEL` is offline) |
+| `RANKER_MODEL` | A pinned ranking API model, for example `semantic-ranker-default-005` (needs the Discovery Engine API) | No re-ranking |
+| `GRADER_MODEL` | A cheaper model for the grading step | `AGENT_MODEL` |
+| `LAB_NOW` | `2026-11-28T07:40:00+00:00`, the use case's clock | The same value |
+
+From Module 4, one more optional setting:
+
+| Variable | Value | Fallback when empty |
+| -------- | ----- | ------------------- |
+| `CHECKPOINT_DSN` | PostgreSQL for LangGraph checkpoints, e.g. `postgresql://postgres:lab@127.0.0.1:5432/opskb` (the Module 3 container works) | `labs/module-04/outputs/checkpoints.sqlite`: survives a restart, on one machine only |
+
+To run your own knowledge base instead of the trainer's, start pgvector in Docker and load it
+(use another host port, such as 55432, if a local PostgreSQL already listens on 5432):
+
+```bash
+# (terminal) - from labs/module-03
+docker run -d --name opskb -e POSTGRES_PASSWORD=lab -e POSTGRES_DB=opskb \
+  -p 127.0.0.1:5432:5432 pgvector/pgvector:0.8.7-pg17
+# then set KB_DSN=postgresql://postgres:lab@127.0.0.1:5432/opskb in the repo-root .env
+python load_kb.py
+```
+
 > **Common trap:** Committing `.env`. The repo's `.gitignore` excludes `.env*` (except
 > `.env.example`); `git status` should never list it.
 
@@ -95,6 +132,9 @@ From Module 2 the stand-in also imitates lost-in-the-middle (above 8,000 tokens 
 the start and the end of the conversation), acts as a compaction summariser that keeps only what
 the summary prompt names, and simulates explicit context caching with ADK's own cache manager.
 Memory falls back to ADK's in-memory store, and team memory to a local in-process store.
+From Module 3 the stand-in also routes retrieval across tools, grades search results, embeds
+text by hashing words with a small synonym table, re-ranks by word coverage, and "reads"
+generated figures from a metadata tag; the knowledge base falls back to an in-memory copy.
 
 ## 5. Jupyter
 

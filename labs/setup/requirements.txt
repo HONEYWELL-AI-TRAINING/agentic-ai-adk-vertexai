@@ -9,13 +9,24 @@ google-genai==2.34.0          # Gemini client used by ADK (google-adk 2.15.1 req
 pydantic==2.14.4              # typed tool contracts (Lab 02 stretch)
 python-dotenv==1.2.4          # loads the repo-root .env
 
-# LangGraph at a glance (Module 1 guide §5.3); used hands-on from Module 5
+# LangGraph at a glance (Module 1 guide §5.3); used hands-on from Module 3 (rag_graph.py) and Module 4
 langchain==1.5.2
 langgraph==1.2.24
 langchain-google-genai==4.4.3 # reads GOOGLE_GENAI_USE_VERTEXAI (not the ENTERPRISE name)
 
 # --- Module 2: context engineering and memory ---------------------------------
 google-cloud-agentplatform==2.10.0  # Memory Bank SDK (import agentplatform); also enables VertexAiMemoryBankService
+
+# --- Module 3: agentic RAG ----------------------------------------------------
+psycopg[binary]==3.3.9        # the pre-built knowledge base: PostgreSQL + pgvector
+pgvector==0.5.1               # registers the vector type with psycopg (register_vector_async, Vector)
+google-cloud-discoveryengine==0.20.7   # the ranking API (re-ranker) and check grounding
+pillow==13.0.0                # Lab 05: draws the figures for multimodal RAG
+
+# --- Module 4: durable workflows ----------------------------------------------
+langgraph-checkpoint-postgres==3.2.1   # AsyncPostgresSaver; installs psycopg-pool
+langgraph-checkpoint-sqlite==3.1.3     # AsyncSqliteSaver: the offline fallback when CHECKPOINT_DSN is empty
+sqlalchemy[asyncio]==2.1.9             # optional, Lab 02 Part 6: ADK's DatabaseSessionService (the google-adk[db] extra)
 
 # --- Notebooks ---------------------------------------------------------------
 jupyterlab==4.6.6

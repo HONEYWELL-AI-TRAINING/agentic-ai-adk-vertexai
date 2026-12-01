@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Query planning: rewriting and routing</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #answer { font-size: 15px; }
+  #plan { max-height: 320px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 3 · Agentic RAG</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Query planning: rewriting and routing across the knowledge base, ticket data and live tools</h1>
+  <p class="lede">The user’s words are rarely a good query. “Last night” is not a time window, “payments” is not a service
+    ID, and “outage” is not the runbook’s vocabulary. One question also often needs three sources. Build a plan by
+    switching rewrites on, choosing a router, and clicking cells to add or remove calls yourself. Then run it and see which
+    calls return evidence, which return noise, and which fail.</p>
+
+  <div class="card">
+    <div class="controls">
+      <span class="ctl-label">Question</span>
+      <div class="seg" id="qSeg" role="group" aria-label="Question"></div>
+    </div>
+    <div class="controls" id="rewrites">
+      <span class="ctl-label">Rewrites</span>
+    </div>
+    <div class="controls">
+      <span class="ctl-label">Router</span>
+      <div class="seg" id="routerSeg" role="group" aria-label="Router"></div>
+      <button class="primary" id="runBtn">Run plan ▶</button>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="The query plan: rewritten sub-questions as rows and four sources as columns; each active cell is a tool call"></svg></div>
+    <div class="note" id="answer"></div>
+    <div class="stats" id="stats"></div>
+    <div class="panel-title">The plan as the router emits it (structured output)</div>
+    <pre class="code" id="plan"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. The question is asked on Sat 28 Nov at 07:40 UTC.
+      Tool results are scripted from the Module 1 fixtures and this module’s illustrative change records; error messages follow
+      the Module 1 toolkit’s style. Token counts are estimates.</p>
+  </div>
+
+  <h2>Rewriting techniques and routers</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Rewrite</th><th>What it does</th><th>Here</th><th>Without it</th></tr></thead>
+      <tbody>
+        <tr><td>Resolve time words</td><td>Turns relative time into absolute UTC, using the current time you put in the planner’s context</td><td>“last night” → 2026-11-27T18:00Z to 2026-11-28T07:40Z</td><td><code>search_changes</code> rejects “last night”</td></tr>
+        <tr><td>Map names to IDs</td><td>Resolves names against the service catalogue</td><td>“payments” → <code>payments-api</code></td><td>Unknown-service errors; no metadata filter</td></tr>
+        <tr><td>Split into sub-questions</td><td>One focused question per fact you need</td><td>What changed? What state is it in now? Which known issue matches?</td><td>A router picks one source for the whole question</td></tr>
+        <tr><td>Rewrite for the index</td><td>Uses the corpus’s vocabulary, not the user’s</td><td>“outage” → “readiness probe timeout, rollout stalled”</td><td>Rollback and escalation chunks instead of KB-0207</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Router</th><th>How it chooses</th><th>Strength</th><th>Weakness</th></tr></thead>
+      <tbody>
+        <tr><td>Rules</td><td>Keywords or patterns (“changed” → change records)</td><td>Free, fast, predictable</td><td>Brittle; misses paraphrases</td></tr>
+        <tr><td>Semantic router</td><td>Similarity between the query and example queries per route</td><td>No model call</td><td>Needs labelled examples per route</td></tr>
+        <tr><td>LLM router</td><td>A model call that returns a typed plan (<code>output_schema</code>)</td><td>Rewrites and routes in one step; handles new phrasings</td><td>One extra model call; must be evaluated like any model</td></tr>
+        <tr><td>Agent tool choice</td><td>The agent picks a tool at every step (Topic 1)</td><td>Adapts after each result</td><td>Implicit plan: harder to test and log</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <pre class="code"><span class="kw">from</span> datetime <span class="kw">import</span> datetime, timezone
+<span class="kw">from</span> typing <span class="kw">import</span> Literal
+<span class="kw">from</span> pydantic <span class="kw">import</span> BaseModel
+<span class="kw">from</span> google.adk.agents <span class="kw">import</span> LlmAgent
+
+<span class="kw">class</span> SubQuery(BaseModel):
+    question: str
+    source: Literal[<span class="st">"knowledge"</span>, <span class="st">"changes"</span>, <span class="st">"tickets"</span>, <span class="st">"live"</span>]
+    args: dict                       <span class="cm"># the tool arguments, already resolved</span>
+
+<span class="kw">class</span> QueryPlan(BaseModel):
+    sub_queries: list[SubQuery]
+
+planner = LlmAgent(
+    name=<span class="st">"query_planner"</span>, model=os.environ[<span class="st">"AGENT_MODEL"</span>],
+    instruction=<span class="kw">lambda</span> ctx: (            <span class="cm"># a callable, so "now" is fresh on every call</span>
+        <span class="st">f"Current time: {datetime.now(timezone.utc):%Y-%m-%dT%H:%MZ}. Services: payments-api, "</span>
+        <span class="st">"orders-api, identity-svc. Split the question into sub-questions, resolve times "</span>
+        <span class="st">"and service names, and route each one to exactly one source."</span>),
+    output_schema=QueryPlan, output_key=<span class="st">"plan"</span>)   <span class="cm"># the plan lands in session state</span>
+
+<span class="cm"># LangGraph/LangChain equivalent: llm.with_structured_output(QueryPlan).invoke(question)</span></pre>
+  <div class="callout"><b>Engineering takeaway:</b> give the planner what it cannot guess: the current time, the service
+    catalogue and one line per source saying what it holds. Make it return a typed plan, log the plan, and evaluate it on
+    its own (right sources, valid arguments) before you look at the final answers.</div>
+  <div class="callout warn"><b>Common trap:</b> fanning out to every source “to be safe”. With every rewrite on, sending
+    each sub-question everywhere still finds all the evidence. It also makes 12 calls instead of 3 and buries the evidence
+    under nine off-topic results, which is the distraction failure from Module 2.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-retrieval-quality.html"><small>← Previous</small>Retrieval quality: hybrid search, re-ranking, filters</a>
+    <a class="next" href="04-self-correcting-retrieval.html"><small>Next →</small>Self-correcting retrieval</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative planning run. Synthetic data in the INC-2041 scenario; no live model.
+const NOW = '2026-11-28T07:40:00Z';
+const SRC = [
+  ['kb', 'search_knowledge', 'knowledge base'], ['changes', 'search_changes', 'change records'],
+  ['tickets', 'search_tickets', 'incident tickets'], ['live', 'run_diagnostic', 'live check']
+];
+const DATA = {
+  questions: {
+    A: { label: 'Last night’s change?', text: 'Is the payments outage related to last night’s change?',
+      unit: { changes: 'chg', live: 'live', kb: 'kb' }, units: ['chg', 'live', 'kb'], singleRoute: 'changes',
+      raw: { kbQuery: 'payments outage last night change', kbRewritten: 'payments-api readiness probe timeout, rollout stalled after release' },
+      subs: [
+        { q: 'What changed between last night and now?', need: 'chg', kbQuery: 'what changed last night', kbRewritten: 'recent releases and change requests' },
+        { q: 'What state is payments-api in right now?', need: 'live', kbQuery: 'payments state right now', kbRewritten: 'payments-api current health' },
+        { q: 'Which known issue matches the symptoms?', need: 'kb', kbQuery: 'payments outage known issue', kbRewritten: 'readiness probe timeout, rollout stalled after release' }
+      ] },
+    B: { label: 'ImagePullBackOff before?', text: 'Has payments seen ImagePullBackOff before, and what fixed it?',
+      unit: { tickets: 'inc', kb: 'kb' }, units: ['inc', 'kb'], singleRoute: 'kb',
+      raw: { kbQuery: 'payments ImagePullBackOff before fixed', kbRewritten: 'ImagePullBackOff fix' },
+      subs: [
+        { q: 'Which past payments-api incidents involved ImagePullBackOff?', need: 'inc', kbQuery: 'ImagePullBackOff incidents', kbRewritten: 'ImagePullBackOff incidents' },
+        { q: 'What is the known fix for ImagePullBackOff?', need: 'kb', kbQuery: 'ImagePullBackOff fix', kbRewritten: 'ImagePullBackOff fix' }
+      ] }
+  },
+  rewrites: [['time', 'Resolve time words'], ['ids', 'Map names to IDs'], ['split', 'Split into sub-questions'], ['vocab', 'Rewrite for the index']],
+  results: {  // what a call returns (illustrative)
+    chg: 'DEP-8812 payments-api release, started 00:40, stalled since 00:55 · CR-3309 postgres-payments replica patch, 22:10–22:35, completed · CR-3318 probe fix, opened 03:05, waiting for CAB',
+    live: 'Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s.',
+    kbA: 'KB-0207 Readiness probe timeouts on cold start · runbook §Readiness and startup probes ¶2',
+    kbB: 'KB-0193 ImagePullBackOff after registry credential rotation: update the imagePullSecret, then restart the rollout',
+    inc: 'INC-2017 (24 Nov) ImagePullBackOff after registry credential rotation; resolved by updating the image pull secret',
+    kbVague: 'runbook §Rollback ¶1 · KB-0112 Rolling back a failed deployment · runbook §Escalation ¶1 (off-topic)',
+    otherSvc: '+ identity-svc runbook §Health checks ¶1 (another service)',
+    errTime: v => `{"status": "error", "error_message": "since and until must be ISO 8601 UTC times, got '${v}'"}`,
+    errSvc: '{"status": "error", "error_message": "Unknown service \'payments\'. Known services: payments-api, orders-api, identity-svc"}'
+  },
+  tok: { plan: 1100, ev: 320, noise: 280, err: 40 }
+};
+const S = { q: 'A', f: { time: false, ids: false, split: false, vocab: false }, router: 'kb', cells: {}, ran: null, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const Q = () => DATA.questions[S.q];
+const rows = () => S.f.split ? Q().subs.map((s, i) => ({ id: 'r' + i, ...s })) : [{ id: 'raw', q: Q().text, need: null, kbQuery: Q().raw.kbQuery, kbRewritten: Q().raw.kbRewritten }];
+const needs = r => r.need ? [r.need] : Q().units;
+
+function preset() {
+  S.cells = {};
+  rows().forEach(r => SRC.forEach(([s]) => {
+    const on = S.router === 'kb' ? s === 'kb' : S.router === 'all' ? true
+      : r.need ? Q().unit[s] === r.need : s === Q().singleRoute;   // an LLM router without sub-questions picks one source
+    if (on) S.cells[r.id + ':' + s] = true;
+  }));
+}
+function args(r, s) {
+  const time = S.q === 'A' ? 'last night' : 'before';
+  if (s === 'changes') return S.f.time ? { since: S.q === 'A' ? '2026-11-27T18:00:00Z' : '2026-10-29T07:40:00Z', until: NOW } : { since: time, until: 'now' };
+  if (s === 'live') return { service: S.f.ids ? 'payments-api' : 'payments', check: 'pipeline' };
+  if (s === 'tickets') return { service: S.f.ids ? 'payments-api' : 'payments', days: S.f.time ? 30 : 7 };
+  const a = { query: S.f.vocab ? r.kbRewritten : r.kbQuery, top_k: 3 };
+  if (S.f.ids) a.service = 'payments-api';
+  return a;
+}
+function evalCell(r, s) {  // → {type: ev|noise|err, unit, noise, text}
+  const R = DATA.results, a = args(r, s);
+  if (s === 'changes' && !S.f.time) return { type: 'err', noise: 0, text: R.errTime(a.since) };
+  if ((s === 'live' || s === 'tickets') && !S.f.ids) return { type: 'err', noise: 0, text: R.errSvc };
+  const unit = Q().unit[s], useful = unit && needs(r).includes(unit);
+  if (!useful) return { type: 'noise', noise: 1, text: { kb: R.kbVague, changes: 'change records unrelated to this sub-question', tickets: 'INC-2041 (this outage) and older payments-api incidents', live: R.live + ' (not what this sub-question asks)' }[s] };
+  if (s === 'kb' && S.q === 'A' && !S.f.vocab) return { type: 'noise', noise: 2, text: R.kbVague };
+  if (s === 'kb') return { type: 'ev', unit, noise: S.f.ids ? 0 : 1, text: (S.q === 'A' ? R.kbA : R.kbB) + (S.f.ids ? '' : ' ' + R.otherSvc) };
+  if (s === 'tickets') return { type: 'ev', unit, noise: S.f.time ? 2 : 1, text: R.inc + (S.f.time ? ' · + INC-2041 and INC-1964 (30 days)' : ' · + INC-2041 (7 days)') };
+  return { type: 'ev', unit, noise: 0, text: R[unit] };
+}
+function answerFor(units, noise) {
+  const has = u => units.has(u);
+  if (S.q === 'A') {
+    if (has('chg') && has('live') && has('kb')) return [noise > 3 ? 'warn' : 'ok', 'Yes, very likely DEP-8812: the payments-api release started at 00:40 and its rollout has been stalled at 0/3 ready pods since 00:55. Start-up takes 41 s against a 30 s readiness timeout, the pattern in KB-0207. CR-3309, a database replica patch, finished at 22:35, two hours before the stall.' + (noise > 3 ? ` (The evidence sits among ${noise} off-topic results, so the model may be distracted.)` : '')];
+    if (has('chg') && has('live')) return ['warn', 'Very likely DEP-8812: it started at 00:40 and its rollout is stalled at 0/3 ready pods. I found no known issue that explains the mechanism.'];
+    if (has('chg') && has('kb')) return ['warn', 'Possibly. Two changes happened last night, DEP-8812 (00:40) and CR-3309 (22:10), and KB-0207 describes readiness timeouts after a release, but nothing confirms the current state.'];
+    if (has('live') && has('kb')) return ['warn', 'payments-api’s DEP-8812 rollout is stalled at 0/3 ready pods, which matches KB-0207. I can’t tell what else changed last night.'];
+    if (has('chg')) return ['bad', 'Two changes happened last night: DEP-8812 (payments-api release, 00:40) and CR-3309 (database replica patch, 22:10). I can’t tell which, if either, caused the outage.'];
+    if (has('live')) return ['bad', 'The DEP-8812 rollout is stalled at 0/3 ready pods. I don’t know what else changed last night.'];
+    if (has('kb')) return ['bad', 'Outages after a release are often readiness probe timeouts (KB-0207). Check whether last night’s change touched the probes.'];
+    return ['bad', 'I couldn’t find anything about last night’s change.'];
+  }
+  if (has('inc') && has('kb')) return [noise > 3 ? 'warn' : 'ok', 'Yes: INC-2017 on 24 Nov, after the quarterly registry credential rotation. It was fixed by updating the imagePullSecret and restarting the rollout, as KB-0193 describes.'];
+  if (has('inc')) return ['warn', 'Yes, INC-2017 on 24 Nov; it was resolved by updating the image pull secret. I found no runbook entry for it.'];
+  if (has('kb')) return ['bad', 'KB-0193 describes the fix (update the imagePullSecret, then restart the rollout), but I found no past payments incident.'];
+  return ['bad', 'I couldn’t find anything about ImagePullBackOff on payments.'];
+}
+function render(active) {
+  svg.innerHTML = '';
+  const applied = DATA.rewrites.filter(([k]) => S.f[k]).map(([, l]) => l);
+  el('rect', { x: 10, y: 8, width: 880, height: 34, rx: 8, fill: 'var(--surface)', stroke: 'var(--p0)', 'stroke-width': 1.5 }, svg);
+  el('text', { x: 22, y: 30, 'font-size': 13, text: `eng-104 · 07:40 UTC: “${Q().text}”` }, svg);
+  el('text', { x: 10, y: 62, 'font-size': 11.5, class: 'muted', text: applied.length ? 'Rewrites: ' + applied.join(' · ') : 'No rewrites: the user’s words go straight to the tools' }, svg);
+  SRC.forEach(([s, tool, what], j) => {
+    const x = 470 + j * 106;
+    el('text', { x: x + 50, y: 84, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'var(--p1)', text: tool }, svg);
+    el('text', { x: x + 50, y: 98, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: what }, svg);
+  });
+  const rs = rows();
+  rs.forEach((r, i) => {
+    const y = 108 + i * 60;
+    el('rect', { x: 10, y, width: 450, height: 50, rx: 8, fill: 'var(--surface)', stroke: 'var(--border)' }, svg);
+    const words = r.q.split(' '); let l1 = '', l2 = '';
+    words.forEach(w => { if (!l2 && (l1 + ' ' + w).length <= 62) l1 = (l1 + ' ' + w).trim(); else l2 = (l2 + ' ' + w).trim(); });
+    el('text', { x: 20, y: y + 21, 'font-size': 12, 'font-weight': 600, text: (rs.length > 1 ? `${i + 1}. ` : '') + l1 }, svg);
+    if (l2) el('text', { x: 20 + (rs.length > 1 ? 14 : 0), y: y + 38, 'font-size': 12, 'font-weight': 600, text: l2 }, svg);
+    else el('text', { x: 20, y: y + 38, 'font-size': 11, class: 'muted', text: `needs: ${needs(r).map(u => ({ chg: 'change records', live: 'live state', kb: 'known issue', inc: 'past incidents' }[u])).join(', ')}` }, svg);
+    SRC.forEach(([s, tool], j) => {
+      const x = 470 + j * 106, key = r.id + ':' + s, on = !!S.cells[key], res = S.ran && S.ran[key], g = el('g', {}, svg);
+      const col = res ? { ev: 'var(--ok)', noise: 'var(--warn)', err: 'var(--bad)' }[res.type] : on ? 'var(--p1)' : 'var(--border)';
+      el('rect', { x, y: y + 4, width: 100, height: 42, rx: 8, fill: res ? { ev: 'var(--ok-soft)', noise: 'var(--warn-soft)', err: 'var(--bad-soft)' }[res.type] : on ? 'var(--accent-soft)' : 'var(--surface)', stroke: active === key ? 'var(--accent)' : col, 'stroke-width': active === key ? 3 : on ? 2 : 1, 'stroke-dasharray': on ? '' : '4 4' }, g);
+      el('text', { x: x + 50, y: y + 30, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: res ? col : on ? 'var(--text)' : 'var(--muted)',
+        text: res ? { ev: '✓ evidence', noise: '~ noise', err: '✗ error' }[res.type] : on ? 'call' : '+' }, g);
+      svgButton(g, `${on ? 'Remove' : 'Add'} a ${tool} call for ${rs.length > 1 ? 'sub-question ' + (i + 1) : 'the question'}`, () => {
+        if (S.busy) return; S.cells[key] = !on; if (!S.cells[key]) delete S.cells[key];
+        S.router = 'manual'; syncRouter(); S.ran = null; refresh(); logLine(logEl, `${on ? 'Removed' : 'Added'} ${tool} for ${rs.length > 1 ? 'sub-question ' + (i + 1) : 'the question'} (manual plan).`);
+      });
+    });
+  });
+}
+function planJson() {
+  const sub = [];
+  rows().forEach(r => SRC.forEach(([s]) => { if (S.cells[r.id + ':' + s]) sub.push({ question: r.q, source: s === 'kb' ? 'knowledge' : s, args: args(r, s) }); }));
+  return { sub_queries: sub };
+}
+function plannerCalls() { return (S.router === 'llm' || Object.values(S.f).some(Boolean)) ? 1 : 0; }
+function refresh() {
+  render();
+  document.getElementById('plan').innerHTML = jsonHtml(planJson());
+  const n = Object.keys(S.cells).length;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${plannerCalls()}</b><span>planner calls</span></div><div class="stat"><b>${n}</b><span>tool calls planned</span></div>`;
+  const ans = document.getElementById('answer'); ans.className = 'note';
+  ans.innerHTML = `<i>${n ? 'Press Run plan to execute these ' + n + ' calls.' : 'The plan is empty: click a cell to add a call.'}</i>`;
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.ran = {};
+  const units = new Set(); let noise = 0, errs = 0, ev = 0, tokens = plannerCalls() * DATA.tok.plan;
+  for (const r of rows()) for (const [s, tool] of SRC) {
+    const key = r.id + ':' + s; if (!S.cells[key]) continue;
+    render(key); await sleep(reducedMotion ? 0 : 280);
+    const res = evalCell(r, s); S.ran[key] = res;
+    if (res.unit) units.add(res.unit);
+    noise += res.noise; errs += res.type === 'err'; ev += res.type === 'ev';
+    tokens += res.type === 'err' ? DATA.tok.err : (res.type === 'ev' ? DATA.tok.ev : 0) + res.noise * DATA.tok.noise;
+    logLine(logEl, `${tool}(${esc(Object.entries(args(r, s)).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', '))}) → ${esc(res.text.length > 110 ? res.text.slice(0, 109) + '…' : res.text)}`, res.type !== 'ev');
+  }
+  render();
+  const [v, text] = answerFor(units, noise), need = Q().units.length;
+  const ans = document.getElementById('answer'); ans.className = 'note ' + v;
+  ans.innerHTML = `<b>eng-104:</b> ${esc(Q().text)}<br><b>Agent:</b> ${esc(text)}`;
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${units.size}/${need}</b><span>evidence found</span></div><div class="stat"><b>${plannerCalls()} + ${Object.keys(S.cells).length}</b><span>planner + tool calls</span></div>` +
+    `<div class="stat"><b>${noise}</b><span>off-topic results</span></div><div class="stat"><b>${errs}</b><span>tool errors</span></div><div class="stat"><b>${fmt(tokens)}</b><span>tokens added</span></div>`;
+  logLine(logEl, `Plan done: ${units.size}/${need} evidence, ${noise} noise, ${errs} error${errs === 1 ? '' : 's'} · <b>${v === 'ok' ? 'grounded answer' : v === 'warn' ? 'partial answer' : 'wrong or empty answer'}</b>`, true);
+  S.busy = false;
+}
+function syncRouter() { document.querySelectorAll('#routerSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === S.router)); }
+const qSeg = document.getElementById('qSeg');
+Object.entries(DATA.questions).forEach(([k, q]) => {
+  const b = document.createElement('button'); b.textContent = q.label; b.dataset.k = k; b.setAttribute('aria-pressed', S.q === k);
+  b.onclick = () => { if (S.busy) return; S.q = k; qSeg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === k)); if (S.router === 'manual') S.router = 'llm'; syncRouter(); preset(); S.ran = null; refresh(); logLine(logEl, `Question: ${q.text}`); };
+  qSeg.appendChild(b);
+});
+DATA.rewrites.forEach(([k, label]) => {
+  const b = document.createElement('button'); b.textContent = label; b.setAttribute('aria-pressed', false);
+  b.onclick = () => { if (S.busy) return; S.f[k] = !S.f[k]; b.setAttribute('aria-pressed', S.f[k]); if (k === 'split' && S.router === 'manual') S.router = 'llm'; syncRouter(); if (k === 'split' || S.router !== 'manual') preset(); S.ran = null; refresh(); logLine(logEl, `${label}: ${S.f[k] ? 'on' : 'off'}.`); };
+  document.getElementById('rewrites').appendChild(b);
+});
+const routerSeg = document.getElementById('routerSeg');
+[['kb', 'Knowledge base only'], ['all', 'Every source'], ['llm', 'LLM router'], ['manual', 'Manual']].forEach(([k, label]) => {
+  const b = document.createElement('button'); b.textContent = label; b.dataset.k = k;
+  b.onclick = () => { if (S.busy) return; if (k === 'manual') { logLine(logEl, 'Manual: click the cells in the grid to add or remove calls.'); S.router = 'manual'; syncRouter(); return; }
+    S.router = k; syncRouter(); preset(); S.ran = null; refresh(); logLine(logEl, `Router: ${label}.`); };
+  routerSeg.appendChild(b);
+});
+document.getElementById('runBtn').onclick = run;
+syncRouter(); preset(); refresh();
+logLine(logEl, 'Start as plain RAG: no rewrites, knowledge base only. Run it, then add rewrites and switch to the LLM router.');
+
+renderQuiz('quiz', [
+  { q: 'With every rewrite on except “Split into sub-questions”, the LLM router sends the whole question to one source. What happens on the outage question, and why?',
+    options: ['Full evidence: one source is enough', 'Only the change records come back (1 of 3), because routing a single question picks one destination',
+      'Every source is called', 'The planner fails'],
+    answer: 1,
+    explain: 'Routing classifies a query to a destination. A compound question needs several facts from different sources, so decompose first and route each sub-question. With the split on, the same router finds all three pieces of evidence in three calls.' },
+  { q: 'Without “Resolve time words”, the plan’s <code>search_changes</code> call fails. Why, and what fixes it at the source?',
+    options: ['The tool is down', 'The router passed “last night” as <code>since</code>; give the planner the current time and have it emit absolute ISO 8601 UTC times',
+      'Change records are not indexed', 'Use the knowledge base instead'],
+    answer: 1,
+    explain: 'A model does not know “now” unless you tell it. Put the current time in the planner’s instruction (a callable instruction keeps it fresh) and type the arguments, so the plan carries 2026-11-27T18:00Z to 2026-11-28T07:40Z instead of words.' },
+  { q: 'With every rewrite on and the “Every source” router, the outage question finds all three pieces of evidence. Why is this still a poor plan?',
+    options: ['It finds less evidence than the LLM router', '12 tool calls instead of 3, and nine off-topic results in the context, so the evidence competes with noise',
+      'It never calls the live tool', 'It skips the planner call'],
+    answer: 1,
+    explain: 'Fan-out buys recall with cost and noise. Each sub-question only needs one source. The extra results cost tokens and invite the distraction failure from Module 2. Route each sub-question to the source that holds its answer.' },
+  { q: 'A colleague says “the model understands ‘payments’, so mapping names to IDs is redundant”. What does this page show?',
+    options: ['They are right', 'Tools and filters need exact identifiers: <code>run_diagnostic(service="payments")</code> returns an unknown-service error, and the knowledge base search loses its service filter',
+      'Only the knowledge base needs IDs', 'IDs matter only for logging'],
+    answer: 1,
+    explain: 'Understanding a word is not the same as producing a valid argument. Resolve entities against the catalogue (payments → payments-api) in the plan, so that tool calls succeed and retrieval can filter by service (Topic 2).' },
+  { q: 'On the ImagePullBackOff question, switching “Resolve time words” on (“before” → the last 30 days) adds an off-topic ticket. Why?',
+    options: ['The tool is wrong', 'A wider window returns more tickets: INC-1964 (6 Nov) now matches the time filter but has nothing to do with ImagePullBackOff',
+      'Time resolution always hurts', 'It removes INC-2017'],
+    answer: 1,
+    explain: 'Rewrites change recall and precision, not just validity. “Before” has no natural bound, so the planner picks one. 30 days catches more history, and more noise for the grader in Topic 4 to filter out. Log the resolved window so you can tune it.' }
+]);
+</script>
+</body>
+</html>

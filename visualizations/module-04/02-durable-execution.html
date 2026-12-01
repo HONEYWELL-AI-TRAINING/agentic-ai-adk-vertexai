@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Durable execution: checkpointers, threads, resuming</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 4 · Durable Workflows with LangGraph</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>Durable execution: checkpointers and threads; resuming after failure</h1>
+  <p class="lede">The investigation runs for seconds, then waits for a person for hours. Over that time pods get
+    rescheduled, processes run out of memory and deploys roll. Durable execution means a restart can continue the same
+    thread from its last checkpoint instead of starting again. Pick a checkpointer and a durability mode, start the run,
+    and let it fail. Then restart and resume on <code>thread_id="INC-2041"</code>, and count what runs twice.</p>
+  <div class="note">In the labs (Lab 02 Part 4) the same kill runs for real: <code>investigate.py</code> is killed during <code>gather</code>, <code>status</code> shows <code>next: ('gather',)</code> with 13 evidence items, and <code>resume</code> re-runs only <code>logs</code>. This page's <code>triage</code> and <code>assess</code> are the lab graph's <code>intake</code> and <code>explain</code> + <code>propose</code>.</div>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">checkpointer</span>
+        <div class="seg" role="group" aria-label="Checkpointer" id="cpSeg">
+          <button data-v="none">none</button><button data-v="memory">InMemorySaver</button><button data-v="postgres" aria-pressed="true">PostgresSaver</button></div>
+        <span class="ctl-label">durability</span>
+        <div class="seg" role="group" aria-label="Durability mode" id="durSeg">
+          <button data-v="sync">"sync"</button><button data-v="async" aria-pressed="true">"async" (default)</button><button data-v="exit">"exit"</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">failure</span>
+        <div class="seg" role="group" aria-label="Failure to inject" id="failSeg">
+          <button data-v="killGather" aria-pressed="true">kill -9 while gathering</button><button data-v="killAssess">kill -9 during assess</button><button data-v="raise">logs raises TimeoutError</button></div></div>
+      <div class="ctlrow">
+        <button class="primary" id="startBtn">Start run ▶</button><button id="resumeBtn" disabled>Restart and resume ▶</button>
+        <button id="newBtn" disabled>Resume on a new thread_id</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 350" role="img" aria-label="Timeline of the first process and the restarted process, with the checkpoint store underneath"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title">What the store holds now</div><table class="kv" id="store"></table></div>
+      <div><div class="panel-title">Code</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative timings. What re-runs after each failure, the
+      <code>EmptyInputError</code> on an empty thread, and the checkpoints and pending writes kept by each durability mode were checked
+      offline on LangGraph 1.2.24 with <code>PostgresSaver</code> (langgraph-checkpoint-postgres 3.2.1) and a process killed with
+      <code>SIGKILL</code>. The write-wait figures are illustrative.</p>
+  </div>
+
+  <h2>Which checkpointer survives what</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Checkpointer</th><th>Node raises (process lives)</th><th>Process dies</th><th>Use it for</th></tr></thead>
+      <tbody>
+        <tr><td>None</td><td>Start again from the input</td><td>Start again from the input</td><td>Unit tests of routing logic</td></tr>
+        <tr><td><code>InMemorySaver</code></td><td>Resume: only the failed node runs again</td><td>Everything is lost with the process</td><td>Notebooks and tests</td></tr>
+        <tr><td><code>SqliteSaver</code></td><td>Resume</td><td>Resume on the same host (a file on its disk)</td><td>Local development, single-instance tools</td></tr>
+        <tr><td><code>PostgresSaver</code></td><td>Resume</td><td>Resume from any replica that can reach the database</td><td>Production, as in this module’s lab</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th><code>durability=</code></th><th>When checkpoints are written</th><th>Hard crash mid-run</th><th>Cost</th></tr></thead>
+      <tbody>
+        <tr><td><code>"sync"</code></td><td>Before the next superstep starts</td><td>Keeps every finished superstep and every finished parallel branch</td><td>Each write waits on the database</td></tr>
+        <tr><td><code>"async"</code> (default)</td><td>While the next superstep runs</td><td>The same, except a crash in the moment a write is in flight</td><td>Writes overlap the work</td></tr>
+        <tr><td><code>"exit"</code></td><td>Only when the run exits: it finishes, raises or reaches an interrupt</td><td>Nothing: <code>invoke(None, config)</code> raises <code>EmptyInputError</code></td><td>Fewest rows (2 checkpoints per run instead of 7 here)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> resuming works per superstep and per node, at least once. Finished branches are
+    not repeated, but the node that was in flight runs again from its start. The gatherers here are read-only, so that is safe.
+    A node that pages someone, posts a status update or opens a change request needs an idempotency key, or must sit after
+    the interrupt (Topic 3).</div>
+  <div class="callout warn"><b>Common trap:</b> testing durability with a raised exception and concluding that <code>InMemorySaver</code>
+    or <code>durability="exit"</code> is enough. An exception ends the run normally, so both keep the checkpoint. A
+    <code>kill -9</code>, an out-of-memory kill or a rescheduled pod gives neither a chance to save. Test by killing the process,
+    as the lab does.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-graphs-control-flow.html"><small>← Previous</small>Graphs as explicit control flow</a>
+    <a class="next" href="03-human-in-the-loop.html"><small>Next →</small>Human-in-the-loop with interrupts</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative run of the INC-2041 investigation. Node names and tools mirror the lab; timings are scripted.
+const DATA = {
+  gather: [['changes', 0.21], ['tickets', 0.30], ['knowledge', 0.40], ['diagnostics', 0.62], ['logs', 1.80]],
+  triage: 0.9, assess: 1.2, pauseAt: 0.05, failT: { killGather: 2.2, killAssess: 3.3, raise: 2.7 },
+  gap: { killGather: 6, killAssess: 6, raise: 1 }, writeMs: 8, axis: 14
+};
+const S = { cp: 'postgres', dur: 'async', fail: 'killGather', phase: 'idle', newThread: false, p1: [], p2: [], busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const X = t => 128 + t * (750 / DATA.axis);
+const kill = () => S.fail !== 'raise';
+
+function storeAfter(stage) {  // stage: 'fail' or 'resumed'
+  if (S.cp === 'none') return { kind: 'none', cps: [], writes: [] };
+  const lost = S.cp === 'memory' && kill(), exitMode = S.dur === 'exit';
+  if (stage === 'fail') {
+    if (lost) return { kind: 'lost', cps: [], writes: [] };
+    if (exitMode && kill()) return { kind: 'ok', cps: [], writes: [] };
+    if (exitMode) return { kind: 'ok', cps: [{ step: 1, next: 'gather ×5' }], writes: ['changes', 'tickets', 'knowledge', 'diagnostics', '✕ logs: TimeoutError'] };
+    const cps = [{ step: -1, next: '__start__' }, { step: 0, next: 'triage' }, { step: 1, next: 'gather ×5' }];
+    if (S.fail === 'killAssess') return { kind: 'ok', cps: cps.concat({ step: 2, next: 'assess' }), writes: [] };
+    return { kind: 'ok', cps, writes: ['changes', 'tickets', 'knowledge', 'diagnostics'].concat(S.fail === 'raise' ? ['✕ logs: TimeoutError'] : []) };
+  }
+  if (exitMode) return { kind: 'ok', cps: [{ step: 3, next: 'escalate (interrupted)' }], writes: ['__interrupt__'] };
+  return { kind: 'ok', cps: [-1, 0, 1, 2, 3].map(s => ({ step: s, next: ['__start__', 'triage', 'gather ×5', 'assess', 'escalate (interrupted)'][s + 1] })), writes: ['__interrupt__'] };
+}
+function outcome() {
+  if (S.newThread || S.cp === 'none' || (kill() && (S.cp === 'memory' || S.dur === 'exit'))) return 'scratch';
+  return 'resume';
+}
+function plan1() {  // blocks for the first process: [label, t0, t1, row, status]
+  const b = [['triage', 0, DATA.triage, 0, 'ok']], f = DATA.failT[S.fail], g0 = DATA.triage;
+  DATA.gather.forEach(([n, d], j) => {
+    const end = g0 + d;
+    if (S.fail === 'killGather' && end > f) b.push([n, g0, f, j + 1, 'cut']);
+    else if (S.fail === 'raise' && n === 'logs') b.push([n, g0, end, j + 1, 'bad']);
+    else b.push([n, g0, end, j + 1, 'ok']);
+  });
+  if (S.fail === 'killAssess') b.push(['assess', g0 + 1.8, f, 0, 'cut']);
+  return b;
+}
+function plan2() {
+  const t0 = DATA.failT[S.fail] + DATA.gap[S.fail], b = [];
+  if (outcome() === 'scratch') {
+    b.push(['EmptyInputError', t0, t0 + 0.3, 0, 'bad']);
+    let t = t0 + 0.3; b.push(['triage', t, t + DATA.triage, 0, 'redo']); t += DATA.triage;
+    DATA.gather.forEach(([n, d], j) => b.push([n, t, t + d, j + 1, n === 'logs' && S.fail !== 'killAssess' ? 'ok' : 'redo']));
+    t += 1.8; b.push(['assess', t, t + DATA.assess, 0, 'ok']); t += DATA.assess;
+    b.push(['⏸ escalate', t, t + DATA.pauseAt, 0, 'pause']);
+  } else {
+    let t = t0;
+    if (S.fail !== 'killAssess') { b.push(['logs', t, t + 1.8, 5, 'ok']); t += 1.8; }
+    b.push(['assess', t, t + DATA.assess, 0, 'ok']); t += DATA.assess; b.push(['⏸ escalate', t, t + DATA.pauseAt, 0, 'pause']);
+  }
+  return b;
+}
+function lane(blocks, y0, upto) {
+  blocks.slice(0, upto).forEach(([n, t0, t1, row, st]) => {
+    const y = y0 + (row ? 26 + (row - 1) * 15 : 0), h = row ? 13 : 22, w = Math.max(4, X(t1) - X(t0));
+    const col = { ok: 'var(--accent)', cut: 'var(--bad)', bad: 'var(--bad)', redo: 'var(--warn)', pause: 'var(--p3)' }[st];
+    el('rect', { x: X(t0), y, width: w, height: h, rx: 3, fill: st === 'redo' ? 'var(--warn-soft)' : st === 'ok' ? 'var(--accent-soft)' : st === 'pause' ? 'var(--surface)' : 'var(--bad-soft)', stroke: col, 'stroke-width': 1.4 }, svg);
+    if (n === 'EmptyInputError') { el('text', { x: X(t0), y: y0 - 4, 'font-size': 10.5, 'font-weight': 700, fill: 'var(--bad)', text: '✕ EmptyInputError' }, svg); return; }
+    el('text', { x: X(t0) + (row ? w + 4 : 4), y: y + (row ? 10.5 : 15), 'font-size': row ? 9.5 : 10.5, 'font-weight': row ? 400 : 600, fill: st === 'cut' || st === 'bad' ? 'var(--bad)' : 'var(--text)', text: n + (st === 'redo' ? ' (again)' : '') }, svg);
+  });
+}
+function render() {
+  svg.innerHTML = '';
+  for (let t = 0; t <= DATA.axis; t += 2) { el('line', { x1: X(t), y1: 12, x2: X(t), y2: 248, stroke: 'var(--border)', 'stroke-width': 1 }, svg); el('text', { x: X(t), y: 262, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: t + ' s' }, svg); }
+  el('text', { x: 8, y: 30, 'font-size': 11.5, 'font-weight': 700, text: 'process 1' }, svg);
+  el('text', { x: 8, y: 45, 'font-size': 10, class: 'muted', text: 'pid 4182' }, svg);
+  el('text', { x: 8, y: 150, 'font-size': 11.5, 'font-weight': 700, text: kill() ? 'process 2' : 'same process' }, svg);
+  el('text', { x: 8, y: 165, 'font-size': 10, class: 'muted', text: kill() ? 'pid 4417, restarted' : 'retry after 1 s' }, svg);
+  lane(plan1(), 16, S.phase === 'idle' ? 0 : S.p1);
+  if (S.phase !== 'idle' && S.p1 >= plan1().length) {
+    const f = DATA.failT[S.fail];
+    el('text', { x: X(f) + 2, y: 128, 'font-size': 12, 'font-weight': 700, fill: 'var(--bad)', text: kill() ? '✕ kill -9' : '✕ raised' }, svg);
+    el('line', { x1: X(f), y1: 12, x2: X(f), y2: 132, stroke: 'var(--bad)', 'stroke-width': 2, 'stroke-dasharray': '4 3' }, svg);
+  }
+  lane(plan2(), 136, S.phase === 'resumed' ? S.p2 : 0);
+  // checkpoint store
+  const st = S.phase === 'idle' ? null : storeAfter(S.phase === 'resumed' && S.p2 >= plan2().length ? 'resumed' : 'fail');
+  el('rect', { x: 8, y: 276, width: 884, height: 66, rx: 10, fill: 'var(--surface-2)', stroke: S.cp === 'postgres' ? 'var(--p4)' : 'var(--border)', 'stroke-dasharray': S.cp === 'memory' ? '5 4' : '' }, svg);
+  el('text', { x: 20, y: 296, 'font-size': 11.5, 'font-weight': 700, text: { none: 'No checkpointer: nothing is saved', memory: 'InMemorySaver: a dict inside process 1', postgres: 'PostgresSaver: tables outside the process' }[S.cp] }, svg);
+  if (st && st.kind === 'lost') el('text', { x: 20, y: 322, 'font-size': 11.5, 'font-weight': 600, fill: 'var(--bad)', text: 'Lost with process 1: the dict lived in its memory.' }, svg);
+  else if (st && S.cp !== 'none') {
+    if (!st.cps.length && !st.writes.length) el('text', { x: 20, y: 322, 'font-size': 11.5, fill: 'var(--bad)', 'font-weight': 600, text: 'Empty: durability="exit" writes only when the run exits, and a killed process never exits.' }, svg);
+    st.cps.forEach((c, j) => { const x = 30 + j * 44; el('circle', { cx: x, cy: 322, r: 11, fill: 'var(--p3)' }, svg); el('text', { x, y: 326, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 700, fill: '#fff', text: c.step }, svg); });
+    st.writes.forEach((w, j) => { const x = 270 + j * 118; el('rect', { x, y: 311, width: 112, height: 22, rx: 4, fill: w.startsWith('✕') ? 'var(--bad-soft)' : 'var(--ok-soft)', stroke: w.startsWith('✕') ? 'var(--bad)' : 'var(--ok)' }, svg); el('text', { x: x + 56, y: 326, 'text-anchor': 'middle', 'font-size': 9.5, text: w.length > 18 ? w.slice(0, 17) + '…' : w }, svg); });
+    if (st.cps.length || st.writes.length) el('text', { x: 270, y: 303, 'font-size': 10, class: 'muted', text: st.writes.length ? 'pending writes on the latest checkpoint:' : '' }, svg);
+  }
+}
+function show() {
+  render();
+  const v = document.getElementById('verdict'), oc = outcome(), done = S.phase === 'resumed' && S.p2 >= plan2().length;
+  const repeated = oc === 'scratch' ? (S.fail === 'killAssess' ? 6 : 5) : 0;
+  if (done) {
+    const total = plan2()[plan2().length - 1][1];
+    if (oc === 'resume') { v.className = 'note ok'; v.innerHTML = `<b>Resumed where it stopped.</b> Only the work that was in flight ran again (${S.fail === 'killAssess' ? '<code>assess</code>' : '<code>logs</code>'}). The run reached the pause for on-call at ${total.toFixed(1)} s.`; }
+    else { v.className = 'note bad'; v.innerHTML = `<b>Started again from the input.</b> ${S.newThread ? 'A new <code>thread_id</code> has no checkpoints, so' : S.cp === 'none' ? 'With no checkpointer,' : S.cp === 'memory' ? 'The in-memory checkpoints died with process 1, so' : 'With <code>durability="exit"</code> nothing was written before the kill, so'} <code>invoke(None, config)</code> raised <code>EmptyInputError</code>, and the run started again: ${repeated} finished nodes ran twice.`; }
+  } else if (S.phase !== 'idle' && S.p1 >= plan1().length) { v.className = 'note warn'; v.innerHTML = `<b>${kill() ? 'Process 1 was killed' : '<code>logs</code> raised <code>TimeoutError</code>'} at ${DATA.failT[S.fail]} s.</b> Now restart and resume, or resume on a new thread.`; }
+  else { v.className = 'note'; v.innerHTML = S.phase === 'idle' ? 'Choose a checkpointer, a durability mode and a failure, then start the run.' : 'Running…'; }
+  const st = S.phase === 'idle' ? { cps: [], writes: [] } : storeAfter(done ? 'resumed' : 'fail');
+  document.getElementById('store').innerHTML = S.phase === 'idle' ? '<tr><td>—</td><td>Nothing yet.</td></tr>' :
+    `<tr><td>checkpoints</td><td>${st.kind === 'lost' ? '<i>lost with process 1</i>' : st.cps.length ? st.cps.map(c => `step ${c.step} → next: ${esc(c.next)}`).join('<br>') : '0'}</td></tr>` +
+    `<tr><td>pending writes</td><td>${st.writes && st.writes.length ? st.writes.map(esc).join(', ') : 'none'}</td></tr><tr><td>thread_id</td><td>${S.newThread ? 'INC-2041-retry (new, empty)' : 'INC-2041'}</td></tr>`;
+  const waits = S.cp === 'postgres' && S.dur === 'sync' && st.cps ? st.cps.length * DATA.writeMs : 0;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${done ? repeated : '–'}</b><span>finished nodes run twice</span></div>` +
+    `<div class="stat"><b>${done ? (oc === 'scratch' ? 2 : 1) : '–'}</b><span>model calls after restart</span></div>` +
+    `<div class="stat"><b>${done ? plan2()[plan2().length - 1][1].toFixed(1) + ' s' : '–'}</b><span>time to the pause</span></div>` +
+    `<div class="stat"><b>${S.cp === 'none' ? '–' : waits + ' ms'}</b><span>run waited on checkpoint writes</span></div>`;
+  const dur = S.dur === 'async' ? '' : `, durability=<span class="st">"${S.dur}"</span>`;
+  document.getElementById('code').innerHTML = S.cp === 'postgres' ?
+    `<span class="kw">with</span> PostgresSaver.from_conn_string(DB_URI) <span class="kw">as</span> checkpointer:\n    checkpointer.setup()        <span class="cm"># first run: creates the tables</span>\n    graph = builder.compile(checkpointer=checkpointer)\n    config = {<span class="st">"configurable"</span>: {<span class="st">"thread_id"</span>: <span class="st">"INC-2041"</span>}}\n    graph.invoke({<span class="st">"incident"</span>: <span class="st">"INC-2041"</span>}, config${dur})\n\n<span class="cm"># after the restart: same thread_id; None means "continue"</span>\ngraph.invoke(<span class="kw">None</span>, config${dur})` :
+    S.cp === 'memory' ? `graph = builder.compile(checkpointer=InMemorySaver())\nconfig = {<span class="st">"configurable"</span>: {<span class="st">"thread_id"</span>: <span class="st">"INC-2041"</span>}}\ngraph.invoke({<span class="st">"incident"</span>: <span class="st">"INC-2041"</span>}, config${dur})\n\n<span class="cm"># same process: works. new process: empty saver</span>\ngraph.invoke(<span class="kw">None</span>, config${dur})` :
+    `graph = builder.compile()     <span class="cm"># no checkpointer</span>\ngraph.invoke({<span class="st">"incident"</span>: <span class="st">"INC-2041"</span>})\n\n<span class="cm"># nothing to continue from:</span>\ngraph.invoke(<span class="kw">None</span>)   <span class="cm"># EmptyInputError</span>`;
+  document.getElementById('startBtn').disabled = S.busy || S.phase !== 'idle';
+  document.getElementById('resumeBtn').disabled = S.busy || !(S.phase === 'failed');
+  document.getElementById('newBtn').disabled = S.busy || !(S.phase === 'failed');
+  document.querySelectorAll('#durSeg button').forEach(b => b.disabled = S.cp === 'none');
+}
+async function start() {
+  if (S.busy || S.phase !== 'idle') return; S.busy = true; S.phase = 'running'; S.p1 = 0;
+  const b = plan1();
+  for (let i = 0; i < b.length; i++) {
+    S.p1 = i + 1; const [n, , t1, , st] = b[i];
+    const saves = S.cp !== 'none' && S.dur !== 'exit';
+    logLine(logEl, st === 'ok' ? `${t1.toFixed(2)} s · <b>${n}</b> finished${saves ? (n === 'triage' ? ' · checkpoint saved' : ' · pending write saved') : ''}` : st === 'bad' ? `${t1.toFixed(2)} s · <b>${n}</b> raised TimeoutError` : `<b>${n}</b> was still running`, st !== 'ok');
+    show(); await sleep(reducedMotion ? 0 : 260);
+  }
+  S.phase = 'failed';
+  logLine(logEl, kill() ? `${DATA.failT[S.fail]} s · kill -9: process 1 is gone${S.cp === 'memory' ? ', and its InMemorySaver with it' : ''}` : `${DATA.failT[S.fail]} s · the run raised; the exception reached the caller${S.cp !== 'none' ? ' and the checkpoint kept the four finished branches' : ''}`, true);
+  S.busy = false; show();
+}
+async function resume(newThread) {
+  if (S.busy || S.phase !== 'failed') return; S.busy = true; S.newThread = newThread; S.phase = 'resumed'; S.p2 = 0;
+  logLine(logEl, `${kill() ? 'Process 2 starts' : 'Retry in the same process'} · graph.invoke(None, {"configurable": {"thread_id": "${newThread ? 'INC-2041-retry' : 'INC-2041'}"}})`, true);
+  const b = plan2();
+  for (let i = 0; i < b.length; i++) {
+    S.p2 = i + 1; const [n, , , , st] = b[i];
+    logLine(logEl, n === 'EmptyInputError' ? 'EmptyInputError: Received no input for __start__ · start again with the input' : st === 'pause' ? '<b>escalate</b> reached interrupt(): paused for on-call' : `<b>${n}</b> ${st === 'redo' ? 'ran again (it had already finished)' : 'ran'}`, n === 'EmptyInputError' || st === 'pause');
+    show(); await sleep(reducedMotion ? 0 : 260);
+  }
+  S.busy = false; show();
+}
+function reset(msg) { S.phase = 'idle'; S.p1 = 0; S.p2 = 0; S.newThread = false; show(); if (msg) logLine(logEl, msg); }
+[['cpSeg', 'cp', 'checkpointer'], ['durSeg', 'dur', 'durability'], ['failSeg', 'fail', 'failure']].forEach(([id, key, label]) =>
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    if (S.busy) return; S[key] = b.dataset.v;
+    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    reset(`${label}: ${b.textContent}. Start the run again.`);
+  }));
+document.getElementById('startBtn').onclick = start;
+document.getElementById('resumeBtn').onclick = () => resume(false);
+document.getElementById('newBtn').onclick = () => resume(true);
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+reset();
+logLine(logEl, 'Start with PostgresSaver and kill -9 while gathering. Then try InMemorySaver, durability "exit", and a raised error.');
+
+renderQuiz('quiz', [
+  { q: 'After a restart, what does <code>graph.invoke(None, {"configurable": {"thread_id": "INC-2041"}})</code> ask LangGraph to do?',
+    options: ['Continue thread INC-2041 from its latest checkpoint, with no new input', 'Start a new run with empty input',
+      'Replay the whole thread from the first checkpoint', 'Delete the thread and start again'],
+    answer: 0,
+    explain: 'The <code>thread_id</code> names the run; the checkpointer holds its checkpoints. <code>None</code> as input means “no new input: carry on”. If the thread has no checkpoints, LangGraph raises <code>EmptyInputError: Received no input for __start__</code>.' },
+  { q: 'PostgresSaver, <code>durability="async"</code>: the process is killed while gathering, after four of the five branches have finished. What runs after the restart?',
+    options: ['All five gatherers again', 'Only <code>assess</code>',
+      'Only <code>logs</code>, then <code>assess</code> and <code>escalate</code>', '<code>triage</code> and then all five gatherers'],
+    answer: 2,
+    explain: 'Each finished branch saved its pending write against the checkpoint before the superstep. On resume LangGraph applies those writes and runs only the task that has none, <code>logs</code>. The offline run in the lab’s setup showed exactly this.' },
+  { q: 'Your graph runs on Cloud Run with <code>InMemorySaver</code>. Overnight the instance is recycled while a run waits for on-call approval. What do you change?',
+    options: ['Raise the instance’s memory', 'Use a durable checkpointer such as <code>PostgresSaver</code>, keyed by the same <code>thread_id</code>, so any instance can resume the run',
+      'Use <code>durability="sync"</code>', 'Store the thread_id in a cookie'],
+    answer: 1,
+    explain: '<code>InMemorySaver</code> is a dictionary in one process. A recycled or scaled-out instance cannot see it, whatever the durability mode. A database-backed saver lets a different replica pick the thread up.' },
+  { q: 'A colleague picks <code>durability="exit"</code> to cut database writes and says: “Python saves on exit anyway.” What happens on <code>kill -9</code>?',
+    options: ['The final checkpoint is saved by an <code>atexit</code> handler', 'Only the pending writes are saved',
+      'LangGraph retries the write when the process restarts', 'Nothing is saved, because the process never runs its exit path. Resuming raises <code>EmptyInputError</code>, and the run starts again'],
+    answer: 3,
+    explain: '“Exit” means the graph run exits: it finishes, raises or reaches an interrupt. SIGKILL and an out-of-memory kill stop the process without running any handler. Exit mode writes 2 checkpoints per run here instead of 7, and in exchange a hard crash loses the run.' },
+  { q: 'With <code>InMemorySaver</code>, <code>logs</code> raises <code>TimeoutError</code> and you resume in the same process. What happens?',
+    options: ['Everything runs again, because <code>InMemorySaver</code> is not durable', 'Only <code>logs</code> runs again: an exception ends the run normally, so the in-process saver still holds the checkpoint and the four finished writes',
+      'The resume fails with <code>EmptyInputError</code>', 'The error is replayed and the run fails again immediately'],
+    answer: 1,
+    explain: 'That is the trap in testing with exceptions. A raised error is the easy case: the process and its memory survive. Durability is about the process dying, which only a database-backed saver (with sync or async writes) survives.' }
+]);
+</script>
+</body>
+</html>

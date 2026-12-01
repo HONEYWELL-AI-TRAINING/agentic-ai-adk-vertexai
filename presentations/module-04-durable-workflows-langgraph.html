@@ -1,0 +1,1561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Durable Workflows Deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens (shared by every module deck — never edit) ---------- */
+:root {
+  --bg: #e9ecf1; --slide: #fbfbfd; --surface: #ffffff; --surface-2: #eef1f5; --border: #d8dde5;
+  --text: #1b2330; --muted: #5b6678; --accent: #2f6fdb; --accent-soft: #dce8fb;
+  --ok: #1f8a4c; --ok-soft: #dcf2e4; --bad: #c43b3b; --bad-soft: #f9e0e0; --warn: #b7791f; --warn-soft: #fbefd8;
+  --p0: #2f6fdb; --p1: #d0682a; --p2: #2a9d6f; --p3: #8a4fd1; --p4: #c2417b; --p5: #3a8fa8;
+  --grid: rgba(27, 35, 48, .045);
+  --shadow: 0 1px 2px rgba(20,30,50,.06), 0 6px 20px rgba(20,30,50,.06);
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+    --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+    --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+    --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+    --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+  --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+  --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+  --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+  --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+}
+
+/* ---------- Stage & slides ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); overflow: hidden; }
+code, .mono { font-family: var(--mono); }
+.viewport { position: fixed; inset: 0; display: grid; place-items: center; }
+.deck { position: relative; width: 1280px; height: 720px; transform-origin: center center; flex: none; }
+.slide {
+  position: absolute; inset: 0; padding: 44px 64px 60px; display: flex; flex-direction: column;
+  background: var(--slide); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  opacity: 0; visibility: hidden; transform: translateX(24px); transition: opacity .35s ease, transform .35s ease, visibility 0s .35s;
+}
+.slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .35s ease, transform .35s ease; }
+.slide.before { transform: translateX(-24px); }
+.slide::before { /* accent rail */
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+  background: linear-gradient(var(--p0), var(--p3), var(--p1));
+}
+.foot {
+  position: absolute; left: 64px; right: 64px; bottom: 20px; display: flex; justify-content: space-between;
+  font-size: 13px; color: var(--muted); letter-spacing: .02em;
+}
+.foot b { color: var(--text); font-weight: 600; }
+
+.kicker { text-transform: uppercase; letter-spacing: .12em; font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+h1, h2 { margin: 0; letter-spacing: -.02em; }
+h2 { font-size: 38px; line-height: 1.12; font-weight: 800; }
+h2 .hl { color: var(--accent); }
+.sub { color: var(--muted); font-size: 18px; margin: 8px 0 0; max-width: 980px; line-height: 1.45; }
+.body { flex: 1; min-height: 0; margin-top: 22px; }
+.row { display: flex; gap: 20px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
+}
+.card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.tag { display: inline-block; font-family: var(--mono); font-size: 12.5px; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--text); }
+.callout {
+  display: flex; gap: 14px; align-items: center; border-radius: 14px; padding: 14px 18px; font-size: 16px; line-height: 1.4;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.callout.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.callout .big { font-size: 26px; font-weight: 800; color: var(--accent); flex: none; }
+.callout.warn .big { color: var(--warn); }
+
+/* ---------- SVG vocabulary ---------- */
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: var(--sans); fill: var(--text); font-size: 14px; }
+svg .t { font-weight: 600; font-size: 15px; }
+svg .m { fill: var(--muted); font-size: 12.5px; }
+svg .mono { font-family: var(--mono); }
+svg .acc { fill: var(--accent); }
+svg .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+svg .box2 { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.2; }
+svg .frame { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+svg .frame-m { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 5; }
+svg .ln { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+svg .ln-soft { stroke: var(--border); stroke-width: 1.4; fill: none; }
+svg .ln-acc { stroke: var(--accent); stroke-width: 2; fill: none; }
+svg .arrow { marker-end: url(#arr); }
+svg .arrow-acc { marker-end: url(#arr-acc); }
+svg .hub { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+svg .k0, svg .k1, svg .k2, svg .k3, svg .k4, svg .k5 { stroke-width: 1.8; }
+svg .k0 { fill: color-mix(in srgb, var(--p0) 22%, var(--surface)); stroke: var(--p0); }
+svg .k1 { fill: color-mix(in srgb, var(--p1) 22%, var(--surface)); stroke: var(--p1); }
+svg .k2 { fill: color-mix(in srgb, var(--p2) 22%, var(--surface)); stroke: var(--p2); }
+svg .k3 { fill: color-mix(in srgb, var(--p3) 22%, var(--surface)); stroke: var(--p3); }
+svg .k4 { fill: color-mix(in srgb, var(--p4) 22%, var(--surface)); stroke: var(--p4); }
+svg .k5 { fill: color-mix(in srgb, var(--p5) 22%, var(--surface)); stroke: var(--p5); }
+svg .kx { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.4; }
+svg .ghost { fill: none; stroke: var(--border); stroke-width: 1.4; stroke-dasharray: 4 4; }
+svg .tomb { fill: var(--surface); stroke: var(--p1); stroke-width: 1.8; stroke-dasharray: 5 4; }
+svg .cons { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.6; }
+svg .lag { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.6; }
+svg .unrep { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }
+svg .gone { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: .7; }
+svg .d0 { fill: var(--p0); } svg .d1 { fill: var(--p1); } svg .d2 { fill: var(--p2); }
+svg .d3 { fill: var(--p3); } svg .d4 { fill: var(--p4); } svg .d5 { fill: var(--p5); }
+svg .cell-t { font-size: 12px; font-weight: 600; text-anchor: middle; }
+svg .off-t { font-size: 11px; fill: var(--muted); text-anchor: middle; font-family: var(--mono); }
+svg .mid { text-anchor: middle; }
+svg .end { text-anchor: end; }
+svg .bad-t { fill: var(--bad); } svg .ok-t { fill: var(--ok); } svg .warn-t { fill: var(--warn); }
+
+/* ---------- Slide specifics ---------- */
+.title-grid { display: grid; grid-template-columns: 1fr 580px; gap: 36px; align-items: center; height: 100%; }
+.title-grid h1 { font-size: 64px; line-height: 1.02; font-weight: 800; letter-spacing: -.03em; }
+.title-grid h1 span {
+  background: linear-gradient(90deg, var(--p0), var(--p3) 55%, var(--p1)); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.title-grid .lede { font-size: 20px; color: var(--muted); line-height: 1.45; margin: 20px 0 26px; max-width: 520px; }
+.chips { display: flex; gap: 10px; flex-wrap: wrap; }
+@keyframes drop { 0% { opacity: 0; transform: translateY(-40px); } 25%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+.new-cell { animation: drop 3s ease-out infinite; transform-box: fill-box; }
+
+.modmap { display: grid; grid-template-columns: 6fr 10fr 8fr 8fr 8fr; gap: 8px; } /* weighted by module hours: 6 · 10 · 8 · 8 · 8 */
+.mod { border-radius: 10px; padding: 10px 10px 12px; font-size: 13px; line-height: 1.3; background: var(--surface); border: 1px solid var(--border); min-height: 64px; }
+.mod b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; letter-spacing: .06em; }
+.mod.now { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.mod.now b { color: rgba(255,255,255,.85); }
+.bands { display: grid; grid-template-columns: 16fr 24fr; gap: 8px; margin-top: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.bands div { border-top: 3px solid; padding-top: 6px; text-align: center; }
+
+.decouple { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 16px; }
+.decouple .card h3 { display: flex; align-items: center; gap: 8px; }
+.decouple .num { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; color: #fff; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.panel h3 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+.panel .cap { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 4px 0 8px; }
+.panel .foot-note { margin-top: auto; font-size: 14px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 8px; }
+
+table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+table.cmp th, table.cmp td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.cmp tr:last-child td { border-bottom: 0; }
+table.cmp th { background: var(--surface-2); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+table.cmp td:first-child { font-weight: 600; white-space: nowrap; }
+table.cmp td.k { color: var(--accent); font-weight: 600; }
+
+.quote { font-size: 28px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; margin: 0 0 18px; }
+.quote em { font-style: normal; color: var(--accent); }
+.event { font-family: var(--mono); font-size: 14px; line-height: 1.75; }
+.event .f { color: var(--muted); display: inline-block; width: 92px; }
+.event .v { color: var(--text); }
+.usecases { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.usecases span { font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
+
+.legend5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 12px; }
+.legend5 .card { padding: 12px 14px; border-top: 4px solid var(--accent); }
+.legend5 .card h3 { font-size: 15px; }
+.legend5 .card p { font-size: 13.5px; }
+.cards4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+.cards4 .card { padding: 12px 14px; }
+.cards4 .card p { font-size: 14px; color: var(--text); }
+.cards4 .card p b { color: var(--accent); }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.rule { display: flex; gap: 12px; align-items: flex-start; }
+.rule .ico { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 15px; }
+.rule h3 { margin: 0 0 2px; font-size: 16px; }
+.rule p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
+
+.term {
+  background: #0d1117; color: #d6deeb; border-radius: 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+  padding: 12px 14px; border: 1px solid #2a3240; white-space: pre; overflow: hidden;
+}
+.term .bar { display: flex; gap: 6px; margin: -2px 0 8px; }
+.term .bar i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+.term .bar i:nth-child(2) { background: #febc2e; } .term .bar i:nth-child(3) { background: #28c840; }
+.term .c { color: #7d8799; } .term .p { color: #7fd1a7; } .term .h { color: #82aaff; } .term .y { color: #ffcb6b; }
+.baseline { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.baseline div { text-align: center; background: var(--surface-2); border-radius: 10px; padding: 8px 4px; }
+.baseline b { display: block; font-size: 24px; color: var(--accent); }
+.baseline span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+.timeline { display: grid; grid-template-columns: repeat(6, 1fr); position: relative; margin-top: 14px; }
+.timeline::before { content: ""; position: absolute; left: 8%; right: 8%; top: 13px; height: 3px; background: linear-gradient(90deg, var(--muted), var(--accent)); border-radius: 2px; }
+.timeline .ev { text-align: center; position: relative; font-size: 13.5px; line-height: 1.35; padding: 0 6px; }
+.timeline .ev::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--slide); border: 3px solid var(--accent); margin: 5px auto 8px; }
+.timeline .ev.key::before { background: var(--accent); }
+.timeline .ev b { display: block; font-size: 16px; }
+.timeline .ev span { color: var(--muted); }
+
+.labs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+.labs .card { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+.labs .n { flex: none; font-weight: 800; font-size: 22px; color: var(--accent); line-height: 1; }
+
+.recap { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; }
+.take { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
+.take .card { padding: 12px 14px; }
+.take .card h3 { font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+.take .card h3 i { font-style: normal; color: var(--accent); font-weight: 800; }
+.take .card p { font-size: 13.5px; }
+.quiz { display: flex; flex-direction: column; gap: 10px; }
+.q { position: relative; padding-right: 110px !important; cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; font-size: 15px; transition: border-color .2s; }
+.q:hover { border-color: var(--accent); }
+.q .a { display: none; margin-top: 6px; color: var(--ok); font-size: 14px; font-weight: 500; }
+.q.open .a { display: block; }
+.q .hint { color: var(--muted); font-size: 12px; position: absolute; right: 14px; top: 13px; }
+.q.open .hint { display: none; }
+.next { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: 14px; background: var(--accent); color: #fff; }
+.next b { font-size: 18px; }
+
+/* ---------- Chrome: controls, progress, notes ---------- */
+.progress { position: fixed; left: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--p0), var(--p3)); transition: width .3s; z-index: 5; }
+.controls { position: fixed; right: 16px; top: 12px; display: flex; gap: 6px; z-index: 5; }
+.controls button {
+  font: 600 13px var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; cursor: pointer; opacity: .75;
+}
+.controls button:hover { opacity: 1; border-color: var(--accent); }
+.notes-panel {
+  position: fixed; left: 16px; right: 16px; bottom: 16px; max-height: 32vh; overflow: auto; z-index: 6; display: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; font-size: 15px; line-height: 1.5;
+  box-shadow: 0 10px 40px rgba(0,0,0,.25);
+}
+.notes-panel.show { display: block; }
+.notes-panel h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
+aside.notes { display: none; }
+
+/* ---------- Print: one slide per page ---------- */
+@page { size: 1280px 720px; margin: 0; }
+@media print {
+  body { overflow: visible; background: none; }
+  .viewport { position: static; display: block; }
+  .deck { transform: none !important; width: 1280px; height: auto; }
+  .slide { position: relative; opacity: 1; visibility: visible; transform: none; height: 720px; border-radius: 0; box-shadow: none; break-after: page; transition: none; }
+  .controls, .progress, .notes-panel { display: none !important; }
+  .q .a { display: block; } .q .hint { display: none; }
+}
+
+/* ---------- Shared extras (carried forward from the reference decks) ---------- */
+.title-grid .kicker { letter-spacing: .09em; white-space: nowrap; }
+svg .badbox { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.6; }
+.term.sm { font-size: 12px; line-height: 1.55; }
+.term .b { color: #ef7070; } .term .a { color: #c3a6ff; }
+.term { font-variant-ligatures: none; }
+table.cmp.tight { font-size: 13.5px; }
+table.cmp.tight th, table.cmp.tight td { padding: 7px 11px; }
+table.cmp.tight td:first-child { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+table.cmp.tight.plain td:first-child { font-family: var(--sans); font-size: 13.5px; }
+table.cmp.tight td code { font-size: 12px; }
+.rules2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
+.rules2 .card { padding: 12px 14px; border-left: 4px solid var(--accent); }
+.rules2 .card h3 { font-size: 15px; }
+.rules2 .card p { font-size: 13.5px; }
+svg .thr { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 6 4; fill: none; }
+svg .ln-ok { stroke: var(--ok); stroke-width: 2.2; fill: none; }
+svg .ln-bad { stroke: var(--bad); stroke-width: 2.2; fill: none; }
+/* Off-screen slides are not painted. Animations on them are paused in the script. */
+@media screen {
+  html.deck-ready .slide:not(.active) { content-visibility: hidden; contain-intrinsic-size: 1280px 720px; }
+}
+.slide { transition-duration: .16s, .16s, 0s; transition-delay: 0s, 0s, .16s; }
+
+/* ---------- Module 04 additions ---------- */
+/* Only the classes this module's slides use. Never redefine a shared token or class above. */
+/* Programme map for the 28-hour, 13-module programme: 14 cells in module order (the revised outline numbers modules in teaching order), weighted by hours (half-hour units), four day bands */
+.modmap.m13 { grid-template-columns: 3fr 5fr 5fr 4fr 3fr 4fr 4fr 4fr 4fr 4fr 4fr 4fr 5fr 3fr; gap: 4px; }
+.modmap.m13 .mod { padding: 7px 5px 8px; font-size: 11.5px; line-height: 1.25; min-height: 52px; border-radius: 8px; }
+.modmap.m13 .mod b { font-size: 10.5px; letter-spacing: 0; margin-bottom: 3px; white-space: nowrap; }
+/* Day bands share the module grid, so each band spans exactly its modules */
+.modmap.m13 .band { margin-top: 4px; border-top: 3px solid; padding-top: 6px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.modmap.m13 .band.d1 { grid-column: span 2; } .modmap.m13 .band.d4 { grid-column: span 4; }
+.modmap.m13 .band.d2, .modmap.m13 .band.d3 { grid-column: span 4; }
+.modmap.m13 .band span { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+/* Stretch material: the p5 "awareness / optional" colour */
+.kicker .stretch { color: var(--p5); }
+/* Side-by-side visual + code layouts */
+.split { display: grid; gap: 20px; align-items: start; }
+.split.s560 { grid-template-columns: 560px 1fr; }
+.term.xs { font-size: 11.5px; line-height: 1.5; }
+.term.xxs { font-size: 11px; line-height: 1.45; }
+.mt14 { margin-top: 14px; }
+.callout.mt14 { margin-top: 14px; }
+svg .mono { font-variant-ligatures: none; }
+/* Five lab cards, one per lab step */
+.labs.l5 { grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.labs.l5 .card { padding: 10px 12px; gap: 10px; }
+.labs.l5 .card p { font-size: 13px; }
+.labs .card h3 .ext { color: var(--p5); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-left: 4px; }
+/* Evidence sources keep Module 03's colours: knowledge k4, records (changes, tickets) k0, live (diagnostics, logs) k1 */
+svg .src-t { font-size: 12px; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- Shared SVG defs (markers) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted)"/>
+    </marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--accent)"/>
+    </marker>
+  </defs>
+</svg>
+
+<div class="progress" id="progress"></div>
+<div class="viewport"><div class="deck" id="deck">
+
+<!-- ===================== 1. TITLE ===================== -->
+<section class="slide" data-title="Title">
+  <div class="title-grid">
+    <div>
+      <div class="kicker">Generative &amp; Agentic AI App Development · Module 04</div>
+      <h1>Durable<br><span>workflows</span></h1>
+      <p class="lede">Turn Module 03's one-shot answer into an incident investigation that gathers evidence from five systems in parallel, waits for the on-call engineer, survives a <code>kill -9</code> and resumes where it stopped.</p>
+      <div class="chips">
+        <span class="pill">Advanced · core + stretch</span>
+        <span class="pill">6 topics · 2 labs</span>
+        <span class="pill">LangGraph 1.2 · PostgreSQL · ADK 2.x</span>
+      </div>
+    </div>
+    <svg viewBox="0 0 580 380" role="img" aria-label="The checkpoint ledger. Top: the investigation graph runs inside a process: intake, five parallel gather tasks, explain, propose, then approve, escalate and report. Bottom: a strip of checkpoints in PostgreSQL for thread eng-104:INC-2041 fills one tile per super-step. Four gather tasks finish and their writes are stored, then the process is killed while the logs task is still running. The checkpoints survive. A resume runs only the logs task, the run pauses at approve waiting for the on-call engineer, and after the approval it escalates once and writes the report.">
+      <g id="title-anim"></g>
+    </svg>
+  </div>
+  <aside class="notes">Welcome back. Module 03 ended with an agent that answers "Is the payments outage related to last night's change?" with a cited answer, and its lab already had a LangGraph version of that flow, with an in-memory checkpointer. This module makes that flow durable. Point at the animation: the graph runs in a process, and every super-step drops a checkpoint into PostgreSQL. Halfway through gathering evidence, the process is killed. Nothing in the ledger is lost, the resume re-runs only the one source that had not finished, and the run then pauses for a human without any process running. Question for the room: if your incident tooling crashed mid-investigation today, what would you lose, and what would run twice?</aside>
+</section>
+
+<!-- ===================== 2. AGENDA ===================== -->
+<section class="slide" data-title="Agenda">
+  <div class="kicker">Today's route</div>
+  <h2>From one answer in memory to <span class="hl">a run that outlives its process</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Agenda as a metro line with 8 stops: graphs and state, checkpoints and threads, crash and resume, interrupts, Send and subgraphs, streams and time travel with LangGraph versus ADK, the production stretch, and the hands-on labs">
+      <path id="metro" d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; opacity: .25"/>
+      <path d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; stroke-dasharray: 1 22"/>
+      <circle r="9" class="d2"><animateMotion dur="8s" repeatCount="indefinite"><mpath href="#metro"/></animateMotion></circle>
+      <g id="stops"></g>
+    </svg>
+    <div style="margin-top:6px">
+      <div class="kicker" style="color:var(--muted)">Where Module 04 sits in the 28-hour programme</div>
+      <!-- Add " now" to exactly one .mod: the current module. Day bands sit in the same grid. -->
+      <div class="modmap m13">
+        <div class="mod"><b>M01 · 1.5 h</b>Agents</div>
+        <div class="mod"><b>M02 · 2.5 h</b>Context &amp; memory</div>
+        <div class="mod"><b>M03 · 2.5 h</b>Agentic RAG</div>
+        <div class="mod now"><b>M04 · 2 h</b>Durable workflows</div>
+        <div class="mod"><b>M05 · 1.5 h</b>MCP basics</div>
+        <div class="mod"><b>M06 · 2 h</b>Custom MCP</div>
+        <div class="mod"><b>M07 · 2 h</b>Fine-tuning</div>
+        <div class="mod"><b>M08 · 2 h</b>Specialists</div>
+        <div class="mod"><b>M09 · 2 h</b>Multi-agent</div>
+        <div class="mod"><b>M10 · 2 h</b>Evaluation</div>
+        <div class="mod"><b>M11 · 2 h</b>Security</div>
+        <div class="mod"><b>M12 · 2 h</b>Observability</div>
+        <div class="mod"><b>M13 · 2.5 h</b>Deploy</div>
+        <div class="mod"><b>W/FR · 1.5 h</b>Wrap-up</div>
+        <div class="band d1" style="border-color:var(--p0);color:var(--p0)">Day 1 · 4 h<span>Agents, context &amp; memory</span></div>
+        <div class="band d2" style="border-color:var(--p5);color:var(--p5)">Day 2 · 8 h<span>Knowledge, workflows &amp; MCP</span></div>
+        <div class="band d3" style="border-color:var(--p3);color:var(--p3)">Day 3 · 8 h<span>Tuning, specialists &amp; evaluation</span></div>
+        <div class="band d4" style="border-color:var(--p1);color:var(--p1)">Day 4 · 8 h<span>Secure, operate &amp; ship</span></div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Walk the route. Stop one is the graph itself: state, nodes, edges and the budgets that bound its cycles. Stops two and three make it durable: a checkpoint per super-step in PostgreSQL, then what happens when the process dies and which code runs twice. Stop four is the human in the loop: pause, inspect, edit and resume. Stop five fans out to five systems with Send and reuses Module 03 as a subgraph. Stop six covers streaming and time travel, then when to choose ADK instead. The production stretch is a pooled checkpointer and serving the graph. The revised outline numbers modules in teaching order, so this is Module 04, the second module of Day 2. Labs take about 85 of the 120 minutes. Carry-forward: Module 05 puts these five systems behind MCP, and Module 09 builds approval gates into a multi-agent team. Question: which stop do you expect to change your current code most?</aside>
+</section>
+
+<!-- ===================== 3. GRAPH AS CONTROL FLOW ===================== -->
+<section class="slide" data-title="Graph as control flow">
+  <div class="kicker">Topic 1 · Graphs as explicit control flow</div>
+  <h2>The incident process fixes the steps, <span class="hl">so make them a graph</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="The investigation graph, left to right: START, intake, then a fan-out with Send to five gather tasks for knowledge, changes, diagnostics, tickets and logs, then the explain node, which is Module 3's grade, generate and verify loop with a revision budget, then propose. Propose routes with Command either to approve, which pauses, or straight to report when there is nothing to decide. Approve routes to escalate or, on reject, to report. Escalate goes to report and then END. A legend names the four routing styles: static edge, Send, Command and a conditional edge that forms a bounded cycle.">
+      <g id="s3"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Routing</th><th>Declared</th><th>Decides</th><th>In this graph</th></tr>
+      <tr><td>Static edge</td><td><code>add_edge("a", "b")</code></td><td>Always <code>b</code> after <code>a</code></td><td><code>gather</code> → <code>explain</code> → <code>propose</code></td></tr>
+      <tr><td>Conditional edge</td><td><code>add_conditional_edges("a", fn, [targets])</code></td><td><code>fn(state)</code> returns a node name</td><td><code>verify</code> → <code>generate</code> or END: a cycle with a budget</td></tr>
+      <tr><td><code>Send</code></td><td>A conditional edge returning <code>[Send(node, arg), …]</code></td><td>Runs <code>node</code> once per <code>arg</code>, in parallel</td><td><code>intake</code> → five <code>gather</code> tasks</td></tr>
+      <tr><td><code>Command</code></td><td>The node returns <code>Command(goto=…, update=…)</code></td><td>Updates state and routes in one step</td><td><code>propose</code>, <code>approve</code></td></tr>
+    </table>
+  </div>
+  <aside class="notes">Module 01's rule: a workflow when your code knows the steps, an agent when the next step depends on what the last one found. A major-incident investigation is mostly a workflow. The incident process names the systems to check and says a human approves any escalation. The model still does the parts that need judgement, grading evidence and writing the explanation, but the graph decides what runs next, the same way every time. That is what makes the run testable, resumable and auditable. Two traps. A node that returns Command and also has a static edge runs both successors, so pick one routing style per node. And every cycle needs a counter in state: the recursion limit is only a backstop, and on LangGraph 1.2.24 it defaults to 10,007 super-steps, so pass recursion_limit 25 in the run config. Question: in your own workflows, which steps are fixed by policy, and which really need the model to choose?</aside>
+</section>
+
+<!-- ===================== 4. STATE AND REDUCERS ===================== -->
+<section class="slide" data-title="State and reducers">
+  <div class="kicker">Topic 1 · Graphs as explicit control flow</div>
+  <h2>State is a contract: <span class="hl">one owner per key, or a reducer</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 392" role="img" aria-label="Five gather tasks run in the same super-step and each returns evidence: knowledge 5 items, changes 3, diagnostics 2, tickets 3 and logs 1. A reducer, operator.add, appends all five updates into state.evidence, which ends with 14 items. Below, the same parallel write to a plain list key with no reducer fails with InvalidUpdateError: can receive only one value per step. At the bottom, a key with a single owner, answer, simply takes the last write.">
+      <g id="s4"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># incident_graph.py: one state for the whole investigation</span>
+SOURCES = (<span class="y">"knowledge"</span>, <span class="y">"changes"</span>, <span class="y">"diagnostics"</span>, <span class="y">"tickets"</span>, <span class="y">"logs"</span>)
+
+<span class="h">class</span> <span class="a">IncidentState</span>(TypedDict, total=<span class="h">False</span>):
+    incident: str                <span class="c"># INC-2041</span>
+    question: str
+    service: str
+    deployment: str
+    priority: str
+    team: str
+    evidence: <span class="a">Annotated</span>[list[Evidence], operator.add]  <span class="c"># 5 writers</span>
+    gaps: <span class="a">Annotated</span>[list[str], operator.add]       <span class="c"># failed sources</span>
+    relevant: list[Evidence]
+    answer: str                  <span class="c"># one owner: explain</span>
+    proposal: dict
+    decision: dict
+    escalation: dict
+    report: str
+
+<span class="c"># Evidence: Module 03's TypedDict (kind, ref, text, as_of)</span>
+<span class="c"># reset an appended list: return Overwrite(value)</span></div>
+  </div>
+  <aside class="notes">The state schema is the workflow's contract. Every node reads it and returns only the keys it changes. Each key is a channel with a merge rule: by default the last write wins, and an Annotated reducer such as operator.add merges instead. Verified on LangGraph 1.2.24: five Send tasks writing a plain list fail with InvalidUpdateError, "Can receive only one value per step". The opposite mistake is quieter: with a reducer, the same write applied twice is appended twice, and you will see that on the subgraph slide. Keep state JSON-shaped, with strings, numbers, lists, dicts and TypedDicts, because checkpoints serialise it and you will read it while debugging. Evidence is Module 03's type, so the grader and the citation check work unchanged. Question: which of your state fields have more than one writer?</aside>
+</section>
+
+<!-- ===================== 5. CHECKPOINTS AND THREADS ===================== -->
+<section class="slide" data-title="Checkpoints and threads">
+  <div class="kicker">Topic 2 · Durable execution: checkpointers and threads</div>
+  <h2>A checkpoint per super-step: <span class="hl">the run lives in Postgres</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 384" role="img" aria-label="One thread, eng-104:INC-2041, runs in super-steps: the input, intake, five gather tasks in parallel, explain, propose, then approve, which pauses. After each super-step a checkpoint is written to PostgreSQL, and during the gather step each finished task's writes are stored as pending writes. The checkpointer's tables are checkpoints, checkpoint_writes, checkpoint_blobs and checkpoint_migrations. While the run is paused, no process runs: the thread is rows in PostgreSQL that any command can read with aget_state.">
+      <g id="s5"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># checkpoints.py: the saver every Module 04 script shares</span>
+<span class="h">from</span> langgraph.checkpoint.postgres.aio <span class="h">import</span> <span class="a">AsyncPostgresSaver</span>
+
+@asynccontextmanager
+<span class="h">async def</span> <span class="a">open_checkpointer</span>():
+    <span class="h">async with</span> AsyncPostgresSaver.from_conn_string(
+            os.environ[<span class="y">"CHECKPOINT_DSN"</span>]) <span class="h">as</span> saver:
+        <span class="h">await</span> saver.setup()      <span class="c"># idempotent: creates, migrates</span>
+        <span class="h">yield</span> saver
+
+<span class="c"># investigate.py: one thread per incident</span>
+config = {<span class="y">"configurable"</span>: {<span class="y">"thread_id"</span>: f<span class="y">"{args.user}:{args.incident}"</span>}}
+<span class="h">async with</span> open_checkpointer() <span class="h">as</span> saver:
+    graph = builder.compile(checkpointer=saver)
+    snapshot = <span class="h">await</span> graph.aget_state(config)
+    <span class="c"># snapshot.next == ('approve',) while paused</span>
+    <span class="h">async for</span> mode, chunk <span class="h">in</span> graph.astream(
+            command_input(args), config, durability=<span class="y">"sync"</span>,
+            stream_mode=[<span class="y">"updates"</span>, <span class="y">"custom"</span>]):
+        ...</div>
+  </div>
+  <aside class="notes">A checkpointer saves a snapshot of the state at every super-step: one round in which every scheduled node runs, possibly in parallel. Snapshots are grouped into threads, and one thread is one run of the workflow, addressed by thread_id. Inside a super-step, each task's writes are stored as soon as that task finishes; those pending writes are what the next slide relies on. The builder is compiled per script: Postgres for the lab, InMemorySaver for unit tests. setup is idempotent, so calling it on every start is safe. Trap, verified: running start again on the same thread does not reset it. The evidence went from 14 to 28 through the reducer and the run paused for a second approval, so investigate.py refuses start on a thread that already has state. Use a participant or tenant prefix in the thread ID on a shared database. Question: what is your natural thread ID, an incident, a ticket or a request?</aside>
+</section>
+
+<!-- ===================== 6. KILL AND RESUME ===================== -->
+<section class="slide" data-title="Kill and resume">
+  <div class="kicker">Topic 2 · Durable execution: resuming after failure</div>
+  <h2>Kill it mid-gather: <span class="hl">resume re-runs only the unfinished task</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Run 1 starts the investigation with the logs source slowed down. Intake finishes, and four gather tasks, knowledge, changes, diagnostics and tickets, finish and store their writes. The process is killed with kill -9 while logs is still sleeping. A status command reads the thread: next is gather and 13 evidence items are already stored. Run 2 resumes with no new input on the same thread. The four finished tasks are not run again, because their stored writes are applied. Only logs runs, then explain and propose, and the run pauses at approve.">
+      <g id="s6"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>durability=</th><th>When it writes</th><th>After <code>kill -9</code> mid-gather (verified)</th><th>Use it for</th></tr>
+      <tr><td><code>"exit"</code></td><td>Only when the run exits: success, error or interrupt</td><td>Nothing saved; resume raises <code>EmptyInputError</code></td><td>Short runs you would simply retry</td></tr>
+      <tr><td><code>"async"</code> (default)</td><td>Asynchronously, while the next step runs</td><td>Resumed; only <code>logs</code> re-ran. Small risk of losing the last checkpoint</td><td>Most interactive graphs</td></tr>
+      <tr><td><code>"sync"</code></td><td>Before the next step starts</td><td>Resumed; only <code>logs</code> re-ran</td><td>Side effects and long human waits: this workflow</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Resuming is an ordinary call with no new input on the same thread: ainvoke(None, config), or astream with None. The docs describe it as "loads the latest checkpoint and retries unfinished work". We tested this with a real SIGKILL against PostgreSQL. After the kill, status showed next ('gather',) with 13 of the 14 evidence items already in the state, and resume ran only the logs task before carrying on to the pause. With durability "exit", nothing was saved and the resume raised EmptyInputError. The rule to take away is that resumption works at node granularity. A node that was halfway through starts again from its first line, so make every node safe to repeat, keep nodes small, and put anything slow or expensive in its own node. Question: in your pipelines, which step would you least like to run twice?</aside>
+</section>
+
+<!-- ===================== 7. IDEMPOTENCY ===================== -->
+<section class="slide" data-title="Retries and idempotency">
+  <div class="kicker">Topic 2 · Durable execution: resuming after failure</div>
+  <h2>Nodes re-run, so <span class="hl">the one write needs an idempotency key</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 396" role="img" aria-label="Three things make a node run more than once: a retry policy with up to three attempts, a resume after a crash, and a replay from history. In each case the node restarts at its first line. After three failed attempts, an error handler records a gap so the investigation carries on. The escalate node builds an idempotency key from the thread ID and the approved priority, eng-104:INC-2041:P1. If the key is not recorded yet, it pages and records the escalation with status created. If the key is already recorded, it returns the existing record with status exists and pages no one.">
+      <g id="s7"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># incident_graph.py: retries, a timeout and a fallback per source</span>
+builder.add_node(<span class="y">"gather"</span>, gather,
+    retry_policy=<span class="a">RetryPolicy</span>(max_attempts=3), timeout=60,
+    error_handler=source_unavailable)
+
+<span class="h">def</span> <span class="a">source_unavailable</span>(task: dict, error: NodeError) -&gt; IncidentState:
+    <span class="p">"""After the retries: record the gap, carry on."""</span>
+    <span class="h">return</span> {<span class="y">"gaps"</span>: [f<span class="y">"{task['source']}: "</span>
+                     f<span class="y">"{type(error.error).__name__}: {error.error}"</span>]}
+
+<span class="c"># the one node that changes the outside world</span>
+<span class="h">def</span> <span class="a">escalate</span>(state: IncidentState, config: RunnableConfig) -&gt; IncidentState:
+    p = state[<span class="y">"proposal"</span>]
+    key = f<span class="y">"{config['configurable']['thread_id']}:{p['priority']}"</span>
+    record = incidents.escalate_incident(
+        key, p[<span class="y">"incident"</span>], p[<span class="y">"priority"</span>], p[<span class="y">"page"</span>], p[<span class="y">"request"</span>],
+        approved_by=state[<span class="y">"decision"</span>][<span class="y">"by"</span>])
+    <span class="h">return</span> {<span class="y">"escalation"</span>: record}   <span class="c"># status: created | exists</span></div>
+  </div>
+  <aside class="notes">Checkpoints cover state, not the outside world. A node can run more than once: on a retry, after a crash between the write and the checkpoint, or when you replay history. So derive an idempotency key from durable state, here the thread ID plus the approved priority. A key built from uuid4 or the clock is different on every re-run and protects nothing. Verified: replaying from before escalate re-ran it and returned "exists", with no second record. On the failure side, verified on 1.2.24: a source raising ConnectionError got three attempts, then the error handler recorded the gap and the other 13 items were kept. Three details catch people out. The default retry policy does not retry Python's built-in TimeoutError. A timeout only works on async nodes. And the handler's NodeError argument is injected by its type annotation. In production, use the ticketing API's idempotency header or a unique constraint; the lab's check-then-write is a teaching stand-in. Question: which of your writes would page someone twice today?</aside>
+</section>
+
+<!-- ===================== 8. INTERRUPT ===================== -->
+<section class="slide" data-title="Interrupt and resume">
+  <div class="kicker">Topic 3 · Human-in-the-loop with interrupts</div>
+  <h2><code>interrupt()</code> is <span class="hl">a pause without a running process</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 388" role="img" aria-label="Sequence between four participants: the on-call engineer, investigate.py, the graph and PostgreSQL. investigate.py starts INC-2041. The graph runs intake, gather, explain and propose, then approve calls interrupt with the proposal. The checkpoint and the pending interrupt are saved, and the proposal to escalate from P2 to P1 is returned. The process exits, and minutes or hours pass. The engineer approves. investigate.py sends Command with the resume value. The graph loads the checkpoint, approve runs again from its first line and interrupt now returns the decision. Escalate and report run, and the final checkpoint is saved.">
+      <g id="s8"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># incident_graph.py: pause before anything is paged</span>
+<span class="h">class</span> <span class="a">Decision</span>(Schema, total=<span class="h">False</span>):  <span class="c"># a typing_extensions TypedDict</span>
+    action: Literal[<span class="y">"approve"</span>, <span class="y">"edit"</span>, <span class="y">"reject"</span>]
+    by: str
+    edits: dict                   <span class="c"># e.g. {"priority": "P2"}</span>
+    reason: str
+
+<span class="h">def</span> <span class="a">approve</span>(state: IncidentState) -&gt; Command[Literal[<span class="y">"escalate"</span>, <span class="y">"report"</span>]]:
+    decision = <span class="a">interrupt</span>(state[<span class="y">"proposal"</span>], response_schema=Decision)
+    <span class="h">if</span> decision[<span class="y">"action"</span>] == <span class="y">"reject"</span>:
+        <span class="h">return</span> Command(goto=<span class="y">"report"</span>, update={<span class="y">"decision"</span>: decision})
+    proposal = state[<span class="y">"proposal"</span>] | decision.get(<span class="y">"edits"</span>, {})
+    <span class="h">return</span> Command(goto=<span class="y">"escalate"</span>,
+                   update={<span class="y">"decision"</span>: decision, <span class="y">"proposal"</span>: proposal})
+
+<span class="c"># investigate.py: approve | edit | reject become the resume value</span>
+decision = {<span class="y">"action"</span>: args.command, <span class="y">"by"</span>: args.user}
+<span class="h">return</span> <span class="a">Command</span>(resume=decision)   <span class="c"># then astream(..., config)</span></div>
+  </div>
+  <aside class="notes">interrupt(value) stops the graph inside a node, saves the checkpoint and returns the value to the caller. It needs a checkpointer and a thread ID. Later, Command(resume=decision) on the same thread runs that node again, and this time interrupt() returns the decision. The key mechanism is that approve re-runs from its first line, so nothing before the interrupt may have a side effect. That is why the write lives in escalate. response_schema, new in LangGraph 1.2.12, validates the reply and travels with the interrupt as JSON Schema, so a UI can render a form from it. Verified: a resume with action "maybe" raised a validation error and the thread stayed paused, and a corrected resume then went through. Enterprise reality: "by" is whatever the caller says. In production the resume comes from an authenticated endpoint that sets it from the verified identity; Module 11 covers who may approve a P1. Question: where does the approval come from in your organisation, chat, a ticket or a pager app?</aside>
+</section>
+
+<!-- ===================== 9. INSPECT AND EDIT ===================== -->
+<section class="slide" data-title="Inspect and edit">
+  <div class="kicker">Topic 3 · Human-in-the-loop: pause, inspect, edit state, resume</div>
+  <h2>Inspect, then <span class="hl">edit through routing, not around it</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 214" role="img" aria-label="Left: the status of a paused thread. next is approve, 14 evidence items are stored, and the thread is waiting for a decision on emergency CAB approval for CR-3318 at P1. Three ways to edit. One: edit through the reply, a resume command with action edit and the changes, so approve merges the edits and escalates. Two: edit the state, then ask again, an update_state with a Command that routes back to approve as if propose had produced it, so approve runs again and pauses on the edited proposal. Three: update_state with plain values alone, which leaves next empty, so the pause is gone and a later resume does nothing.">
+      <g id="s9"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Rule of interrupts</th><th>Why</th><th>In this workflow</th></tr>
+      <tr><td>Code before <code>interrupt()</code> must be idempotent</td><td>The node re-runs from its first line on resume</td><td><code>approve</code> does nothing before it; the write is in <code>escalate</code></td></tr>
+      <tr><td>No bare <code>try/except</code> around it</td><td>It pauses by raising; a bare <code>except</code> swallows the pause</td><td>No <code>try</code> in <code>approve</code></td></tr>
+      <tr><td>Keep the order of <code>interrupt()</code> calls fixed</td><td>Resume values are matched to calls by index</td><td>One interrupt per node</td></tr>
+      <tr><td>Re-read external state after a long pause</td><td>The world changes while you wait</td><td>CAB may approve CR-3318 before the engineer does</td></tr>
+      <tr><td>Static <code>interrupt_before</code>: debugging only</td><td>No payload, no schema, no decision</td><td>Use it to step through the graph, not for approvals</td></tr>
+    </table>
+  </div>
+  <aside class="notes">While paused, the thread is just rows in PostgreSQL, so anyone with the thread ID can inspect it: the proposal carries the Module 03 answer with its citations, and relevant and gaps show the evidence behind it. There are two safe ways to edit. Edit through the reply, the LangGraph docs' review-and-edit pattern, or write the change as if the node before the pause had produced it and route back to the pause with a Command. The trap, verified three ways, with as_node left out, set to propose and set to approve: a plain update_state on a node that routes with Command leaves next empty, because the next step is computed from static edges and these nodes have none. The interrupt disappears and the next resume does nothing. Time travel can recover it, which is two slides ahead. Question: who, other than the approver, might need to change a proposal while it waits?</aside>
+</section>
+
+<!-- ===================== 10. SEND FAN-OUT ===================== -->
+<section class="slide" data-title="Send fan-out">
+  <div class="kicker">Topic 4 · Sub-graphs and parallel fan-out with the Send API</div>
+  <h2>Send one task per system: <span class="hl">each is its own unit of durability</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 384" role="img" aria-label="Intake fans out with Send to five gather tasks in the same super-step, one per system: knowledge through search_knowledge returns 5 items, changes through search_changes 3, diagnostics through run_diagnostic 2, tickets through search_tickets 3, and logs through fetch_pod_logs 1, the slow one. Each task has its own retries, timeout and gap. All five have a single edge to explain, which runs once, after the slowest task.">
+      <g id="s10"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># incident_graph.py: one Send per system, one gather node</span>
+<span class="h">def</span> <span class="a">fan_out</span>(state: IncidentState) -&gt; list[Send]:
+    task = {key: state[key] <span class="h">for</span> key <span class="h">in</span>
+            (<span class="y">"incident"</span>, <span class="y">"question"</span>, <span class="y">"service"</span>, <span class="y">"deployment"</span>)}
+    <span class="h">return</span> [<span class="a">Send</span>(<span class="y">"gather"</span>, task | {<span class="y">"source"</span>: source})
+            <span class="h">for</span> source <span class="h">in</span> SOURCES]
+
+COLLECTORS = {<span class="y">"knowledge"</span>: _knowledge, <span class="y">"changes"</span>: _changes,
+              <span class="y">"diagnostics"</span>: _diagnostics, <span class="y">"tickets"</span>: _tickets,
+              <span class="y">"logs"</span>: _logs}
+
+<span class="h">async def</span> <span class="a">gather</span>(task: dict) -&gt; IncidentState:
+    items = <span class="h">await</span> COLLECTORS[task[<span class="y">"source"</span>]](task)
+    get_stream_writer()({<span class="y">"source"</span>: task[<span class="y">"source"</span>],
+                         <span class="y">"items"</span>: len(items)})  <span class="c"># stream_mode="custom"</span>
+    <span class="h">return</span> {<span class="y">"evidence"</span>: items}
+
+builder.add_conditional_edges(<span class="y">"intake"</span>, fan_out, [<span class="y">"gather"</span>])
+builder.add_edge(<span class="y">"gather"</span>, <span class="y">"explain"</span>)   <span class="c"># one edge: explain runs once</span></div>
+  </div>
+  <aside class="notes">Send(node, arg) runs the node once per argument, all in the same super-step, and each task gets its own argument rather than the whole state. The five collectors reuse tools from earlier modules: search_knowledge and search_changes from Module 03, run_diagnostic and search_tickets from Module 01, and fetch_pod_logs from Module 02. The changes window deliberately has no service filter, because the decoy CR-3309 is on postgres-payments. Why not asyncio.gather inside one node? It would also run the calls concurrently, but a crash would lose all five, a retry would repeat all five, and none could have its own timeout or gap. Verified: the stream shows five gather updates, then one explain. Module 03's join trap was the opposite case: add_edge with a list of sources waits for every named node, even ones that did not run this turn. Question: which of your fan-outs would you want to retry one branch at a time?</aside>
+</section>
+
+<!-- ===================== 11. SUBGRAPH ===================== -->
+<section class="slide" data-title="Module 03 as a subgraph">
+  <div class="kicker">Topic 4 · Sub-graphs and parallel fan-out with the Send API</div>
+  <h2>Reuse Module 03 as a subgraph, <span class="hl">and narrow what it returns</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 384" role="img" aria-label="Top: the parent graph over IncidentState, where gather feeds the explain node, which feeds propose. Zoomed in: explain is a compiled subgraph over Module 3's RagState, made of grade, generate and verify, with verify sending the draft back to generate at most once. With output_schema Explained, it returns only relevant and answer, and the evidence stays at 14 items. Without an output schema, it returns its whole state, the parent's reducer appends the evidence again, and the evidence grows to 28 with duplicated citation numbers.">
+      <g id="s11"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># incident_graph.py: Module 03's nodes, unchanged, as one node</span>
+<span class="h">class</span> <span class="a">Explained</span>(TypedDict):
+    relevant: list[Evidence]
+    answer: str
+
+explain_builder = <span class="a">StateGraph</span>(RagState, output_schema=Explained)
+explain_builder.add_node(<span class="y">"grade"</span>, rag_graph.grade)
+explain_builder.add_node(<span class="y">"generate"</span>, rag_graph.generate)
+explain_builder.add_node(<span class="y">"verify"</span>, rag_graph.verify)
+explain_builder.add_edge(START, <span class="y">"grade"</span>)
+explain_builder.add_edge(<span class="y">"grade"</span>, <span class="y">"generate"</span>)
+explain_builder.add_edge(<span class="y">"generate"</span>, <span class="y">"verify"</span>)
+explain_builder.add_conditional_edges(
+    <span class="y">"verify"</span>, rag_graph.after_verify, [<span class="y">"generate"</span>, END])
+explain = explain_builder.compile()   <span class="c"># inherits the parent's checkpointer</span>
+
+builder.add_node(<span class="y">"explain"</span>, explain)   <span class="c"># a compiled graph is a node</span></div>
+  </div>
+  <aside class="notes">Module 03's grade, generate and verify loop already works and is already tested, so reuse it unchanged. A compiled graph can be a node. When its state shares key names with the parent, here question, evidence, relevant and answer, the parent passes those keys in and takes the output back. The trap, verified: without the output schema, the subgraph returns its whole state, including the full evidence list, and the parent's operator.add appends it again. Evidence went from 14 to 28, and every citation number after the first fourteen pointed at a duplicate. When schemas do not share keys, call the subgraph from a node function and map the state both ways. Persistence: the default inherits the parent's checkpointer per call; checkpointer=True keeps subgraph state across calls on the thread; False makes it stateless. With subgraphs=True, streamed events carry an explain namespace. Question: which tested piece of your system would you wrap as a subgraph?</aside>
+</section>
+
+<!-- ===================== 12. STREAMING ===================== -->
+<section class="slide" data-title="Streaming">
+  <div class="kicker">Topic 5 · Streaming and time-travel debugging</div>
+  <h2>Stream progress as it happens: <span class="hl">pick the modes per audience</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 384" role="img" aria-label="One run on a time axis, with an event lane per stream mode. updates: one event per node, intake, then explain and propose, then the interrupt. custom: five 'gathered' progress events sent from gather through get_stream_writer. messages: model tokens while generate writes the explanation on Gemini. checkpoints: one event per saved checkpoint. tasks: a start and finish bar for each gather task, with logs the longest. values and debug carry the full state and everything, for debugging. With version v2, every event has one shape: type, namespace and data.">
+      <g id="s12"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="h">async for</span> mode, chunk <span class="h">in</span> graph.astream(
+        command_input(args), config, durability=<span class="y">"sync"</span>,
+        stream_mode=[<span class="y">"updates"</span>, <span class="y">"custom"</span>]):
+    <span class="h">if</span> mode == <span class="y">"custom"</span>:
+        print(f<span class="y">"  gathered {chunk['source']:&lt;12} {chunk['items']} items"</span>)
+    <span class="h">elif</span> <span class="y">"__interrupt__"</span> <span class="h">in</span> chunk:
+        p = chunk[<span class="y">"__interrupt__"</span>][0].value
+        print(f<span class="y">"PAUSED: escalate {p['incident']} {p['from']} -&gt; "</span>
+              f<span class="y">"{p['priority']}, page {p['page']}, ..."</span>)
+    <span class="h">elif</span> <span class="y">"gather"</span> <span class="h">not in</span> chunk:
+        print(<span class="y">"  done:"</span>, <span class="y">", "</span>.join(chunk))
+
+<span class="p">$</span> python investigate.py resume INC-2041
+  gathered logs         1 items
+  done: explain
+  done: propose
+PAUSED: escalate INC-2041 P2 -&gt; P1, page payments-platform on-call, ...</div>
+  </div>
+  <aside class="notes">A durable run can take minutes, so stream what has happened so far. Choose modes per audience: updates for progress and the __interrupt__ event, custom for your own progress lines from get_stream_writer, messages for token streaming of the explanation on Gemini, and checkpoints or tasks for an audit feed or for spotting a slow source; those two need a checkpointer. values and debug are for debugging. Several modes give you (mode, chunk) tuples, and subgraphs=True adds a namespace. version="v2", available from LangGraph 1.1, replaces those tuple shapes with one dict per event: type, ns and data. Prefer it for new UI code. Trap, seen in the kill test: Python block-buffers stdout when it is piped, so the progress printed before kill -9 never reached the log file, though the checkpoints did. Trust status, which reads the database, not the console, or use flush=True. Question: who watches this run, an engineer in a terminal or a chat channel?</aside>
+</section>
+
+<!-- ===================== 13. TIME TRAVEL ===================== -->
+<section class="slide" data-title="Time travel">
+  <div class="kicker">Topic 5 · Streaming and time-travel debugging</div>
+  <h2>Time travel: <span class="hl">replay a decision, fork a what-if</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 276" role="img" aria-label="A thread's checkpoint history from step minus 1 to step 7: input, then next intake, gather five times, explain, propose, approve which paused, escalate, report and finished. Above, a fork: update_state on the checkpoint before propose with priority P1 creates a new branch, where propose goes straight to report with no interrupt and no escalation. Below, a replay: invoking with no input from the checkpoint before approve runs approve again, the interrupt fires again, and a reject then ends with the escalation declined. Replaying from before escalate re-runs it and returns exists, so no one is paged twice.">
+      <g id="s13"></g>
+    </svg>
+    <div class="callout warn mt14"><span class="big">!</span><div><b>Common trap:</b> resuming an old checkpoint directly. <code>Command(resume=…)</code> sent with the config of a checkpoint that was already answered does not ask again: it reuses the stored answer. In our test a <code>reject</code> came back as “Escalated INC-2041 to P1 (exists)”. Replay first with <code>ainvoke(None, before.config)</code>, then resume the thread's head without a <code>checkpoint_id</code>.</div></div>
+  </div>
+  <aside class="notes">Every checkpoint stays in the thread's history, so you can go back. aget_state_history lists them newest first. Replay re-runs the graph from a past checkpoint: nodes before it are not re-executed, and nodes after it run again, including model calls, API requests and interrupts. Fork writes a changed state at a past checkpoint with update_state: that creates a new branch and leaves the original history intact. Verified uses: revisit a decision by replaying from before approve; ask "what if it were already P1?" by forking before propose; and prove idempotency by replaying escalate, which returned exists. This is also how you recover the pause lost to a plain update_state on the previous topic's slide. It is a debugging tool and an operations hazard at the same time, because a replay re-executes side effects. In production, restrict who can replay, and make every write idempotent before anyone needs to. Question: what would you want to replay from last month's incidents?</aside>
+</section>
+
+<!-- ===================== 14. LANGGRAPH VS ADK ===================== -->
+<section class="slide" data-title="LangGraph vs ADK">
+  <div class="kicker">Topic 5 · LangGraph vs ADK for a given workflow</div>
+  <h2>LangGraph or ADK: <span class="hl">decide by where state and pauses live</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 196" role="img" aria-label="Two versions of the same pause before escalation. Left, LangGraph: propose, then approve calling interrupt with the proposal and a response schema, then escalate. State lives in a checkpointer as a snapshot per super-step plus pending writes, the engineer resumes with Command resume, and any checkpoint can be replayed or forked. Right, an ADK 2.x Workflow: propose, then approve yielding RequestInput, then escalate. State lives in the session service's event log, such as DatabaseSessionService. The reply is a function response whose ID matches the pending adk_request_input call, and time travel is not a documented feature.">
+      <g id="s14"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Question</th><th>LangGraph</th><th>ADK 2.x</th></tr>
+      <tr><td>Where durable state lives</td><td>A checkpointer you choose: a snapshot per super-step, plus pending writes</td><td>The session service's event log: <code>DatabaseSessionService</code>, <code>VertexAiSessionService</code></td></tr>
+      <tr><td>Resuming after a crash</td><td><code>invoke(None, config)</code> re-runs unfinished tasks only</td><td><code>ResumabilityConfig</code> + <code>invocation_id</code>, at-least-once tools (per the docs)</td></tr>
+      <tr><td>Human input</td><td><code>interrupt(value, response_schema=…)</code> anywhere in a node</td><td><code>RequestInput</code> from a graph node; <code>require_confirmation</code> on an agent's tools</td></tr>
+      <tr><td>Time travel</td><td>Replay and fork any checkpoint</td><td>Not a documented feature</td></tr>
+      <tr><td>Fits best</td><td>Explicit, long-running, step-auditable processes with replay</td><td>Agent-centred apps on ADK's runner, sessions, memory and Agent Engine</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Five-minute trainer demo, not a lab. ADK 2.x graph workflows, from Module 01, have their own human-input step: a function node yields RequestInput, the run pauses on a long-running adk_request_input call, and the reply becomes the node's output. Verified offline on ADK 2.15.1 with a SQLite DatabaseSessionService: the reply from a new process completed the run, and propose was not executed again because its output was replayed from the session events. Not tested here: ResumabilityConfig's resumption of an invocation that crashed midway, which the docs describe as best effort, with at-least-once tools. For this workflow LangGraph wins: fixed steps, hour-long waits, and replay as a real operational need. ADK wins when the conversation is the product and pauses are occasional, such as a confirmation on one risky tool. The two compose, too: Module 08 calls a LangGraph specialist from ADK through A2A. Question: which of your agents is really a workflow?</aside>
+</section>
+
+<!-- ===================== 15. PRODUCTION (STRETCH) ===================== -->
+<section class="slide" data-title="Production checkpointer and serving">
+  <div class="kicker">Topic 6 · <span class="stretch">Stretch</span> · Postgres for production; serving a graph</div>
+  <h2>In production, <span class="hl">the checkpointer becomes infrastructure</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 214" role="img" aria-label="Left, running it yourself: in each service replica, the compiled graph uses one AsyncPostgresSaver over an AsyncConnectionPool with between 2 and 10 connections, writing to PostgreSQL. A migration job runs saver.setup once per deployment, and a retention job prunes or deletes old threads. Right, serving it with LangSmith Agent Server, formerly LangGraph Platform: server_graph.py compiles the same builder with no checkpointer, and langgraph.json maps a graph ID to it. langgraph dev runs a local in-memory server on port 2024. A deployed Agent Server brings PostgreSQL and Redis and injects its own checkpointer, and offers threads, runs and human review.">
+      <g id="s15"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Concern</th><th>What to do</th><th>Why</th></tr>
+      <tr><td>Pooled connections</td><td><code>autocommit=True</code>, <code>row_factory=dict_row</code>, <code>prepare_threshold=0</code> on every connection</td><td><code>from_conn_string</code> sets these; a pool you build must too</td></tr>
+      <tr><td>Schema changes</td><td><code>saver.setup()</code> in a migration job, not in every replica</td><td>Migrations apply once, under change control</td></tr>
+      <tr><td>Deserialisation and encryption</td><td><code>LANGGRAPH_STRICT_MSGPACK=true</code>; <code>EncryptedSerializer</code> with a key from Secret Manager</td><td>Checkpoints hold every piece of evidence the run gathered</td></tr>
+      <tr><td>Retention</td><td><code>aprune(ids, strategy="keep_latest")</code>, <code>adelete_thread(id)</code></td><td>No built-in TTL: the tables grow until you prune them</td></tr>
+      <tr><td>Serving</td><td>Compile without a checkpointer; the server injects its own</td><td>Docs: “Do not configure these in your graph code”</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Stretch material: compress it if pacing slips. from_conn_string opens one connection, which suits a CLI. A service shares one saver over a pool, and every pooled connection needs autocommit and dict_row, or setup may not persist and reads fail with a tuple-index TypeError. With a transaction-mode pooler such as PgBouncer, check prepared-statement support. Verified offline: three investigations ran concurrently through one pooled saver, strict deserialisation ran the full flow, and keep_latest cut a finished thread from 9 checkpoints to 1. On serving: the outline's LangGraph Platform is documented today as LangSmith Agent Server, deployed as Cloud, Hybrid, Self-hosted or Standalone, with your own PostgreSQL, Redis and a licence. The CLI is still langgraph-cli: langgraph dev, build and up. Agent Server was not run for this module. On Google Cloud you can also self-host the graph on Cloud Run with a managed PostgreSQL, which Module 13 compares. Question: who owns your checkpoint database's backups?</aside>
+</section>
+
+<!-- ===================== 16. HANDS-ON ===================== -->
+<section class="slide" data-title="Hands-on">
+  <div class="kicker">Hands-on · A durable incident investigation</div>
+  <h2>Build it, kill it, resume it, <span class="hl">then rewind it</span></h2>
+  <div class="body">
+    <div style="display:grid;grid-template-columns:480px 1fr;gap:20px">
+      <svg viewBox="0 0 480 286" role="img" aria-label="Lab environment. On your lab VM, terminal one runs investigate.py with start, status, resume and the approve, edit or reject decisions, and terminal two sends kill -9 to it. The incident graph calls the five evidence sources from the Module 3 package and Gemini in the programme's cloud project, or the offline stand-in. Checkpoints go to PostgreSQL, the Module 3 knowledge-base container or the trainer's instance. The one write goes to data/escalations.jsonl. The ADK version of the pause is a trainer demo.">
+        <g id="labenv"></g>
+      </svg>
+      <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># labs/module-04 · Lab 02 Part 4, offline run</span>
+<span class="p">$</span> LOGS_DELAY_S=20 python investigate.py start INC-2041
+  done: intake
+  gathered knowledge    5 items
+  gathered changes      3 items
+  gathered diagnostics  2 items
+  gathered tickets      3 items
+<span class="c"># (second terminal) kill -9 &lt;pid&gt;</span>
+<span class="p">$</span> python investigate.py status INC-2041
+next: ('gather',)  ·  evidence: 13
+<span class="p">$</span> python investigate.py resume INC-2041
+  gathered logs         1 items
+<span class="y">PAUSED: escalate INC-2041 P2 -&gt; P1, page payments-platform on-call ...</span>
+<span class="p">$</span> python investigate.py approve INC-2041
+<span class="p">$</span> python timetravel.py INC-2041 --from approve</div>
+    </div>
+    <div class="labs l5">
+      <div class="card"><span class="n">01</span><div><h3>Graph + checkpointer<span class="ext">Lab 01</span></h3><p>A reducer and Send fan-out; run on the saver; start, status, count your thread's rows.</p></div></div>
+      <div class="card"><span class="n">02</span><div><h3>Five sources with Send<span class="ext">Lab 01</span></h3><p>Add the explain subgraph, drop its output schema once, break one source and read the gap.</p></div></div>
+      <div class="card"><span class="n">03</span><div><h3>Interrupt, then escalate<span class="ext">Lab 02</span></h3><p>Pause before escalating; edit, reject, approve. Escalate once.</p></div></div>
+      <div class="card"><span class="n">04</span><div><h3>Kill -9 and resume<span class="ext">Lab 02</span></h3><p>Kill during gather; only logs re-runs. Then try <code>"exit"</code>.</p></div></div>
+      <div class="card"><span class="n">05</span><div><h3>Time travel<span class="ext">Lab 02</span></h3><p>Replay escalate: exists. Replay before approve and decide again. Write WORKFLOW.md.</p></div></div>
+    </div>
+  </div>
+  <aside class="notes">The labs in labs/module-04/ are this deck's runtime companion: two labs, about 85 minutes. Lab 01 (40 min) covers steps 01 and 02, and Lab 02 (45 min) covers steps 03 to 05 and the Solution Build. The outline says "rebuild the M03 flow", but Module 03's lab already ships that graph, so these labs extend it. Before class, confirm every VM reaches PostgreSQL through CHECKPOINT_DSN: the Module 03 knowledge-base container, or the trainer's instance with a participant prefix in every thread ID. Without it, the labs use a local SQLite file, which still survives the kill. In Lab 01 the starter approve() escalates without asking anyone; that is deliberate, and Lab 02 puts the interrupt in front of the write. Remove the output schema once to see 28 items. Steps 03 and 04 together are the Solution Build, the durable incident-investigation workflow with checkpointed state and a human interrupt, and step 04 is its proof: the notebook kills the process for real. Step 05 is time travel. If pacing slips, run step 05 and the ADK comparison as demos. Close with the commit and WORKFLOW.md.</aside>
+</section>
+
+<!-- ===================== 17. RECAP ===================== -->
+<section class="slide" data-title="Recap">
+  <div class="kicker">Wrap-up</div>
+  <h2>Key takeaways, and a quick self-check</h2>
+  <div class="body recap">
+    <div class="take">
+      <div class="card"><h3><i>01</i>The graph decides, the model writes</h3><p>Put required steps and approvals in edges; keep judgement inside nodes. Budget every cycle in state.</p></div>
+      <div class="card"><h3><i>02</i>State is a contract</h3><p>Every key has one owner or a reducer. Parallel writers need <code>Annotated</code>; keep state JSON-shaped.</p></div>
+      <div class="card"><h3><i>03</i>Checkpoint every super-step</h3><p>A thread is one run. Pending writes keep finished tasks; <code>invoke(None, config)</code> resumes the rest.</p></div>
+      <div class="card"><h3><i>04</i>Nodes re-run: key your writes</h3><p>Retries, resumes and replays restart a node. Derive idempotency keys from durable state.</p></div>
+      <div class="card"><h3><i>05</i>A pause without a process</h3><p><code>interrupt()</code> waits in PostgreSQL. Resume with <code>Command</code>; edit through routing, not around it.</p></div>
+      <div class="card"><h3><i>06</i>Fan out, reuse, rewind</h3><p>One <code>Send</code> per system, Module 03 as a subgraph, then replay and fork to debug.</p></div>
+    </div>
+    <div>
+      <div class="quiz">
+        <div class="q"><span class="hint">click to reveal</span>After <code>kill -9</code>, status shows next <code>('gather',)</code> and 13 items. What runs on resume?<div class="a">Only the logs task. The four finished tasks' pending writes are applied, not re-run.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>Why can <code>durability="exit"</code> not resume after a kill?<div class="a">It writes only when the run exits. A killed run never exits, so nothing is saved: <code>EmptyInputError</code>.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>Why is the escalation key the thread ID plus priority, not <code>uuid4()</code>?<div class="a">The node re-runs on retry, resume and replay. The key must be the same each time, so it comes from durable state.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>A plain <code>update_state</code> on the paused thread made next <code>()</code>. Why, and what is the fix?<div class="a"><code>approve</code> routes with <code>Command</code> and has no static edges. Edit through the reply, or update with <code>Command(goto="approve")</code>.</div></div>
+      </div>
+      <div class="next"><div><div style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85">Next up</div><b>Module 05: MCP foundations &amp; integration</b></div><span style="font-size:26px">→</span></div>
+    </div>
+  </div>
+  <aside class="notes">Run the four questions as a quick poll, and reveal after each show of hands. If question 1 splits the room, go back to the kill-and-resume slide; if question 4 does, go back to the edit slide. Then hand over to the labs, and make sure everyone sees their own thread's rows in PostgreSQL before the kill test, so they know where the state is while the process is dead. Next up is Module 05, MCP foundations and integration. The five collectors in this module import Python functions directly; Module 05 starts putting systems like these behind governed MCP connectors, and Module 06 builds the ticketing server that a real escalate_incident would call.</aside>
+</section>
+</div></div>
+
+<div class="notes-panel" id="notesPanel"><h4>Speaker notes</h4><div id="notesText"></div></div>
+<div class="controls">
+  <button id="prev" aria-label="Previous slide">←</button>
+  <button id="counter" aria-label="Slide number" disabled style="cursor:default"></button>
+  <button id="next" aria-label="Next slide">→</button>
+  <button id="notesBtn" title="Speaker notes (N)">Notes</button>
+  <button id="themeBtn" title="Toggle theme (T)">Theme</button>
+  <button id="fsBtn" title="Fullscreen (F)">⛶</button>
+</div>
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const txt = (parent, x, y, s, cls, lh = 14) => {
+    const lines = String(s).split("\n");
+    const t = el("text", { x, y: y - ((lines.length - 1) * lh) / 2, class: cls }, parent);
+    lines.forEach((l, i) => el("tspan", { x, dy: i ? lh : 0 }, t, l));
+    return t;
+  };
+  const dot = (parent, cls, path, dur, begin = 0, r = 7) => {
+    const c = el("circle", { r, class: cls }, parent);
+    el("animateMotion", { dur: dur + "s", begin: begin + "s", repeatCount: "indefinite", path }, c);
+    return c;
+  };
+  // A dot that travels a path only between fractions t0..t1 of a shared cycle
+  const seqDot = (parent, cls, path, dur, t0, t1, r = 7) => {
+    const c = el("circle", { r, class: cls, opacity: 0 }, parent);
+    el("animateMotion", { dur: dur + "s", repeatCount: "indefinite", keyPoints: "0;0;1;1", keyTimes: `0;${t0};${t1};1`, calcMode: "linear", path }, c);
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t0};${t1}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, c);
+    return c;
+  };
+  // Show a node from fraction t of the cycle until near the end
+  const appear = (node, t, dur = 8, until = 0.94) =>
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t};${until}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  // Show a node only during one phase of a multi-phase cycle
+  const phase = (node, i, n, dur) => {
+    const vals = Array.from({ length: n }, (_, k) => (k === i ? 1 : 0)).join(";");
+    const kt = Array.from({ length: n }, (_, k) => (k / n).toFixed(4)).join(";");
+    el("animate", { attributeName: "opacity", values: vals, keyTimes: kt, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  };
+
+
+  const R = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 10, class: cls }, p);
+  const T = (p, x, y, s, cls) => el("text", { x, y, class: cls || "t" }, p, s);
+  // Show a node only between fractions a..b of the cycle
+  const win = (node, a, b, dur) => appear(node, a, dur, b);
+  // A box with a bold title and a muted second line, left-aligned or centred
+  const card = (p, x, y, w, h, cls, a, b, mid) => {
+    R(p, x, y, w, h, cls);
+    const tx = mid ? x + w / 2 : x + 14, c = mid ? " mid" : "";
+    T(p, tx, y + h / 2 - (b ? 3 : -5), a, "t" + c);
+    if (b) T(p, tx, y + h / 2 + 15, b, "m" + c);
+  };
+  const sty = (n, s) => { n.setAttribute("style", s); return n; };
+  const head = (p, x, y, s, c = "") => sty(T(p, x, y, s, "m" + c), "font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:11.5px");
+  const cross = (p, x, y) => sty(T(p, x, y, "✕", "t mid bad-t"), "font-size:22px;font-weight:800");
+
+  const badge = (p, x, y, n, cls) => {
+    el("circle", { cx: x, cy: y, r: 13, class: cls }, p);
+    return sty(T(p, x, y + 5, n, "t mid"), "font-size:13px;font-weight:800");
+  };
+  const line = (p, d, cls) => el("path", { d, class: cls }, p);
+
+  const bad = n => sty(n, "fill:var(--bad)");
+  const cells = (p, x, y, n, w, h, gap, clsAt) => {
+    for (let i = 0; i < n; i++) R(p, x + i * (w + gap), y, w, h, clsAt(i)).setAttribute("rx", 3);
+  };
+
+  // A small box with a centred label (mono when asked)
+  const nb = (p, x, y, w, h, cls, label, mono, fs) => {
+    R(p, x, y, w, h, cls);
+    const f = fs || (mono ? 12 : 13);
+    return sty(T(p, x + w / 2, y + h / 2 + f * 0.35, label, mono ? "t mid mono" : "t mid"), `font-size:${f}px`);
+  };
+  const frameRect = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 12, class: cls }, p);
+  // A compact chip with a centred label
+  const chip = (p, x, y, w, h, cls, label, fs = 11.5, mono) => {
+    R(p, x, y, w, h, cls).setAttribute("rx", 6);
+    return sty(T(p, x + w / 2, y + h / 2 + fs * 0.36, label, "t mid" + (mono ? " mono" : "")), `font-size:${fs}px;font-weight:600`);
+  };
+  const tick = (p, x, y, fs = 16) => sty(T(p, x, y, "✓", "t mid ok-t"), `font-size:${fs}px;font-weight:800`);
+  const small = (p, x, y, s, cls = "m", fs = 12) => sty(T(p, x, y, s, cls), `font-size:${fs}px`);
+  const mono = (p, x, y, s, fs = 12, cls = "t mono") => sty(T(p, x, y, s, cls), `font-size:${fs}px;font-weight:500;white-space:pre`);
+  // Evidence sources keep Module 03's colours: knowledge k4, records k0, live k1
+  const SRC5 = [
+    ["knowledge", "k4", "d4", 5, "search_knowledge"], ["changes", "k0", "d0", 3, "search_changes"],
+    ["diagnostics", "k1", "d1", 2, "run_diagnostic"], ["tickets", "k0", "d0", 3, "search_tickets"],
+    ["logs", "k1", "d1", 1, "fetch_pod_logs"]];
+  // A database cylinder
+  const cyl = (p, x, y, w, h, cls) => {
+    const e = 8;
+    el("path", { d: `M${x},${y + e} A${w / 2},${e} 0 0 1 ${x + w},${y + e} L${x + w},${y + h - e} A${w / 2},${e} 0 0 1 ${x},${y + h - e} Z`, class: cls }, p);
+    el("path", { d: `M${x},${y + e} A${w / 2},${e} 0 0 0 ${x + w},${y + e}`, class: "ln-soft" }, p);
+  };
+  // A pause badge
+  const pauseMark = (p, x, y) => sty(T(p, x, y, "⏸", "t mid warn-t"), "font-size:15px");
+
+  /* ---- Slide 1: title animation — the checkpoint ledger ---- */
+  const ta = document.getElementById("title-anim");
+  const D1 = 8;
+  frameRect(ta, 0, 0, 580, 200, "frame-m");
+  small(ta, 14, 20, "the process · investigate.py", "m", 12);
+  nb(ta, 14, 60, 82, 40, "box", "intake");
+  SRC5.forEach(([s, k, d], i) => {
+    const y = 30 + i * 20;
+    chip(ta, 128, y, 122, 16, "box2", s, 10.5);
+    line(ta, `M96,80 L128,${y + 8}`, "ln-soft");
+    const done = el("g", {}, ta);
+    chip(done, 128, y, 122, 16, k, s + (i < 4 ? " ✓" : " ✓"), 10.5);
+    appear(done, i < 4 ? .1 + i * .025 : .42, D1, .97);
+    line(ta, `M250,${y + 8} L282,80`, "ln-soft");
+  });
+  const sleeping = el("g", {}, ta);
+  small(sleeping, 258, 128, "logs: still sleeping", "m warn-t", 11);
+  win(sleeping, .1, .26, D1);
+  nb(ta, 282, 60, 92, 40, "k3", "explain");
+  nb(ta, 404, 60, 84, 40, "box", "propose");
+  line(ta, "M374,80 L404,80", "ln arrow");
+  nb(ta, 404, 140, 84, 40, "box", "approve");
+  line(ta, "M446,100 L446,140", "ln arrow");
+  nb(ta, 282, 140, 92, 40, "k1", "escalate");
+  nb(ta, 160, 140, 92, 40, "k2", "report");
+  line(ta, "M404,160 L374,160", "ln arrow");
+  line(ta, "M282,160 L252,160", "ln arrow");
+  const paused = el("g", {}, ta);
+  R(paused, 404, 140, 84, 40, "lag");
+  T(paused, 446, 165, "⏸ approve", "t mid");
+  small(paused, 500, 156, "waiting for", "m warn-t", 11);
+  small(paused, 500, 170, "eng-104", "m warn-t", 11);
+  win(paused, .56, .74, D1);
+  seqDot(ta, "d0", "M96,80 L128,38", D1, .04, .08, 5);
+  seqDot(ta, "d1", "M250,118 L282,80", D1, .44, .48, 5);
+  seqDot(ta, "d3", "M374,80 L404,80", D1, .5, .53, 5);
+  seqDot(ta, "d0", "M446,100 L446,140", D1, .53, .56, 5);
+  seqDot(ta, "d1", "M404,160 L374,160", D1, .76, .8, 5);
+  seqDot(ta, "d2", "M282,160 L252,160", D1, .82, .86, 5);
+  // the kill
+  const killed = el("g", {}, ta);
+  R(killed, 2, 2, 576, 196, "gone");
+  R(killed, 170, 70, 240, 60, "badbox");
+  sty(T(killed, 290, 98, "✕ kill -9", "t mid bad-t"), "font-size:18px;font-weight:800");
+  small(killed, 290, 118, "process gone mid-step", "m mid bad-t", 12);
+  win(killed, .26, .38, D1);
+  const resumed = el("g", {}, ta);
+  mono(resumed, 14, 194, "resume: invoke(None, config) → only logs re-runs", 11.5, "m mono ok-t");
+  win(resumed, .38, .54, D1);
+  const approved = el("g", {}, ta);
+  mono(approved, 14, 194, "Command(resume={'action': 'approve'}) → escalated once", 11.5, "m mono ok-t");
+  win(approved, .74, .97, D1);
+  // the ledger
+  frameRect(ta, 0, 218, 580, 132, "frame");
+  head(ta, 14, 238, "PostgreSQL · thread eng-104:INC-2041");
+  const steps = [ ["−1", "input"], ["0", "intake"], ["1", "gather ×5"], ["2", "explain"], ["3", "propose"],
+    ["4", "approve"], ["5", "escalate"], ["6", "report"], ["7", "done"]];
+  const at = [.02, .05, .08, .46, .5, .54, .78, .84, .9];
+  steps.forEach(([n, s], i) => {
+    const x = 16 + i * 62;
+    R(ta, x, 252, 54, 50, "ghost").setAttribute("rx", 6);
+    const g = el("g", {}, ta);
+    R(g, x, 252, 54, 50, i === 5 ? "lag" : "cons").setAttribute("rx", 6);
+    sty(T(g, x + 27, 274, n, "t mid"), "font-size:15px;font-weight:800");
+    small(g, x + 27, 292, "→ " + s, "m mid", 9.5);
+    appear(g, at[i], D1, .97);
+  });
+  const pw = el("g", {}, ta);
+  small(pw, 140, 322, "+4 pending writes (knowledge · changes · diagnostics · tickets)", "m", 11.5);
+  appear(pw, .2, D1, .46);
+  const lastLine = el("g", {}, ta);
+  small(lastLine, 14, 340, "checkpoints survive the kill; resume reads them, not the process", "m ok-t", 12);
+  appear(lastLine, .3, D1, .97);
+  sty(T(ta, 290, 374, "checkpoint · pause · resume", "m mid"), "font-style:italic");
+
+  /* ---- Slide 2: agenda stops (the topic groups, then Hands-on last) ---- */
+  const stops = [
+    ["Graphs & state", "nodes · edges · reducers"], ["Checkpoints", "threads · super-steps"],
+    ["Crash & resume", "durability · idempotency"], ["Interrupts", "pause · inspect · edit"],
+    ["Send & subgraphs", "five sources · reuse M03"], ["Debug & compare", "streams · time travel · ADK"],
+    ["Production", "stretch · pool · server"], ["Hands-on", "2 labs · kill -9"]
+  ];
+  const sg = document.getElementById("stops");
+  const step = 1038 / (stops.length - 1);
+  stops.forEach(([a, b], i) => {
+    const x = 60 + i * step, up = i % 2 === 0, last = i === stops.length - 1;
+    el("circle", { cx: x, cy: 125, r: 18, style: `fill:${last ? "var(--p2)" : "var(--slide)"};stroke:${last ? "var(--p2)" : "var(--accent)"};stroke-width:4` }, sg);
+    T(sg, x, 131, last ? "▶" : String(i + 1), "t mid");
+    sg.lastChild.setAttribute("style", `fill:${last ? "#fff" : "var(--accent)"};font-size:15px`);
+    T(sg, x, up ? 68 : 182, a, "t mid");
+    T(sg, x, up ? 86 : 200, b, "m mid");
+  });
+
+  /* ---- Slide 3: the investigation graph and its four routing styles ---- */
+  const s3 = document.getElementById("s3");
+  const D3 = 8;
+  nb(s3, 0, 92, 64, 36, "box2", "START", false, 11.5);
+  line(s3, "M64,110 L84,110", "ln arrow");
+  nb(s3, 84, 88, 96, 44, "box", "intake");
+  SRC5.forEach(([s, k], i) => {
+    const y = 46 + i * 26;
+    chip(s3, 236, y, 140, 22, k, "gather · " + s, 11.5);
+    line(s3, `M180,110 L236,${y + 11}`, "ln-acc");
+    line(s3, `M376,${y + 11} L414,110`, "ln-soft");
+  });
+  small(s3, 208, 36, "Send ×5", "m mid", 12);
+  frameRect(s3, 414, 52, 226, 116, "frame");
+  small(s3, 426, 70, "explain · Module 03 subgraph", "m", 11.5);
+  nb(s3, 424, 92, 60, 34, "k3", "grade", false, 12);
+  nb(s3, 496, 92, 72, 34, "k3", "generate", false, 12);
+  nb(s3, 580, 92, 52, 34, "k3", "verify", false, 12);
+  line(s3, "M484,109 L496,109", "ln arrow"); line(s3, "M568,109 L580,109", "ln arrow");
+  line(s3, "M606,126 C606,150 532,150 532,128", "ln arrow");
+  small(s3, 569, 160, "cycle: ≤ 1 revision", "m mid", 11);
+  line(s3, "M640,110 L680,110", "ln arrow");
+  nb(s3, 680, 88, 96, 44, "box", "propose");
+  R(s3, 812, 88, 100, 44, "lag");
+  T(s3, 862, 115, "⏸ approve", "t mid");
+  nb(s3, 948, 88, 96, 44, "k1", "escalate");
+  nb(s3, 1080, 88, 80, 44, "k2", "report");
+  const cmd = "stroke-dasharray:6 4";
+  sty(line(s3, "M776,110 L812,110", "ln-acc arrow-acc"), cmd);
+  sty(line(s3, "M912,110 L948,110", "ln-acc arrow-acc"), cmd);
+  line(s3, "M1044,110 L1080,110", "ln arrow");
+  sty(line(s3, "M728,88 C728,30 1120,30 1120,88", "ln-acc arrow-acc"), cmd);
+  small(s3, 924, 28, "Command: nothing to decide → report", "m mid", 11.5);
+  sty(line(s3, "M862,132 C862,186 1100,186 1100,132", "ln-acc arrow-acc"), cmd);
+  small(s3, 980, 198, "Command: reject → report", "m mid", 11.5);
+  small(s3, 1160, 154, "→ END", "m end", 11.5);
+  // legend
+  const lg = [ ["ln arrow", "static edge", ""], ["ln-acc", "Send: one task per arg", ""], ["ln-acc arrow-acc", "Command(goto=…)", cmd], ["ln arrow", "conditional edge: bounded cycle", ""]];
+  lg.forEach(([c, s, st], i) => {
+    const x = 80 + i * 260;
+    const l = line(s3, i === 3 ? `M${x + 40},236 C${x + 40},222 ${x},222 ${x},234` : `M${x},232 L${x + 40},232`, c);
+    if (st) sty(l, st);
+    small(s3, x + 50, 236, s, "m", 12);
+  });
+  seqDot(s3, "d0", "M64,110 L84,110 L180,110", D3, .02, .1, 6);
+  SRC5.forEach(([, , d], i) => seqDot(s3, d, `M180,110 L236,${57 + i * 26} L376,${57 + i * 26} L414,110`, D3, .1, .3 + (i === 4 ? .06 : 0), 5));
+  seqDot(s3, "d3", "M414,110 L640,110 L680,110", D3, .36, .46, 6);
+  seqDot(s3, "d0", "M776,110 L812,110", D3, .5, .54, 6);
+  const p3 = el("g", {}, s3);
+  small(p3, 862, 76, "waiting for a human", "m mid warn-t", 11.5);
+  win(p3, .54, .72, D3);
+  seqDot(s3, "d1", "M912,110 L948,110 L1044,110 L1080,110", D3, .72, .86, 6);
+
+  /* ---- Slide 4: five writers, one reducer ---- */
+  const s4 = document.getElementById("s4");
+  const D4 = 7;
+  head(s4, 0, 12, "five writers, one super-step");
+  SRC5.forEach(([s, k, d, n], i) => {
+    const y = 24 + i * 40;
+    R(s4, 0, y, 180, 30, k).setAttribute("rx", 6);
+    small(s4, 12, y + 20, "gather · " + s, "t", 12.5);
+    sty(T(s4, 170, y + 20, "+" + n, "t end"), "font-size:13px;text-anchor:end");
+    line(s4, `M180,${y + 15} L232,122`, "ln-soft");
+    seqDot(s4, d, `M180,${y + 15} L232,122`, D4, .05 + i * .06, .14 + i * .06, 5);
+  });
+  R(s4, 232, 94, 118, 56, "hub");
+  T(s4, 291, 117, "reducer", "t mid");
+  mono(s4, 291, 137, "operator.add", 11.5, "m mid mono");
+  line(s4, "M350,122 L388,122", "ln arrow");
+  small(s4, 392, 88, "state.evidence", "t", 13);
+  let ci = 0;
+  SRC5.forEach(([, k, , n], si) => {
+    for (let j = 0; j < n; j++, ci++) {
+      const x = 392 + (ci % 7) * 23, y = 100 + Math.floor(ci / 7) * 24;
+      R(s4, x, y, 19, 19, "ghost").setAttribute("rx", 3);
+      const c = R(s4, x, y, 19, 19, k); c.setAttribute("rx", 3);
+      appear(c, .12 + si * .06, D4, .97);
+    }
+  });
+  small(s4, 392, 166, "14 items, appended", "m ok-t", 12);
+  head(s4, 0, 244, "the same parallel write, no reducer");
+  nb(s4, 0, 254, 160, 34, "box2", "ev: list[str]", true, 12);
+  line(s4, "M160,271 L196,271", "ln arrow");
+  R(s4, 196, 254, 364, 34, "badbox");
+  small(s4, 210, 276, "✕ InvalidUpdateError: only one value per step", "t bad-t", 12.5);
+  head(s4, 0, 318, "one owner: last write wins");
+  nb(s4, 0, 328, 160, 34, "box2", "answer: str", true, 12);
+  line(s4, "M160,345 L196,345", "ln arrow");
+  R(s4, 196, 328, 364, 34, "cons");
+  small(s4, 210, 350, "explain writes it, propose reads it", "t", 12.5);
+  small(s4, 0, 386, "reducers merge; single owners overwrite; never both by accident", "m", 12);
+
+  /* ---- Slide 5: a checkpoint per super-step ---- */
+  const s5 = document.getElementById("s5");
+  const D5 = 8;
+  head(s5, 0, 12, "thread eng-104:INC-2041 · super-steps");
+  const ss = [ ["−1", "input"], ["0", "intake"], ["1", "gather ×5"], ["2", "explain"], ["3", "propose"], ["4", "approve ⏸"]];
+  ss.forEach(([n, s], i) => {
+    const x = 0 + i * 94;
+    const cls = i === 2 ? "box" : i === 5 ? "lag" : i === 3 ? "k3" : "box";
+    R(s5, x, 26, 84, 50, cls);
+    small(s5, x + 42, 46, "step " + n, "m mid", 11.5);
+    sty(T(s5, x + 42, 66, s, "t mid"), "font-size:12.5px");
+    line(s5, `M${x + 42},76 L${x + 42},176`, "ln-soft arrow");
+    const tile = el("g", {}, s5);
+    R(tile, x + 6, 180, 72, 34, i === 5 ? "lag" : "cons").setAttribute("rx", 6);
+    small(tile, x + 42, 202, "ckpt " + n, "t mid", 12);
+    appear(tile, .06 + i * .13, D5, .97);
+    seqDot(s5, "d2", `M${x + 42},76 L${x + 42},176`, D5, .02 + i * .13, .06 + i * .13, 5);
+  });
+  // pending writes during the gather step
+  const pend = el("g", {}, s5);
+  SRC5.forEach(([s, k], i) => {
+    const pc = R(pend, 196 + i * 16 - 2, 96, 12, 12, k); pc.setAttribute("rx", 2);
+  });
+  small(pend, 196, 124, "each task's writes stored", "m", 11);
+  small(pend, 196, 138, "as it finishes", "m", 11);
+  win(pend, .26, .45, D5);
+  frameRect(s5, 0, 162, 560, 140, "frame");
+  head(s5, 14, 232, "PostgreSQL");
+  let cx5 = 14;
+  [ ["checkpoints", 92], ["checkpoint_writes", 130], ["checkpoint_blobs", 124], ["checkpoint_migrations", 160]].forEach(([t, w]) => {
+    chip(s5, cx5, 244, w, 22, "box2", t, 10, true);
+    cx5 += w + 8;
+  });
+  small(s5, 14, 290, "setup() creates the four tables; it is safe to run on every start", "m", 11.5);
+  const idle = el("g", {}, s5);
+  R(idle, 0, 318, 560, 60, "lag");
+  T(idle, 14, 342, "Paused: no process runs. The thread is rows in PostgreSQL.", "t");
+  mono(idle, 14, 364, "aget_state(config) → values · next=('approve',) · interrupts", 11.5, "m mono");
+  appear(idle, .8, D5, .97);
+
+  /* ---- Slide 6: kill mid-gather, then resume ---- */
+  const s6 = document.getElementById("s6");
+  const D6 = 8;
+  sty(T(s6, 0, 52, "Run 1", "t"), "font-size:16px");
+  small(s6, 0, 72, "start", "m", 12.5);
+  sty(T(s6, 0, 172, "Run 2", "t"), "font-size:16px");
+  small(s6, 0, 192, "resume", "m", 12.5);
+  nb(s6, 70, 44, 88, 38, "box", "intake ✓", false, 12.5);
+  SRC5.forEach(([s, k, d], i) => {
+    const y = 14 + i * 20;
+    line(s6, `M158,63 L196,${y + 8}`, "ln-soft");
+    if (i < 4) {
+      chip(s6, 196, y, 200, 17, k, s + " ✓ writes stored", 10.5);
+    } else {
+      R(s6, 196, y, 200, 17, "unrep").setAttribute("rx", 6);
+      sty(T(s6, 296, y + 12.5, "logs · sleeping (LOGS_DELAY_S=20)", "t mid"), "font-size:10.5px;font-weight:600");
+    }
+  });
+  line(s6, "M396,63 L440,63", "ln arrow");
+  R(s6, 440, 34, 160, 58, "badbox");
+  sty(T(s6, 520, 60, "✕ kill -9", "t mid bad-t"), "font-size:16px;font-weight:800");
+  small(s6, 520, 80, "process gone", "m mid bad-t", 12);
+  line(s6, "M600,63 L640,63", "ln arrow");
+  R(s6, 640, 30, 330, 66, "box2");
+  mono(s6, 654, 54, "$ python investigate.py status INC-2041", 11.5, "m mono");
+  mono(s6, 654, 78, "next: ('gather',)  ·  evidence: 13", 13, "t mono");
+  sty(line(s6, "M805,96 C805,120 114,112 114,140", "ln-soft arrow"), "stroke-dasharray:5 4");
+  nb(s6, 70, 140, 88, 46, "box2", "invoke(None)", true, 11);
+  SRC5.forEach(([s, k, d], i) => {
+    const y = 120 + i * 20;
+    line(s6, `M158,163 L196,${y + 8}`, "ln-soft");
+    if (i < 4) {
+      R(s6, 196, y, 200, 17, "ghost").setAttribute("rx", 6);
+      sty(T(s6, 296, y + 12.5, s + ": applied, not re-run", "m mid"), "font-size:10.5px");
+    } else {
+      const lg6 = el("g", {}, s6);
+      chip(lg6, 196, y, 200, 17, k, "logs ✓ runs now: 1 item", 10.5);
+      appear(lg6, .5, D6, .97);
+    }
+  });
+  const run2 = [ [440, 96, "k3", "explain"], [566, 96, "box", "propose"]];
+  run2.forEach(([x, w, c, s]) => nb(s6, x, 142, w, 42, c, s));
+  line(s6, "M396,163 L440,163", "ln arrow"); line(s6, "M536,163 L566,163", "ln arrow"); line(s6, "M662,163 L692,163", "ln arrow");
+  const pz = el("g", {}, s6);
+  R(pz, 692, 142, 120, 42, "lag");
+  T(pz, 752, 168, "⏸ approve", "t mid");
+  small(pz, 830, 160, "PAUSED: escalate INC-2041", "t warn-t", 12.5);
+  small(pz, 830, 178, "P2 → P1? waiting for eng-104", "m warn-t", 12);
+  appear(pz, .7, D6, .97);
+  seqDot(s6, "d1", "M158,63 L196,102 L396,102", D6, .02, .2, 5);
+  seqDot(s6, "d1", "M158,163 L196,208 L396,208 L396,163 L692,163", D6, .4, .7, 6);
+  small(s6, 70, 244, "Finished tasks' writes are stored as pending writes; resume applies them and runs only the task that has none.", "m", 12.5);
+
+  /* ---- Slide 7: why nodes re-run, and the idempotent write ---- */
+  const s7 = document.getElementById("s7");
+  const D7 = 8;
+  head(s7, 0, 12, "a node can run more than once");
+  const causes = [ ["retry", "RetryPolicy(max_attempts=3)"], ["resume", "after a crash mid-step"], ["replay", "from a past checkpoint"]];
+  causes.forEach(([a, b], i) => {
+    const y = 24 + i * 48;
+    R(s7, 0, y, 200, 40, "box2");
+    T(s7, 12, y + 17, a, "t");
+    mono(s7, 12, y + 33, b, 10.5, "m mono");
+    line(s7, `M200,${y + 20} L250,92`, "ln-soft arrow");
+    seqDot(s7, ["d1", "d5", "d0"][i], `M200,${y + 20} L250,92`, D7, .04 + i * .06, .12 + i * .06, 5);
+  });
+  R(s7, 250, 64, 156, 56, "lag");
+  T(s7, 328, 88, "node restarts", "t mid");
+  small(s7, 328, 106, "at its first line", "m mid", 12);
+  R(s7, 426, 24, 134, 40, "box2");
+  small(s7, 438, 41, "3 attempts fail →", "m", 11.5);
+  small(s7, 438, 57, "error_handler: gap", "t warn-t", 11.5);
+  line(s7, "M200,44 L426,44", "ln-soft");
+  line(s7, "M328,120 L328,176", "ln arrow");
+  R(s7, 120, 176, 416, 46, "k1");
+  T(s7, 134, 196, "escalate builds its key from durable state", "t");
+  mono(s7, 134, 214, "key = 'eng-104:INC-2041:P1'", 11.5, "m mono");
+  line(s7, "M328,222 L328,240", "ln arrow");
+  el("path", { d: "M328,240 L398,268 L328,296 L258,268 Z", class: "box2" }, s7);
+  T(s7, 328, 265, "key", "t mid"); small(s7, 328, 281, "recorded?", "m mid", 12);
+  line(s7, "M258,268 L120,268 L120,316", "ln arrow");
+  line(s7, "M398,268 L460,268 L460,316", "ln arrow");
+  small(s7, 186, 260, "no", "m mid", 12); small(s7, 430, 260, "yes", "m mid", 12);
+  const created = el("g", {}, s7);
+  R(created, 0, 316, 240, 54, "cons");
+  T(created, 14, 338, "page + record", "t"); mono(created, 14, 357, "status: created", 11.5, "m mono");
+  appear(created, .3, D7, .97);
+  const exists = el("g", {}, s7);
+  R(exists, 320, 316, 240, 54, "cons");
+  T(exists, 334, 338, "return the record", "t"); mono(exists, 334, 357, "status: exists · no 2nd page", 11.5, "m mono");
+  appear(exists, .46, D7, .97);
+  seqDot(s7, "d1", "M328,222 L328,240 L258,268 L120,268 L120,316", D7, .2, .3, 5);
+  seqDot(s7, "d1", "M328,222 L328,240 L398,268 L460,268 L460,316", D7, .36, .46, 5);
+  small(s7, 0, 390, "a key from uuid4() or the clock changes on every re-run: it protects nothing", "m bad-t", 11.5);
+
+  /* ---- Slide 8: interrupt and resume, as a sequence ---- */
+  const s8 = document.getElementById("s8");
+  const D8 = 9;
+  const lanes = [ [60, "k0", "On-call", "eng-104"], [200, "box2", "investigate.py", ""], [340, "hub", "Graph", ""], [484, "box2", "PostgreSQL", ""]];
+  lanes.forEach(([x, c, a, b]) => {
+    R(s8, x - 58, 0, 116, 38, c);
+    sty(T(s8, x, b ? 16 : 24, a, "t mid"), "font-size:12.5px");
+    if (b) small(s8, x, 31, b, "m mid", 11);
+    sty(line(s8, `M${x},38 L${x},388`, "ln-soft"), "stroke-dasharray:4 4");
+  });
+  const msg = (y, x1, x2, label, i, acc) => {
+    line(s8, `M${x1},${y} L${x2},${y}`, acc ? "ln-acc arrow-acc" : "ln arrow");
+    small(s8, (x1 + x2) / 2, y - 5, label, "m mid", 11);
+    seqDot(s8, acc ? "d0" : "d3", `M${x1},${y} L${x2},${y}`, D8, .03 + i * .085, .08 + i * .085, 4);
+  };
+  const self = (y, x, label, cls = "m") => {
+    R(s8, x - 6, y - 12, 12, 18, "box2").setAttribute("rx", 3);
+    small(s8, x + 12, y + 2, label, cls, 11);
+  };
+  msg(62, 200, 340, "start INC-2041", 0);
+  self(86, 340, "intake → gather → explain → propose");
+  self(110, 340, "approve: interrupt(proposal)", "t warn-t");
+  msg(136, 340, 484, "checkpoint + interrupt", 1);
+  msg(164, 340, 200, "__interrupt__: P2 → P1?", 2);
+  R(s8, 0, 178, 560, 40, "ghost");
+  sty(T(s8, 280, 203, "process exits · minutes or hours pass", "m mid"), "font-style:italic;font-size:12.5px");
+  msg(240, 60, 200, "approve INC-2041", 4, true);
+  msg(266, 200, 340, "Command(resume=decision)", 5);
+  msg(292, 484, 340, "load checkpoint", 6);
+  self(316, 340, "approve re-runs from line 1:", "t");
+  small(s8, 352, 332, "interrupt() returns the decision", "m", 11);
+  msg(360, 340, 484, "escalate → report", 8);
+  small(s8, 280, 384, "checkpoint (finished)", "m mid ok-t", 11);
+
+  /* ---- Slide 9: inspect, then three ways to edit ---- */
+  const s9 = document.getElementById("s9");
+  const D9 = 8;
+  R(s9, 0, 36, 340, 132, "lag");
+  mono(s9, 14, 62, "$ python investigate.py status INC-2041", 11.5, "m mono");
+  mono(s9, 14, 88, "next: ('approve',)  ·  evidence: 14", 12.5, "t mono");
+  mono(s9, 14, 114, "waiting for a decision on:", 12, "m mono");
+  mono(s9, 14, 136, "emergency CAB approval for", 12.5, "t mono");
+  mono(s9, 14, 156, "CR-3318 (P1)", 12.5, "t mono");
+  const paths = [
+    [10, "box", "Edit through the reply", "Command(resume={'action': 'edit', 'edits': {...}})", "cons", "approve merges the edits → escalate ✓", "ok-t"],
+    [82, "box", "Edit state, then ask again", "update_state(Command(update=…, goto='approve'), as_node='propose')", "cons", "approve re-runs → pauses on the edit ✓", "ok-t"],
+    [154, "box", "update_state(values) alone", "aupdate_state(config, {'proposal': …})", "badbox", "next = () · the pause is gone ✕", "bad-t"]];
+  paths.forEach(([y, c, a, b, rc, r, rt], i) => {
+    line(s9, `M340,102 C370,102 370,${y + 25} 400,${y + 25}`, "ln-soft arrow");
+    R(s9, 400, y, 440, 50, c);
+    T(s9, 414, y + 21, a, "t");
+    mono(s9, 414, y + 40, b, 10.5, "m mono");
+    line(s9, `M840,${y + 25} L870,${y + 25}`, "ln arrow");
+    R(s9, 870, y, 290, 50, rc);
+    small(s9, 884, y + 30, r, "t " + rt, 12.5);
+    seqDot(s9, i === 2 ? "d1" : "d2", `M340,102 C370,102 370,${y + 25} 400,${y + 25} L870,${y + 25}`, D9, .05 + i * .3, .25 + i * .3, 5);
+  });
+
+  /* ---- Slide 10: Send fan-out to five systems ---- */
+  const s10 = document.getElementById("s10");
+  const D10 = 7;
+  nb(s10, 0, 168, 84, 44, "box", "intake");
+  el("path", { d: "M100,190 L130,170 L160,190 L130,210 Z", class: "hub" }, s10);
+  line(s10, "M84,190 L100,190", "ln arrow");
+  small(s10, 130, 232, "fan_out", "m mid", 11.5);
+  small(s10, 130, 248, "Send ×5", "t mid", 12);
+  SRC5.forEach(([s, k, d, n, tool], i) => {
+    const y = 14 + i * 72;
+    line(s10, `M160,190 L200,${y + 26}`, "ln-acc arrow-acc");
+    R(s10, 200, y, 210, 52, k);
+    T(s10, 214, y + 21, "gather · " + s, "t");
+    mono(s10, 214, y + 40, `${tool} · ${n} item${n > 1 ? "s" : ""}`, 11, "m mono");
+    line(s10, `M410,${y + 26} L446,190`, "ln-soft");
+    seqDot(s10, d, `M160,190 L200,${y + 26} L410,${y + 26} L446,190`, D10, .04, i === 4 ? .6 : .2 + i * .05, 5);
+  });
+  small(s10, 214, 368, "own retries · own timeout · own gap", "m warn-t", 11.5);
+  line(s10, "M446,190 L460,190", "ln arrow");
+  const ex = el("g", {}, s10);
+  R(ex, 460, 160, 100, 60, "k3");
+  T(ex, 510, 186, "explain", "t mid");
+  small(ex, 510, 204, "runs once", "m mid", 11.5);
+  appear(ex, .62, D10, .97);
+  R(s10, 460, 160, 100, 60, "ghost");
+  small(s10, 510, 194, "explain", "m mid", 12);
+  small(s10, 510, 246, "after the slowest", "m mid", 11.5);
+  small(s10, 510, 262, "task: logs", "m mid", 11.5);
+
+  /* ---- Slide 11: Module 03 as a subgraph ---- */
+  const s11 = document.getElementById("s11");
+  const D11 = 8;
+  frameRect(s11, 0, 0, 560, 82, "frame-m");
+  small(s11, 14, 18, "parent graph · IncidentState", "m", 11.5);
+  nb(s11, 14, 30, 120, 38, "box", "gather ×5");
+  nb(s11, 200, 30, 150, 38, "k3", "explain");
+  nb(s11, 420, 30, 120, 38, "box", "propose");
+  line(s11, "M134,49 L200,49", "ln arrow"); line(s11, "M350,49 L420,49", "ln arrow");
+  sty(line(s11, "M200,68 L0,108", "ln-soft"), "stroke-dasharray:4 4");
+  sty(line(s11, "M350,68 L560,108", "ln-soft"), "stroke-dasharray:4 4");
+  frameRect(s11, 0, 108, 560, 150, "frame");
+  small(s11, 14, 128, "explain · RagState · Module 03's nodes, unchanged", "m", 11.5);
+  nb(s11, 20, 150, 120, 44, "k3", "grade");
+  nb(s11, 196, 150, 130, 44, "k3", "generate");
+  nb(s11, 382, 150, 120, 44, "k3", "verify");
+  line(s11, "M140,172 L196,172", "ln arrow"); line(s11, "M326,172 L382,172", "ln arrow");
+  line(s11, "M442,194 C442,226 261,226 261,196", "ln arrow");
+  small(s11, 352, 242, "revise at most once", "m mid", 11.5);
+  line(s11, "M502,172 L548,172", "ln-acc arrow-acc");
+  seqDot(s11, "d3", "M140,172 L196,172 L326,172 L382,172 L502,172 L548,172", D11, .04, .3, 5);
+  const ok11 = el("g", {}, s11);
+  R(ok11, 0, 280, 270, 74, "cons");
+  mono(ok11, 14, 302, "output_schema=Explained", 12, "t mono");
+  small(ok11, 14, 322, "returns relevant + answer", "m", 12);
+  small(ok11, 14, 340, "evidence stays 14 ✓", "t ok-t", 12.5);
+  appear(ok11, .34, D11, .97);
+  const bad11 = el("g", {}, s11);
+  R(bad11, 290, 280, 270, 74, "badbox");
+  mono(bad11, 304, 302, "no output schema", 12, "t mono");
+  small(bad11, 304, 322, "returns every key; the reducer", "m", 12);
+  small(bad11, 304, 340, "appends again: evidence 28 ✕", "t bad-t", 12.5);
+  appear(bad11, .44, D11, .97);
+  small(s11, 0, 378, "shared key + reducer: a full return is appended a second time", "m", 11.5);
+
+  /* ---- Slide 12: stream modes as event lanes ---- */
+  const s12 = document.getElementById("s12");
+  const D12 = 8;
+  const X0 = 120, X1 = 552;
+  const laneY = [ [34, "updates"], [92, "custom"], [150, "messages"], [208, "checkpoints"], [266, "tasks"]];
+  laneY.forEach(([y, s]) => {
+    mono(s12, 0, y + 4, s, 12.5, "t mono");
+    line(s12, `M${X0},${y} L${X1},${y}`, "ln-soft");
+  });
+  const ev = (y, x, w, cls, label) => {
+    R(s12, x, y - 10, w, 20, cls).setAttribute("rx", 5);
+    if (label) sty(T(s12, x + w / 2, y + 4, label, "t mid"), "font-size:10.5px;font-weight:600");
+  };
+  ev(34, 124, 46, "box2", "intake");
+  ev(34, 382, 52, "box2", "explain");
+  ev(34, 440, 54, "box2", "propose");
+  ev(34, 500, 52, "lag", "⏸ intr.");
+  SRC5.forEach(([s, k], i) => ev(92, [178, 200, 222, 244, 340][i], 18, k, ""));
+  small(s12, 270, 120, "“gathered knowledge 5 items” …", "m", 11);
+  for (let i = 0; i < 12; i++) R(s12, 386 + i * 4, 144, 2, 12, "k3").setAttribute("rx", 1);
+  small(s12, 444, 154, "tokens · Gemini", "m", 11);
+  [124, 172, 360, 434, 494, 548].forEach(x => { const c = el("circle", { cx: x, cy: 208, r: 6, class: "d2" }, s12); });
+  SRC5.forEach(([s, k], i) => {
+    const w = [44, 50, 62, 56, 176][i];
+    R(s12, 178, 256 + i * 4, w, 3, k).setAttribute("rx", 1);
+  });
+  small(s12, 184, 290, "gather tasks: logs runs longest", "m", 11);
+  const cursor = el("g", {}, s12);
+  sty(line(cursor, `M${X0},16 L${X0},286`, "ln-acc"), "opacity:.55;stroke-dasharray:3 3");
+  el("animateTransform", { attributeName: "transform", type: "translate", values: `0,0;${X1 - X0},0;${X1 - X0},0`, keyTimes: "0;0.9;1", dur: D12 + "s", repeatCount: "indefinite" }, cursor);
+  small(s12, 0, 322, "values · debug: the full state, everything: for debugging", "m", 12);
+  mono(s12, 0, 350, "version=\"v2\": {\"type\": mode, \"ns\": (...), \"data\": ...}", 11.5, "t mono");
+  small(s12, 0, 374, "checkpoints and tasks need a checkpointer", "m", 11.5);
+
+  /* ---- Slide 13: time travel over the checkpoint history ---- */
+  const s13 = document.getElementById("s13");
+  const D13 = 9;
+  const hist = [ ["−1", "__start__"], ["0", "intake"], ["1", "gather ×5"], ["2", "explain"], ["3", "propose"],
+    ["4", "approve"], ["5", "escalate"], ["6", "report"], ["7", "()"]];
+  hist.forEach(([n, s], i) => {
+    const x = i * 128;
+    R(s13, x, 100, 112, 50, i === 5 ? "lag" : "cons");
+    sty(T(s13, x + 56, 120, "step " + n, "t mid"), "font-size:13px");
+    mono(s13, x + 56, 140, "next: " + s, 10.5, "m mid mono");
+    if (i) line(s13, `M${x - 16},125 L${x},125`, "ln arrow");
+  });
+  // fork from step 3 (before propose)
+  const fork = el("g", {}, s13);
+  line(fork, "M568,100 C568,70 420,62 420,48", "ln-acc arrow-acc");
+  R(fork, 240, 4, 360, 44, "unrep");
+  mono(fork, 254, 22, "fork: aupdate_state(step-3 config,", 11, "t mono");
+  mono(fork, 254, 38, "                   {\"priority\": \"P1\"})", 11, "t mono");
+  line(fork, "M600,26 L640,26", "ln arrow");
+  nb(fork, 640, 4, 180, 44, "box", "propose → report");
+  line(fork, "M820,26 L860,26", "ln arrow");
+  R(fork, 860, 4, 300, 44, "cons");
+  small(fork, 874, 31, "no interrupt · no escalation", "t ok-t", 12.5);
+  appear(fork, .05, D13, .97);
+  // replay from step 4 (before approve)
+  const rep = el("g", {}, s13);
+  line(rep, "M696,150 C696,178 560,176 560,196", "ln-acc arrow-acc");
+  R(rep, 380, 196, 340, 44, "unrep");
+  mono(rep, 394, 222, "replay: ainvoke(None, step-4 config)", 11, "t mono");
+  line(rep, "M720,218 L756,218", "ln arrow");
+  R(rep, 756, 196, 190, 44, "lag");
+  T(rep, 851, 223, "⏸ approve again", "t mid");
+  line(rep, "M946,218 L980,218", "ln arrow");
+  R(rep, 980, 196, 180, 44, "box");
+  small(rep, 992, 216, "reject → report:", "t", 12.5);
+  small(rep, 992, 232, "escalation declined", "m", 11.5);
+  appear(rep, .24, D13, .97);
+  small(s13, 0, 222, "replay from step 5:", "m", 12);
+  small(s13, 0, 240, "escalate re-runs → exists ✓", "t ok-t", 12.5);
+  seqDot(s13, "d2", "M0,125 L1136,125", D13, .0, .3, 5);
+  seqDot(s13, "d0", "M568,100 C568,70 420,62 420,48", D13, .02, .1, 5);
+  seqDot(s13, "d0", "M696,150 C696,178 560,176 560,196", D13, .16, .24, 5);
+  small(s13, 0, 268, "aget_state_history(config) lists checkpoints newest first; replay and fork add to the history, never rewrite it", "m", 11.5);
+
+  /* ---- Slide 14: the same pause in LangGraph and in ADK ---- */
+  const s14 = document.getElementById("s14");
+  const D14 = 8;
+  const panel = (x0, title, approveText, approveSub, store, storeSub, resume, travel, travelOk) => {
+    frameRect(s14, x0, 0, 560, 192, "frame-m");
+    head(s14, x0 + 14, 20, title);
+    nb(s14, x0 + 14, 34, 110, 40, "box", "propose");
+    R(s14, x0 + 160, 34, 230, 40, "lag");
+    mono(s14, x0 + 275, 58, approveText, 11.5, "t mid mono");
+    small(s14, x0 + 275, 90, approveSub, "m mid", 11.5);
+    nb(s14, x0 + 426, 34, 120, 40, "k1", "escalate");
+    line(s14, `M${x0 + 124},54 L${x0 + 160},54`, "ln arrow");
+    line(s14, `M${x0 + 390},54 L${x0 + 426},54`, "ln arrow");
+    R(s14, x0 + 14, 108, 300, 44, "cons");
+    small(s14, x0 + 26, 126, store, "t", 12.5);
+    small(s14, x0 + 26, 143, storeSub, "m", 11);
+    line(s14, `M${x0 + 275},74 L${x0 + 200},108`, "ln-soft arrow");
+    R(s14, x0 + 330, 108, 216, 44, "k0");
+    small(s14, x0 + 342, 126, "the engineer replies", "t", 12);
+    mono(s14, x0 + 342, 143, resume, 10.5, "m mono");
+    small(s14, x0 + 14, 178, travel, "m " + (travelOk ? "ok-t" : "bad-t"), 12);
+    seqDot(s14, "d0", `M${x0 + 438},108 L${x0 + 275},74`, D14, .2 + (x0 ? .3 : 0), .3 + (x0 ? .3 : 0), 5);
+  };
+  panel(0, "LangGraph", "interrupt(proposal, …)", "response_schema=Decision", "checkpointer: PostgreSQL",
+    "snapshot per super-step + pending writes", "Command(resume=decision)", "time travel: replay and fork any checkpoint ✓", true);
+  panel(600, "ADK 2.x Workflow", "yield RequestInput(…)", "response_schema=Decision", "session events",
+    "DatabaseSessionService", "FunctionResponse(id=…)", "time travel: not a documented feature", false);
+
+  /* ---- Slide 15: production checkpointer and serving (stretch) ---- */
+  const s15 = document.getElementById("s15");
+  const D15 = 8;
+  head(s15, 0, 12, "run it yourself");
+  frameRect(s15, 0, 22, 330, 150, "frame-m");
+  small(s15, 12, 40, "service process · one per replica", "m", 11.5);
+  nb(s15, 12, 50, 140, 36, "box", "compiled graph", false, 12);
+  nb(s15, 12, 100, 140, 36, "box", "AsyncPostgresSaver", false, 11.5);
+  R(s15, 170, 76, 148, 60, "lag");
+  T(s15, 244, 100, "connection pool", "t mid");
+  small(s15, 244, 120, "min 2 · max 10", "m mid", 11.5);
+  line(s15, "M82,86 L82,100", "ln arrow");
+  line(s15, "M152,118 L170,110", "ln arrow");
+  small(s15, 12, 160, "one saver per process, shared by every run", "m", 11);
+  line(s15, "M318,106 L376,106", "ln arrow");
+  cyl(s15, 376, 70, 120, 74, "k2");
+  T(s15, 436, 112, "PostgreSQL", "t mid");
+  nb(s15, 350, 0, 170, 32, "box2", "migration job: setup()", false, 11);
+  nb(s15, 350, 176, 190, 32, "box2", "retention: aprune · delete", false, 11);
+  line(s15, "M436,32 L436,72", "ln arrow"); line(s15, "M436,176 L436,144", "ln arrow");
+  seqDot(s15, "d2", "M82,86 L82,100 L152,118 L170,110 L318,106 L376,106", D15, .04, .3, 5);
+  head(s15, 600, 12, "or let a server bring its own");
+  R(s15, 600, 30, 200, 52, "box");
+  mono(s15, 612, 52, "server_graph.py", 12, "t mono");
+  mono(s15, 612, 70, "builder.compile()", 11, "m mono");
+  line(s15, "M800,56 L836,56", "ln arrow");
+  R(s15, 836, 30, 160, 52, "box2");
+  mono(s15, 848, 52, "langgraph.json", 12, "t mono");
+  small(s15, 848, 70, "graphs → module:graph", "m", 11);
+  line(s15, "M916,82 L770,112", "ln-soft arrow"); line(s15, "M916,82 L1040,112", "ln-soft arrow");
+  R(s15, 640, 112, 230, 50, "box2");
+  mono(s15, 652, 134, "langgraph dev", 12, "t mono");
+  small(s15, 652, 152, "in-memory · 127.0.0.1:2024 · no Docker", "m", 11);
+  R(s15, 900, 112, 260, 50, "k2");
+  small(s15, 912, 134, "LangSmith Agent Server", "t", 12.5);
+  small(s15, 912, 152, "PostgreSQL + Redis · injects checkpointer", "m", 11);
+  small(s15, 1030, 186, "threads · runs · human review", "m mid", 11.5);
+  small(s15, 600, 204, "formerly “LangGraph Platform”; the CLI is still langgraph-cli", "m", 11.5);
+  seqDot(s15, "d2", "M800,56 L836,56 L916,82 L1040,112", D15, .5, .75, 5);
+
+  /* ---- Slide 16: lab environment ---- */
+  const lb = document.getElementById("labenv");
+  card(lb, 0, 0, 220, 56, "k0", "Terminal 1", "investigate.py start · resume");
+  card(lb, 240, 0, 240, 56, "badbox", "Terminal 2", "kill -9 <pid> mid-gather");
+  line(lb, "M300,56 L232,96", "ln-soft arrow");
+  card(lb, 0, 96, 300, 60, "hub", "incident_graph.py", "five sources · explain · approve");
+  line(lb, "M110,56 L110,96", "ln arrow");
+  frameRect(lb, 320, 96, 160, 60, "frame-m");
+  small(lb, 400, 112, "programme cloud project", "m mid", 11);
+  nb(lb, 332, 120, 136, 28, "k3", "Gemini", false, 12.5);
+  line(lb, "M300,126 L332,134", "ln arrow");
+  card(lb, 0, 204, 220, 66, "k2", "PostgreSQL", "checkpoints · Module 03 KB");
+  card(lb, 240, 204, 240, 66, "k1", "data/escalations.jsonl", "the one write, keyed");
+  line(lb, "M110,156 L110,204", "ln arrow");
+  line(lb, "M240,156 L300,204", "ln-soft arrow");
+  seqDot(lb, "d2", "M110,156 L110,204", 6, .1, .3);
+  seqDot(lb, "d1", "M240,156 L300,204", 6, .6, .75);
+  small(lb, 400, 286, "ADK version: trainer demo", "m mid", 11.5);
+
+  /* ---- Quiz ---- */
+  document.querySelectorAll(".q").forEach(q => q.addEventListener("click", () => q.classList.toggle("open")));
+
+  /* ---- Deck navigation ---- */
+  const deck = document.getElementById("deck");
+  const slides = [...document.querySelectorAll(".slide")];
+  const N = slides.length;
+  slides.forEach((s, i) => {
+    const f = document.createElement("div");
+    f.className = "foot";
+    f.innerHTML = `<span><b>Module 04</b> · Durable Workflows with LangGraph</span><span>${String(i + 1).padStart(2, "0")} / ${N}</span>`;
+    s.appendChild(f);
+  });
+  let cur = 0;
+  function fit() {
+    const s = Math.min(window.innerWidth / 1320, window.innerHeight / 750);
+    deck.style.transform = `scale(${s})`;
+  }
+  function motion() {
+    for (let k = 0; k < N; k++) {
+      const on = k === cur;
+      slides[k].querySelectorAll("svg").forEach(svg => {
+        if (!svg.pauseAnimations) return;
+        if (on) svg.unpauseAnimations();
+        else svg.pauseAnimations();
+      });
+    }
+  }
+  function go(i) {
+    cur = Math.max(0, Math.min(N - 1, i));
+    slides.forEach((s, k) => { s.classList.toggle("active", k === cur); s.classList.toggle("before", k < cur); });
+    document.getElementById("counter").textContent = `${cur + 1} / ${N}`;
+    document.getElementById("progress").style.width = ((cur + 1) / N * 100) + "%";
+    const n = slides[cur].querySelector("aside.notes");
+    document.getElementById("notesText").textContent = n ? n.textContent : "";
+    if (location.hash !== "#" + (cur + 1)) history.replaceState(null, "", "#" + (cur + 1));
+    motion();
+  }
+  function toggleTheme() {
+    const r = document.documentElement;
+    const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    r.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("aai-m04-deck-theme", r.dataset.theme); } catch (e) {}
+  }
+  try { const t = localStorage.getItem("aai-m04-deck-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  const toggleNotes = () => document.getElementById("notesPanel").classList.toggle("show");
+  const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+
+  document.getElementById("prev").onclick = () => go(cur - 1);
+  document.getElementById("next").onclick = () => go(cur + 1);
+  document.getElementById("notesBtn").onclick = toggleNotes;
+  document.getElementById("themeBtn").onclick = toggleTheme;
+  document.getElementById("fsBtn").onclick = fullscreen;
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) { e.preventDefault(); go(cur + 1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) { e.preventDefault(); go(cur - 1); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(N - 1);
+    else if (k === "n" || k === "N") toggleNotes();
+    else if (k === "t" || k === "T") toggleTheme();
+    else if (k === "f" || k === "F") fullscreen();
+  });
+  let tx = null;
+  document.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (tx == null) return; const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 50) go(cur + (dx < 0 ? 1 : -1)); tx = null;
+  });
+  window.addEventListener("resize", fit);
+  window.addEventListener("hashchange", () => go((parseInt(location.hash.slice(1), 10) || 1) - 1));
+  document.querySelectorAll(".slide svg").forEach(svg => { if (svg.pauseAnimations) svg.pauseAnimations(); });
+  fit();
+  go((parseInt(location.hash.slice(1), 10) || 1) - 1);
+  document.documentElement.classList.add("deck-ready");
+})();
+</script>
+</body>
+</html>

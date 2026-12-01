@@ -1,0 +1,10 @@
+{"id": "R01", "kind": "paraphrase", "query": "pods won't come up after we ship", "gold": ["KB-0207", "RB:payments-api#readiness-and-startup-probes"]}
+{"id": "R02", "kind": "identifier", "query": "POL-004", "gold": ["POL-004"]}
+{"id": "R03", "kind": "procedure", "query": "how do I roll back a payments-api release", "gold": ["KB-0112", "RB:payments-api#rollback"]}
+{"id": "R04", "kind": "error code", "query": "ImagePullBackOff after the registry credential changed", "gold": ["KB-0193", "PM-2017"]}
+{"id": "R05", "kind": "identifier", "query": "INC-1964", "gold": ["PM-1964"]}
+{"id": "R06", "kind": "paraphrase", "query": "why is a new payments pod so slow to start", "gold": ["RB:payments-api#cache-warm-up", "KB-0150"]}
+{"id": "R07", "kind": "paraphrase", "query": "who do I call when checkout is down", "gold": ["RB:payments-api#escalation-and-communications"]}
+{"id": "R08", "kind": "procedure", "query": "maximum database pool size per pod", "gold": ["RB:payments-api#database-connections", "PM-1964"]}
+{"id": "R09", "kind": "paraphrase", "query": "a test fails randomly and blocks the build", "gold": ["KB-0221"]}
+{"id": "R10", "kind": "procedure", "query": "who must approve a change to a tier-1 service", "gold": ["POL-007"]}

@@ -1,0 +1,1308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Agentic RAG Deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens (shared by every module deck — never edit) ---------- */
+:root {
+  --bg: #e9ecf1; --slide: #fbfbfd; --surface: #ffffff; --surface-2: #eef1f5; --border: #d8dde5;
+  --text: #1b2330; --muted: #5b6678; --accent: #2f6fdb; --accent-soft: #dce8fb;
+  --ok: #1f8a4c; --ok-soft: #dcf2e4; --bad: #c43b3b; --bad-soft: #f9e0e0; --warn: #b7791f; --warn-soft: #fbefd8;
+  --p0: #2f6fdb; --p1: #d0682a; --p2: #2a9d6f; --p3: #8a4fd1; --p4: #c2417b; --p5: #3a8fa8;
+  --grid: rgba(27, 35, 48, .045);
+  --shadow: 0 1px 2px rgba(20,30,50,.06), 0 6px 20px rgba(20,30,50,.06);
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+    --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+    --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+    --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+    --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+  --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+  --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+  --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+  --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+}
+
+/* ---------- Stage & slides ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); overflow: hidden; }
+code, .mono { font-family: var(--mono); }
+.viewport { position: fixed; inset: 0; display: grid; place-items: center; }
+.deck { position: relative; width: 1280px; height: 720px; transform-origin: center center; flex: none; }
+.slide {
+  position: absolute; inset: 0; padding: 44px 64px 60px; display: flex; flex-direction: column;
+  background: var(--slide); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  opacity: 0; visibility: hidden; transform: translateX(24px); transition: opacity .35s ease, transform .35s ease, visibility 0s .35s;
+}
+.slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .35s ease, transform .35s ease; }
+.slide.before { transform: translateX(-24px); }
+.slide::before { /* accent rail */
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+  background: linear-gradient(var(--p0), var(--p3), var(--p1));
+}
+.foot {
+  position: absolute; left: 64px; right: 64px; bottom: 20px; display: flex; justify-content: space-between;
+  font-size: 13px; color: var(--muted); letter-spacing: .02em;
+}
+.foot b { color: var(--text); font-weight: 600; }
+
+.kicker { text-transform: uppercase; letter-spacing: .12em; font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+h1, h2 { margin: 0; letter-spacing: -.02em; }
+h2 { font-size: 38px; line-height: 1.12; font-weight: 800; }
+h2 .hl { color: var(--accent); }
+.sub { color: var(--muted); font-size: 18px; margin: 8px 0 0; max-width: 980px; line-height: 1.45; }
+.body { flex: 1; min-height: 0; margin-top: 22px; }
+.row { display: flex; gap: 20px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
+}
+.card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.tag { display: inline-block; font-family: var(--mono); font-size: 12.5px; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--text); }
+.callout {
+  display: flex; gap: 14px; align-items: center; border-radius: 14px; padding: 14px 18px; font-size: 16px; line-height: 1.4;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.callout.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.callout .big { font-size: 26px; font-weight: 800; color: var(--accent); flex: none; }
+.callout.warn .big { color: var(--warn); }
+
+/* ---------- SVG vocabulary ---------- */
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: var(--sans); fill: var(--text); font-size: 14px; }
+svg .t { font-weight: 600; font-size: 15px; }
+svg .m { fill: var(--muted); font-size: 12.5px; }
+svg .mono { font-family: var(--mono); }
+svg .acc { fill: var(--accent); }
+svg .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+svg .box2 { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.2; }
+svg .frame { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+svg .frame-m { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 5; }
+svg .ln { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+svg .ln-soft { stroke: var(--border); stroke-width: 1.4; fill: none; }
+svg .ln-acc { stroke: var(--accent); stroke-width: 2; fill: none; }
+svg .arrow { marker-end: url(#arr); }
+svg .arrow-acc { marker-end: url(#arr-acc); }
+svg .hub { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+svg .k0, svg .k1, svg .k2, svg .k3, svg .k4, svg .k5 { stroke-width: 1.8; }
+svg .k0 { fill: color-mix(in srgb, var(--p0) 22%, var(--surface)); stroke: var(--p0); }
+svg .k1 { fill: color-mix(in srgb, var(--p1) 22%, var(--surface)); stroke: var(--p1); }
+svg .k2 { fill: color-mix(in srgb, var(--p2) 22%, var(--surface)); stroke: var(--p2); }
+svg .k3 { fill: color-mix(in srgb, var(--p3) 22%, var(--surface)); stroke: var(--p3); }
+svg .k4 { fill: color-mix(in srgb, var(--p4) 22%, var(--surface)); stroke: var(--p4); }
+svg .k5 { fill: color-mix(in srgb, var(--p5) 22%, var(--surface)); stroke: var(--p5); }
+svg .kx { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.4; }
+svg .ghost { fill: none; stroke: var(--border); stroke-width: 1.4; stroke-dasharray: 4 4; }
+svg .tomb { fill: var(--surface); stroke: var(--p1); stroke-width: 1.8; stroke-dasharray: 5 4; }
+svg .cons { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.6; }
+svg .lag { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.6; }
+svg .unrep { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }
+svg .gone { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: .7; }
+svg .d0 { fill: var(--p0); } svg .d1 { fill: var(--p1); } svg .d2 { fill: var(--p2); }
+svg .d3 { fill: var(--p3); } svg .d4 { fill: var(--p4); } svg .d5 { fill: var(--p5); }
+svg .cell-t { font-size: 12px; font-weight: 600; text-anchor: middle; }
+svg .off-t { font-size: 11px; fill: var(--muted); text-anchor: middle; font-family: var(--mono); }
+svg .mid { text-anchor: middle; }
+svg .end { text-anchor: end; }
+svg .bad-t { fill: var(--bad); } svg .ok-t { fill: var(--ok); } svg .warn-t { fill: var(--warn); }
+
+/* ---------- Slide specifics ---------- */
+.title-grid { display: grid; grid-template-columns: 1fr 580px; gap: 36px; align-items: center; height: 100%; }
+.title-grid h1 { font-size: 64px; line-height: 1.02; font-weight: 800; letter-spacing: -.03em; }
+.title-grid h1 span {
+  background: linear-gradient(90deg, var(--p0), var(--p3) 55%, var(--p1)); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.title-grid .lede { font-size: 20px; color: var(--muted); line-height: 1.45; margin: 20px 0 26px; max-width: 520px; }
+.chips { display: flex; gap: 10px; flex-wrap: wrap; }
+@keyframes drop { 0% { opacity: 0; transform: translateY(-40px); } 25%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+.new-cell { animation: drop 3s ease-out infinite; transform-box: fill-box; }
+
+.modmap { display: grid; grid-template-columns: 6fr 10fr 8fr 8fr 8fr; gap: 8px; } /* weighted by module hours: 6 · 10 · 8 · 8 · 8 */
+.mod { border-radius: 10px; padding: 10px 10px 12px; font-size: 13px; line-height: 1.3; background: var(--surface); border: 1px solid var(--border); min-height: 64px; }
+.mod b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; letter-spacing: .06em; }
+.mod.now { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.mod.now b { color: rgba(255,255,255,.85); }
+.bands { display: grid; grid-template-columns: 16fr 24fr; gap: 8px; margin-top: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.bands div { border-top: 3px solid; padding-top: 6px; text-align: center; }
+
+.decouple { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 16px; }
+.decouple .card h3 { display: flex; align-items: center; gap: 8px; }
+.decouple .num { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; color: #fff; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.panel h3 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+.panel .cap { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 4px 0 8px; }
+.panel .foot-note { margin-top: auto; font-size: 14px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 8px; }
+
+table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+table.cmp th, table.cmp td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.cmp tr:last-child td { border-bottom: 0; }
+table.cmp th { background: var(--surface-2); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+table.cmp td:first-child { font-weight: 600; white-space: nowrap; }
+table.cmp td.k { color: var(--accent); font-weight: 600; }
+
+.quote { font-size: 28px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; margin: 0 0 18px; }
+.quote em { font-style: normal; color: var(--accent); }
+.event { font-family: var(--mono); font-size: 14px; line-height: 1.75; }
+.event .f { color: var(--muted); display: inline-block; width: 92px; }
+.event .v { color: var(--text); }
+.usecases { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.usecases span { font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
+
+.legend5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 12px; }
+.legend5 .card { padding: 12px 14px; border-top: 4px solid var(--accent); }
+.legend5 .card h3 { font-size: 15px; }
+.legend5 .card p { font-size: 13.5px; }
+.cards4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+.cards4 .card { padding: 12px 14px; }
+.cards4 .card p { font-size: 14px; color: var(--text); }
+.cards4 .card p b { color: var(--accent); }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.rule { display: flex; gap: 12px; align-items: flex-start; }
+.rule .ico { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 15px; }
+.rule h3 { margin: 0 0 2px; font-size: 16px; }
+.rule p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
+
+.term {
+  background: #0d1117; color: #d6deeb; border-radius: 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+  padding: 12px 14px; border: 1px solid #2a3240; white-space: pre; overflow: hidden;
+}
+.term .bar { display: flex; gap: 6px; margin: -2px 0 8px; }
+.term .bar i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+.term .bar i:nth-child(2) { background: #febc2e; } .term .bar i:nth-child(3) { background: #28c840; }
+.term .c { color: #7d8799; } .term .p { color: #7fd1a7; } .term .h { color: #82aaff; } .term .y { color: #ffcb6b; }
+.baseline { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.baseline div { text-align: center; background: var(--surface-2); border-radius: 10px; padding: 8px 4px; }
+.baseline b { display: block; font-size: 24px; color: var(--accent); }
+.baseline span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+.timeline { display: grid; grid-template-columns: repeat(6, 1fr); position: relative; margin-top: 14px; }
+.timeline::before { content: ""; position: absolute; left: 8%; right: 8%; top: 13px; height: 3px; background: linear-gradient(90deg, var(--muted), var(--accent)); border-radius: 2px; }
+.timeline .ev { text-align: center; position: relative; font-size: 13.5px; line-height: 1.35; padding: 0 6px; }
+.timeline .ev::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--slide); border: 3px solid var(--accent); margin: 5px auto 8px; }
+.timeline .ev.key::before { background: var(--accent); }
+.timeline .ev b { display: block; font-size: 16px; }
+.timeline .ev span { color: var(--muted); }
+
+.labs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+.labs .card { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+.labs .n { flex: none; font-weight: 800; font-size: 22px; color: var(--accent); line-height: 1; }
+
+.recap { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; }
+.take { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
+.take .card { padding: 12px 14px; }
+.take .card h3 { font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+.take .card h3 i { font-style: normal; color: var(--accent); font-weight: 800; }
+.take .card p { font-size: 13.5px; }
+.quiz { display: flex; flex-direction: column; gap: 10px; }
+.q { position: relative; padding-right: 110px !important; cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; font-size: 15px; transition: border-color .2s; }
+.q:hover { border-color: var(--accent); }
+.q .a { display: none; margin-top: 6px; color: var(--ok); font-size: 14px; font-weight: 500; }
+.q.open .a { display: block; }
+.q .hint { color: var(--muted); font-size: 12px; position: absolute; right: 14px; top: 13px; }
+.q.open .hint { display: none; }
+.next { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: 14px; background: var(--accent); color: #fff; }
+.next b { font-size: 18px; }
+
+/* ---------- Chrome: controls, progress, notes ---------- */
+.progress { position: fixed; left: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--p0), var(--p3)); transition: width .3s; z-index: 5; }
+.controls { position: fixed; right: 16px; top: 12px; display: flex; gap: 6px; z-index: 5; }
+.controls button {
+  font: 600 13px var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; cursor: pointer; opacity: .75;
+}
+.controls button:hover { opacity: 1; border-color: var(--accent); }
+.notes-panel {
+  position: fixed; left: 16px; right: 16px; bottom: 16px; max-height: 32vh; overflow: auto; z-index: 6; display: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; font-size: 15px; line-height: 1.5;
+  box-shadow: 0 10px 40px rgba(0,0,0,.25);
+}
+.notes-panel.show { display: block; }
+.notes-panel h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
+aside.notes { display: none; }
+
+/* ---------- Print: one slide per page ---------- */
+@page { size: 1280px 720px; margin: 0; }
+@media print {
+  body { overflow: visible; background: none; }
+  .viewport { position: static; display: block; }
+  .deck { transform: none !important; width: 1280px; height: auto; }
+  .slide { position: relative; opacity: 1; visibility: visible; transform: none; height: 720px; border-radius: 0; box-shadow: none; break-after: page; transition: none; }
+  .controls, .progress, .notes-panel { display: none !important; }
+  .q .a { display: block; } .q .hint { display: none; }
+}
+
+/* ---------- Shared extras (carried forward from the reference decks) ---------- */
+.title-grid .kicker { letter-spacing: .09em; white-space: nowrap; }
+svg .badbox { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.6; }
+.term.sm { font-size: 12px; line-height: 1.55; }
+.term .b { color: #ef7070; } .term .a { color: #c3a6ff; }
+.term { font-variant-ligatures: none; }
+table.cmp.tight { font-size: 13.5px; }
+table.cmp.tight th, table.cmp.tight td { padding: 7px 11px; }
+table.cmp.tight td:first-child { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+table.cmp.tight.plain td:first-child { font-family: var(--sans); font-size: 13.5px; }
+table.cmp.tight td code { font-size: 12px; }
+.rules2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
+.rules2 .card { padding: 12px 14px; border-left: 4px solid var(--accent); }
+.rules2 .card h3 { font-size: 15px; }
+.rules2 .card p { font-size: 13.5px; }
+svg .thr { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 6 4; fill: none; }
+svg .ln-ok { stroke: var(--ok); stroke-width: 2.2; fill: none; }
+svg .ln-bad { stroke: var(--bad); stroke-width: 2.2; fill: none; }
+/* Off-screen slides are not painted. Animations on them are paused in the script. */
+@media screen {
+  html.deck-ready .slide:not(.active) { content-visibility: hidden; contain-intrinsic-size: 1280px 720px; }
+}
+.slide { transition-duration: .16s, .16s, 0s; transition-delay: 0s, 0s, .16s; }
+
+/* ---------- Module 03 additions ---------- */
+/* Only the classes this module's slides use. Never redefine a shared token or class above. */
+/* Programme map for the 28-hour, 13-module programme: 14 cells in module order (also the teaching order), weighted by hours (half-hour units), four day bands */
+.modmap.m13 { grid-template-columns: 3fr 5fr 5fr 4fr 3fr 4fr 4fr 4fr 4fr 4fr 4fr 4fr 5fr 3fr; gap: 4px; }
+.modmap.m13 .mod { padding: 7px 5px 8px; font-size: 11.5px; line-height: 1.25; min-height: 52px; border-radius: 8px; }
+.modmap.m13 .mod b { font-size: 10.5px; letter-spacing: 0; margin-bottom: 3px; white-space: nowrap; }
+/* Day bands share the module grid, so each band spans exactly its modules */
+.modmap.m13 .band { margin-top: 4px; border-top: 3px solid; padding-top: 6px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.modmap.m13 .band.d1 { grid-column: span 2; } .modmap.m13 .band.d4 { grid-column: span 4; }
+.modmap.m13 .band.d2, .modmap.m13 .band.d3 { grid-column: span 4; }
+.modmap.m13 .band span { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+/* Stretch material: the p5 "awareness / optional" colour */
+.kicker .stretch { color: var(--p5); }
+/* Side-by-side visual + code layouts */
+.split { display: grid; gap: 20px; align-items: start; }
+.split.s560 { grid-template-columns: 560px 1fr; }
+.split.s600 { grid-template-columns: 600px 1fr; }
+.split.s570 { grid-template-columns: 570px 1fr; }
+.term.xs { font-size: 11.5px; line-height: 1.5; }
+.mt14 { margin-top: 14px; }
+svg .code { font-family: var(--mono); font-size: 12px; white-space: pre; }
+svg .mono, svg .code { font-variant-ligatures: none; }
+.term.lg { font-size: 13.5px; line-height: 1.68; }
+svg .code.s { font-size: 11.5px; }
+/* Four lab cards, the fourth an optional extension */
+.labs.l4 { grid-template-columns: repeat(4, 1fr); }
+.labs.l5 { grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.labs.l5 .card { padding: 10px 12px; }
+.labs.l5 .card p { font-size: 13px; }
+.labs .card h3 .ext { color: var(--p5); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin-left: 4px; }
+.split.s620 { grid-template-columns: 620px 1fr; }
+.callout.mt14 { margin-top: 14px; }
+/* Retrieval sources: one colour per source, used by every funnel and routing diagram (knowledge k4, records k0, live tools k1) */
+svg .src-t { font-size: 12px; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- Shared SVG defs (markers) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted)"/>
+    </marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--accent)"/>
+    </marker>
+  </defs>
+</svg>
+
+<div class="progress" id="progress"></div>
+<div class="viewport"><div class="deck" id="deck">
+
+<!-- ===================== 1. TITLE ===================== -->
+<section class="slide" data-title="Title">
+  <div class="title-grid">
+    <div>
+      <div class="kicker">Generative &amp; Agentic AI App Development · Module 03</div>
+      <h1>Agentic RAG<br><span>route, grade, cite</span></h1>
+      <p class="lede">Make retrieval a tool the agent chooses to call. Route each question to the knowledge base, ticket data or live tools. Grade what comes back and re-query when it is weak. Answer with a source for every claim.</p>
+      <div class="chips">
+        <span class="pill">Advanced · core + stretch</span>
+        <span class="pill">6 topics · 4 labs</span>
+        <span class="pill">Google ADK 2.x · LangGraph · pgvector</span>
+      </div>
+    </div>
+    <svg viewBox="0 0 580 380" role="img" aria-label="The evidence funnel. The question 'Is the payments outage related to last night's change?' fans out to three sources: the knowledge base, ticket and change records, and live tools. Evidence from all three falls through a funnel of filter, hybrid search, re-rank and grade. A lookalike chunk about identity-svc is rejected at the grade step. The answer that comes out cites the DEP-8812 change record, the payments-api runbook and a live diagnostic.">
+      <g id="title-anim"></g>
+    </svg>
+  </div>
+  <aside class="notes">Welcome to Day 2. Yesterday ended with a Service Desk Agent that has a context policy and long-term memory. In Module 02 its runbook search was the select technique, but a crude one: keyword overlap on one service's runbook. Today retrieval becomes a tool the agent decides how to use. Point at the animation: one war-room question, three kinds of source, and a funnel that narrows candidates down to evidence. Notice the identity-svc lookalike rejected at the grade step, and that every line of the answer carries a source. Question for the room: when your current RAG system gives a wrong answer, can you tell whether retrieval or generation failed?</aside>
+</section>
+
+<!-- ===================== 2. AGENDA ===================== -->
+<section class="slide" data-title="Agenda">
+  <div class="kicker">Today's route</div>
+  <h2>From “retrieve once” to <span class="hl">an agent that routes, grades and cites</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Agenda as a metro line with 8 stops: retrieval as a tool, hybrid search, hit rate and MRR, query planning, self-correction, knowledge plus live data in LangGraph, the stretch topics, and the hands-on labs">
+      <path id="metro" d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; opacity: .25"/>
+      <path d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; stroke-dasharray: 1 22"/>
+      <circle r="9" class="d2"><animateMotion dur="8s" repeatCount="indefinite"><mpath href="#metro"/></animateMotion></circle>
+      <g id="stops"></g>
+    </svg>
+    <div style="margin-top:6px">
+      <div class="kicker" style="color:var(--muted)">Where Module 03 sits in the 28-hour programme</div>
+      <!-- Add " now" to exactly one .mod: the current module. Day bands sit in the same grid. -->
+      <div class="modmap m13">
+        <div class="mod"><b>M01 · 1.5 h</b>Agents</div>
+        <div class="mod"><b>M02 · 2.5 h</b>Context &amp; memory</div>
+        <div class="mod now"><b>M03 · 2.5 h</b>Agentic RAG</div>
+        <div class="mod"><b>M04 · 2 h</b>Durable workflows</div>
+        <div class="mod"><b>M05 · 1.5 h</b>MCP basics</div>
+        <div class="mod"><b>M06 · 2 h</b>Custom MCP</div>
+        <div class="mod"><b>M07 · 2 h</b>Fine-tuning</div>
+        <div class="mod"><b>M08 · 2 h</b>Specialists</div>
+        <div class="mod"><b>M09 · 2 h</b>Multi-agent</div>
+        <div class="mod"><b>M10 · 2 h</b>Evaluation</div>
+        <div class="mod"><b>M11 · 2 h</b>Security</div>
+        <div class="mod"><b>M12 · 2 h</b>Observability</div>
+        <div class="mod"><b>M13 · 2.5 h</b>Deploy</div>
+        <div class="mod"><b>W/FR · 1.5 h</b>Wrap-up</div>
+        <div class="band d1" style="border-color:var(--p0);color:var(--p0)">Day 1 · 4 h<span>Agents, context &amp; memory</span></div>
+        <div class="band d2" style="border-color:var(--p5);color:var(--p5)">Day 2 · 8 h<span>Knowledge, workflows &amp; MCP</span></div>
+        <div class="band d3" style="border-color:var(--p3);color:var(--p3)">Day 3 · 8 h<span>Tuning, specialists &amp; evaluation</span></div>
+        <div class="band d4" style="border-color:var(--p1);color:var(--p1)">Day 4 · 8 h<span>Secure, operate &amp; ship</span></div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Walk the route. Stop one changes who decides about retrieval: the agent, not a fixed chain. Stops two and three are retrieval quality, the fast recap: hybrid search, filters and re-ranking, then hit rate and MRR to measure them. Stops four and five are the agentic part: plan and route the query, then grade, re-query and verify. Stop six combines documents with live data, with sources for both, and shows the same loop as an explicit LangGraph graph. The stretch stop is adaptive RAG and parent-document retrieval. Labs take about two-thirds of the 150 minutes. Carry-forward: Module 04, next on today's plan, rebuilds this flow as a durable LangGraph graph, and Module 10 scores it with the evaluation harness. Question: which stop do you think fixes the most wrong answers?</aside>
+</section>
+
+<!-- ===================== 3. CHAIN VS AGENT ===================== -->
+<section class="slide" data-title="Chain vs agentic RAG">
+  <div class="kicker">Topic 1 · From RAG chain to agentic RAG</div>
+  <h2>A RAG chain retrieves once; <span class="hl">an agent decides when and where</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 252" role="img" aria-label="Top lane, a RAG chain: the question is embedded, the top five chunks from one vector index are pasted into the prompt, and the model answers. It runs exactly once, so a lookalike chunk about identity-svc leads to a confident wrong answer. Bottom lane, agentic RAG: the agent decides whether to search, chooses between the knowledge base, ticket and change records and live tools, looks at what came back, searches again if the evidence is weak, and answers with sources.">
+      <g id="s3"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th></th><th>RAG chain</th><th>Agentic RAG</th></tr>
+      <tr><td>Who decides to retrieve</td><td>The pipeline, on every request</td><td>The model, through a tool call, only when the question needs it</td></tr>
+      <tr><td>Sources and passes</td><td>One index, one pass, fixed top k</td><td>Several sources, as many passes as the evidence needs, within a cap</td></tr>
+      <tr><td>When retrieval misses</td><td>The model answers from whatever came back</td><td>Grade, rewrite the query and search again, or say the evidence is missing</td></tr>
+      <tr><td>Cost and latency</td><td>Low and predictable: one search, one call</td><td>Higher and variable: budget the loop and measure it per answer</td></tr>
+    </table>
+  </div>
+  <aside class="notes">The RAG chain is a fixed pipeline: embed, search, stuff, generate. It is the right design when every question needs the same single lookup, which is Module 01's "lightest design" rule again. It breaks on questions like today's, which need evidence from several systems and some judgement about whether that evidence is relevant. In the top lane, a vector search with no filter returns INC-1990, a restart loop on identity-svc that also mentions a cache warming up, and the chain answers confidently from it. Agentic RAG moves the decisions into the loop you built in Module 01: retrieval becomes a tool call, and the model sees the results before it decides what to do next. Question: which of your current RAG questions really need more than one lookup?</aside>
+</section>
+
+<!-- ===================== 4. RETRIEVAL AS A TOOL ===================== -->
+<section class="slide" data-title="Retrieval as a tool">
+  <div class="kicker">Topic 1 · From RAG chain to agentic RAG</div>
+  <h2>Retrieval as a tool: <span class="hl">the docstring is the routing contract</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 390" role="img" aria-label="Three steps of one tool call. First, what the model sees: the function declaration for search_knowledge, with its description and parameters, where query is required and service and kind are optional enums. Second, what the model sends: a function call with query 'readiness probe timeout after deploy', service payments-api and kind runbook. Third, what comes back: results that each carry a source and a section, such as the payments-api runbook section on readiness and startup probes and KB-0207.">
+      <g id="s4"></g>
+    </svg>
+    <div class="term sm"><div class="bar"><i></i><i></i><i></i></div><span class="h">def</span> <span class="a">search_knowledge</span>(
+    query: str,
+    service: Literal[<span class="y">"payments-api"</span>, <span class="y">"orders-api"</span>,
+                     <span class="y">"identity-svc"</span>] | <span class="h">None</span> = <span class="h">None</span>,
+    kind: Literal[<span class="y">"runbook"</span>, <span class="y">"kb_article"</span>,
+                  <span class="y">"postmortem"</span>] | <span class="h">None</span> = <span class="h">None</span>) -&gt; dict:
+    <span class="p">"""Search runbooks, KB articles and post-mortems
+    by meaning and keywords. Use for known errors,
+    fixes and procedures. Not for recent changes
+    (search_changes) or current health (run_diagnostic)."""</span>
+    hits = hybrid_search(query, service, kind, k=5)  <span class="c"># slide 5</span>
+    <span class="h">return</span> {<span class="y">"results"</span>: [{<span class="y">"source"</span>: h.doc_id,
+        <span class="y">"section"</span>: h.section, <span class="y">"text"</span>: h.text} <span class="h">for</span> h <span class="h">in</span> hits]}
+
+root_agent = <span class="a">Agent</span>(
+    name=<span class="y">"service_desk_agent"</span>, model=<span class="y">"gemini-3.5-flash"</span>,
+    instruction=RAG_POLICY,   <span class="c"># when to search, how to cite</span>
+    tools=[search_knowledge, search_changes,
+           search_tickets, run_diagnostic])</div>
+  </div>
+  <aside class="notes">Mechanism first. ADK turns the function into a declaration: the docstring becomes the description, the type hints become a JSON schema, and Literal values become enums. Verified on ADK 2.15: only query is required, and service and kind become optional enums. The model reads that contract on every call, so the docstring decides routing: say what the tool is for, and also what it is not for and which tool to use instead. Enums are input validation at a trust boundary, as in Module 01's stretch, and returning a source with every chunk is what makes citations possible later. search_tickets and run_diagnostic are Module 01's tools. search_changes and the pre-built knowledge base's search function are this module's additions; take the exact names from the lab toolkit. Question: what would the model do with a tool described only as "search"?</aside>
+</section>
+
+<!-- ===================== 5. HYBRID SEARCH ===================== -->
+<section class="slide" data-title="Hybrid search">
+  <div class="kicker">Topic 2 · Retrieval quality: hybrid search, re-ranking, metadata filters</div>
+  <h2>Hybrid search: <span class="hl">keywords catch IDs, vectors catch meaning</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 396" role="img" aria-label="The retrieval funnel, top to bottom. All chunks of runbooks, KB articles and post-mortems. A metadata filter keeps only service payments-api, dropping the identity-svc lookalike. Two rankings run side by side: keyword full-text search, which catches the exact ID DEP-8812, and vector search, which catches the paraphrase 'pods never become Ready'. Reciprocal rank fusion merges them into the top 20. A semantic re-ranker reorders those and keeps 5, which go to the agent with their sources.">
+      <g id="s5"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c">-- hybrid_search(): two rankings in one round trip, then fused</span>
+<span class="h">WITH</span> kw <span class="h">AS</span> (                             <span class="c">-- IDs, error strings</span>
+  <span class="h">SELECT</span> id, row_number() <span class="h">OVER</span> (<span class="h">ORDER BY</span> ts_rank_cd(tsv, q) <span class="h">DESC</span>) <span class="h">AS</span> r
+  <span class="h">FROM</span> chunks, websearch_to_tsquery(<span class="y">'english'</span>, %(text)s) q
+  <span class="h">WHERE</span> tsv @@ q <span class="h">AND</span> service = %(service)s
+  <span class="h">ORDER BY</span> r <span class="h">LIMIT</span> 40),
+vec <span class="h">AS</span> (                                 <span class="c">-- meaning, paraphrase</span>
+  <span class="h">SELECT</span> id, row_number() <span class="h">OVER</span> (<span class="h">ORDER BY</span> embedding <span class="a">&lt;=&gt;</span> %(qvec)s) <span class="h">AS</span> r
+  <span class="h">FROM</span> chunks <span class="h">WHERE</span> service = %(service)s
+  <span class="h">ORDER BY</span> embedding <span class="a">&lt;=&gt;</span> %(qvec)s <span class="h">LIMIT</span> 40)
+<span class="h">SELECT</span> id, coalesce(%(w_kw)s::float / (60 + kw.r), 0)
+         + coalesce(%(w_vec)s::float / (60 + vec.r), 0) <span class="h">AS</span> score
+<span class="h">FROM</span> kw <span class="h">FULL JOIN</span> vec <span class="h">USING</span> (id)         <span class="c">-- reciprocal rank fusion</span>
+<span class="h">ORDER BY</span> score <span class="h">DESC LIMIT</span> 20;            <span class="c">-- then re-rank 20 → 5</span>
+
+<span class="c"># qvec: gemini-embedding-001, task_type="RETRIEVAL_QUERY",</span>
+<span class="c">#   output_dimensionality=768: HNSW indexes vector ≤ 2,000 dims</span>
+<span class="c"># re-rank: Agent Search ranking API, semantic-ranker-default@latest</span></div>
+  </div>
+  <aside class="notes">Fast recap, so spend your time on the failure modes. Embeddings know that "pods never become Ready" means a readiness failure, but an ID such as DEP-8812 means nothing to them. Full-text search is the opposite. Reciprocal rank fusion (Cormack and colleagues, 2009) adds w / (60 + rank) from each list, so it needs no score calibration, and the weights are what the extension lab tunes. Tested on Postgres with pgvector: the cast to float matters, because integer weights make every score zero. Two production traps. First, gemini-embedding-001 returns 3,072 dimensions by default, and pgvector's HNSW index takes at most 2,000 for vector (4,000 for halfvec), so set output_dimensionality or use halfvec. Second, an approximate index applies the WHERE filter after the scan, so a selective filter can return too few rows; pgvector 0.8 adds iterative index scans for this. The re-ranker scores each query–chunk pair, from 0 to 1, and Google's docs now file it under Agent Search. Question: which of your queries are mostly IDs?</aside>
+</section>
+
+<!-- ===================== 6. HIT RATE AND MRR ===================== -->
+<section class="slide" data-title="Hit rate and MRR">
+  <div class="kicker">Topic 2 · <span class="stretch">Fast recap</span> · Hit rate and MRR</div>
+  <h2>Hit rate and MRR: <span class="hl">score the retriever first</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Five benchmark questions, each with its top five retrieved chunks. The first relevant chunk is at rank 1 for question 1, rank 3 for question 2, missing from the top five for question 3, rank 2 for question 4 and rank 1 for question 5. Reciprocal ranks are 1, one third, 0, one half and 1. Hit rate at 5 is 4 out of 5, 0.80. MRR is the mean of the reciprocal ranks, 0.57.">
+      <g id="s6"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Metric</th><th>Definition</th><th>Answers</th><th>Moves when you change</th></tr>
+      <tr><td>Hit rate@k</td><td>Share of questions with at least one relevant chunk in the top k</td><td>Did we find it at all?</td><td>Filters, hybrid search, query rewriting, chunking</td></tr>
+      <tr><td>MRR</td><td>Mean of 1 / rank of the first relevant chunk (0 if missed)</td><td>How high did it come?</td><td>Re-ranking, fusion weights</td></tr>
+      <tr><td>Answer quality</td><td>Benchmark verdict on the final answer</td><td>Did the model use it?</td><td>Grading, verification, the prompt</td></tr>
+    </table>
+  </div>
+  <aside class="notes">A fast recap for this group, but it is what makes the rest of the day measurable. To compute it, label which chunk IDs answer each benchmark question once, then every retrieval change gets two numbers in seconds, without a model call. Hit rate tells you whether the right chunk was found at all, and MRR tells you how high it came, which matters because Module 02 showed that the middle of the context is read worst. The sample is illustrative, not the lab's numbers. The rule: fix hit rate with recall levers, fix MRR with ranking levers, and only then tune the prompt. Question: if hit rate@5 is 0.9 and MRR is 0.3, which lever do you reach for?</aside>
+</section>
+
+<!-- ===================== 7. QUERY REWRITING ===================== -->
+<section class="slide" data-title="Query rewriting">
+  <div class="kicker">Topic 3 · Query planning: rewriting and routing</div>
+  <h2>Rewrite first: <span class="hl">turn shorthand into queries a retriever can match</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 246" role="img" aria-label="The raw question 'is the payments thing related to last night's change??' goes to a query planner. The planner resolves references (payments becomes payments-api, last night becomes since 18:00 yesterday) and splits the question into three sub-queries: changes to payments-api since 18:00 yesterday, known causes of readiness probe failures after a deploy on payments-api, and the current health of payments-api.">
+      <g id="s7"></g>
+    </svg>
+    <div class="cards4">
+      <div class="card"><h3>Resolve</h3><p>Expand references: <b>“payments”</b> → payments-api, <b>“last night”</b> → a timestamp.</p></div>
+      <div class="card"><h3>Constrain</h3><p>Pull out filters: <b>service</b>, <b>time window</b>, <b>doc kind</b>. Filters are exact; embeddings are not.</p></div>
+      <div class="card"><h3>Decompose</h3><p>Split a compound question into <b>sub-queries</b> that one source each can answer.</p></div>
+      <div class="card"><h3>Expand</h3><p>Add symptoms and synonyms, or search with several phrasings and <b>fuse</b> the results.</p></div>
+    </div>
+  </div>
+  <aside class="notes">Users write for colleagues, not for retrievers. "The payments thing" and "last night" mean something to the war room and nothing to an index. The planner is one structured model call that returns sub-queries and filters, as typed fields rather than free text. Resolve and constrain are cheap wins: a service and a time window as exact filters beat any amount of embedding cleverness. Decompose matters because one compound query matches none of the three sources well. Expand covers multi-query search and hypothetical-answer embedding (HyDE), and costs extra calls, so measure it. Question: what shorthand does your team use that a retriever would never match?</aside>
+</section>
+
+<!-- ===================== 8. ROUTING ===================== -->
+<section class="slide" data-title="Source routing">
+  <div class="kicker">Topic 3 · Query planning: rewriting and routing</div>
+  <h2>Route each sub-query to <span class="hl">the source that can actually answer it</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 246" role="img" aria-label="A router sends each sub-query down one of three lanes. The change sub-query goes to ticket and change records, queried with exact filters on service and time, and returns change record DEP-8812. The known-causes sub-query goes to the knowledge base, queried with hybrid search, and returns the runbook section on readiness and startup probes and KB-0207. The current-health sub-query goes to a live tool, run_diagnostic, and returns that the probe times out after 30 seconds while start-up takes 41 seconds. A crossed-out path shows the anti-pattern: vector search over change records for 'last night', which has no notion of time.">
+      <g id="s8"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Source</th><th>Retrieve with</th><th>Good for</th><th>Fresh as of</th></tr>
+      <tr><td>Knowledge base</td><td>Hybrid search + filters (pgvector)</td><td>Why it happens, known fixes, procedures</td><td>The document's last update</td></tr>
+      <tr><td>Ticket and change records</td><td>Structured query: service, time, status</td><td>What changed, when, and what happened before</td><td>The record's last write</td></tr>
+      <tr><td>Live tools</td><td>An API call: <code>run_diagnostic</code>, service status</td><td>What is true right now</td><td>The moment of the call</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Routing is the agentic part of query planning. Each source has a native query language, and the router's job is to use it rather than flatten everything into one vector index. "What changed last night" is a filter on time and service; embeddings have no notion of "after 18:00", so the crossed-out path returns plausible but wrong changes. In ADK the router is usually the model itself choosing between tools by their docstrings, which is why slide 4's "not for" sentences matter. For high-stakes routes, make the router an explicit step with a structured output and log its decision. Question: which of your data sources is currently embedded when it should be queried?</aside>
+</section>
+
+<!-- ===================== 9. GRADING ===================== -->
+<section class="slide" data-title="Grade and re-query">
+  <div class="kicker">Topic 4 · Self-correcting retrieval</div>
+  <h2>Grade every chunk; <span class="hl">re-query when too little survives</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 262" role="img" aria-label="Five retrieved chunks go to a grader, a cheap structured model call that returns relevant yes or no for each. The payments-api runbook section on readiness and startup probes and KB-0207 pass. INC-1990, a restart loop on identity-svc, fails as the wrong service. The runbook's database connections section fails as off-topic, and KB-0193 on ImagePullBackOff fails as a different symptom. A decision asks whether any chunk passed. If yes, the agent answers. If no, the question is rewritten and searched again, at most twice; after that the agent says the evidence is missing.">
+      <g id="s9"></g>
+    </svg>
+    <div class="callout warn mt14"><span class="big">!</span><div><b>Common trap:</b> an unbounded re-query loop. On a question the corpus cannot answer, it never stops. Keep a rewrite counter in state, cap it (here at 2), and when the cap is hit, answer “not enough evidence” with what was searched.</div></div>
+  </div>
+  <aside class="notes">This is corrective RAG (Yan and colleagues, 2024) in its simplest form: grade, then decide. The grader makes one batched call per search and answers one narrow question per chunk, "does this help answer the question, yes or no", with structured output, so its result is a value you can branch on, not prose. In the lab it runs in an after_tool_callback, so the model never sees what it drops. Use a small, fast model, because it runs on every search. Dropped chunks are also a context-engineering win from Module 02: they never reach the answer's window. Notice the reasons: wrong service, off-topic and different symptom are exactly what a metadata filter or a better query would have avoided, so log them, because they tell you which retrieval lever to pull next. Question: what should the agent say when the cap is hit?</aside>
+</section>
+
+<!-- ===================== 10. VERIFY ===================== -->
+<section class="slide" data-title="Answer verification">
+  <div class="kicker">Topic 4 · Self-correcting retrieval</div>
+  <h2>Verify the answer: <span class="hl">every claim must point to its evidence</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 236" role="img" aria-label="A draft answer has four claims. Claim 1, DEP-8812 added a cache warm-up of about 35 seconds, is supported by the DEP-8812 change record. Claim 2, the readiness probe times out after 30 seconds while start-up takes 41, is supported by a live diagnostic. Claim 3, the same fix resolved INC-1990, is unsupported, because INC-1990 is an identity-svc incident with a different cause, so it is removed. Claim 4, add a startupProbe or raise the probe timeout, is supported by KB-0207. Three of four claims are supported; the answer is returned without claim 3.">
+      <g id="s10"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Check</th><th>Question it asks</th><th>On failure</th></tr>
+      <tr><td>Grounded</td><td>Is each claim supported by the evidence it cites?</td><td>Remove the claim or mark it as unverified</td></tr>
+      <tr><td>Complete</td><td>Does the answer cover every sub-question from the plan?</td><td>Re-query the source that was missed</td></tr>
+      <tr><td>Consistent</td><td>Do the sources disagree?</td><td>Prefer live data for current state, and say that the sources conflict</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Grading checks the input to the answer; verification checks the output. The pattern is Self-RAG's idea (Asai and colleagues, 2023) reduced to a production step: split the draft into claims, check each one against the chunk it cites, and act on the verdicts. The INC-1990 claim is the classic failure: the chunk was in the context, so the model connected it, but it is a different service with a different cause. The lab's self-check is the cheap half: citation_problems is deterministic and free, catching citation numbers and IDs that match no evidence. Claim-level support, as drawn here, needs the check grounding API or an LLM judge: one more call per answer, so turn it on where a wrong answer is expensive, such as incident root cause, and measure its cost in Module 12. Question: would you rather return a shorter correct answer, or a longer one with one unverified claim?</aside>
+</section>
+
+<!-- ===================== 11. SOURCES FOR BOTH ===================== -->
+<section class="slide" data-title="Knowledge plus live data">
+  <div class="kicker">Topic 5 · Combining knowledge and live data, with sources for both</div>
+  <h2>Every source needs a citation: <span class="hl">ID and section, or tool and time</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 252" role="img" aria-label="The final answer, 'Yes. Last night's change DEP-8812 added a cache warm-up of about 35 seconds to start-up. The readiness probe times out after 30 seconds and start-up now takes 41, so new pods never become Ready. Add a startupProbe or raise the probe timeout, then redeploy.' Each sentence carries numbered citations. The source list shows four kinds: change record DEP-8812 for payments-api; run_diagnostic for payments-api with check config, fetched at 09:02; the payments-api runbook section 'Readiness and startup probes'; and KB-0207, readiness probe timeouts on cold start. A timeline shows the documents were last updated weeks ago, the change was last night, and the diagnostic is from now.">
+      <g id="s11"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Evidence</th><th>Carry with every result</th><th>Rule</th></tr>
+      <tr><td>Document chunk</td><td>Doc ID, section, version or last-updated date</td><td>Explains why and how to fix; may be out of date</td></tr>
+      <tr><td>Record</td><td>Record ID, service, timestamp</td><td>Says what happened and when</td></tr>
+      <tr><td>Live tool result</td><td>Tool name, arguments, time of the call</td><td>Wins on current state; re-fetch rather than reuse an old result</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Most RAG systems cite documents and forget the rest. The answer here rests on three kinds of evidence with different shelf lives: a runbook last edited weeks ago, a change record from last night, and a diagnostic from now. Citing a live result means recording the tool, its arguments and the time of the call, so a reader can re-run it. Make the tools return those fields, as search_knowledge did on slide 4, and the model only has to copy them. When sources disagree about the present, live data wins, but say so in the answer instead of silently picking one. Question: if this answer is read tomorrow, which citation is already stale?</aside>
+</section>
+
+<!-- ===================== 12. LANGGRAPH ===================== -->
+<section class="slide" data-title="Agentic RAG in LangGraph">
+  <div class="kicker">Topic 5 · Stateful agentic RAG in LangGraph</div>
+  <h2>LangGraph makes <span class="hl">the retrieve–grade–rewrite loop explicit</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 396" role="img" aria-label="A LangGraph state graph. START leads to generate_query_or_respond, where Gemini either answers or calls a tool. tools_condition routes tool calls to retrieve, a ToolNode with the three retrieval tools, and otherwise goes to END. After retrieve, grade_documents routes to generate_answer if the evidence is relevant or the rewrite cap is reached, and to rewrite_question otherwise. rewrite_question increments the rewrite counter and loops back. generate_answer goes to END. A side panel shows the state: messages plus rewrites, checkpointed per thread ID, here INC-2041.">
+      <g id="s12"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="h">from</span> langgraph.graph <span class="h">import</span> StateGraph, MessagesState, START, END
+<span class="h">from</span> langgraph.prebuilt <span class="h">import</span> ToolNode, tools_condition
+<span class="h">from</span> langgraph.checkpoint.memory <span class="h">import</span> InMemorySaver
+
+<span class="h">class</span> <span class="a">RagState</span>(MessagesState):
+    rewrites: int                          <span class="c"># bounds the loop</span>
+
+<span class="h">def</span> <span class="a">grade_documents</span>(state) -&gt; Literal[<span class="y">"generate_answer"</span>,
+                                      <span class="y">"rewrite_question"</span>]:
+    grade = grader.invoke(grade_prompt(state))  <span class="c"># structured yes/no</span>
+    <span class="h">if</span> grade.relevant == <span class="y">"yes"</span> <span class="h">or</span> state.get(<span class="y">"rewrites"</span>, 0) &gt;= 2:
+        <span class="h">return</span> <span class="y">"generate_answer"</span>
+    <span class="h">return</span> <span class="y">"rewrite_question"</span>
+
+g = <span class="a">StateGraph</span>(RagState)
+g.add_node(generate_query_or_respond)     <span class="c"># Gemini + bind_tools</span>
+g.add_node(<span class="y">"retrieve"</span>, <span class="a">ToolNode</span>([search_knowledge,
+                                 search_changes, run_diagnostic]))
+g.add_node(rewrite_question)              <span class="c"># rewrites += 1</span>
+g.add_node(generate_answer)
+g.add_edge(START, <span class="y">"generate_query_or_respond"</span>)
+g.add_conditional_edges(<span class="y">"generate_query_or_respond"</span>,
+    tools_condition, {<span class="y">"tools"</span>: <span class="y">"retrieve"</span>, END: END})
+g.add_conditional_edges(<span class="y">"retrieve"</span>, grade_documents)
+g.add_edge(<span class="y">"rewrite_question"</span>, <span class="y">"generate_query_or_respond"</span>)
+g.add_edge(<span class="y">"generate_answer"</span>, END)
+graph = g.compile(checkpointer=<span class="a">InMemorySaver</span>())
+graph.invoke(inputs, {<span class="y">"configurable"</span>: {<span class="y">"thread_id"</span>: <span class="y">"INC-2041"</span>}})</div>
+  </div>
+  <aside class="notes">Same loop as the ADK agent, but now the control flow is code you can read, test and draw. Verified on LangGraph 1.2 with a scripted model: tools_condition sends tool calls to the ToolNode, grade_documents chooses the next node by returning its name, and the rewrite counter in state stops the loop after two rewrites. The shape follows LangGraph's own agentic RAG tutorial, plus that counter. The model is ChatGoogleGenerativeAI from langchain-google-genai, and the grader is the same model with with_structured_output. The checkpointer makes the graph stateful: the thread for INC-2041 keeps its messages and counter between turns. InMemorySaver is the lab default, and Module 04 swaps in Postgres so the graph survives a restart. The lab's rag_graph.py (guide section 6.3) is the explicit-planner variant of the same loop: a plan node with structured output, Send fan-out to knowledge, changes and live nodes, a grade node, and a verify node that loops back to generate once. Lab 03 Part 7 runs it on two turns of thread INC-2041. Question: when would you choose this graph over the ADK agent from slide 4?</aside>
+</section>
+
+<!-- ===================== 13. ADAPTIVE RAG ===================== -->
+<section class="slide" data-title="Adaptive RAG">
+  <div class="kicker">Topic 6 · <span class="stretch">Stretch</span> · Adaptive RAG</div>
+  <h2>Adaptive RAG: <span class="hl">match the retrieval effort to the question</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="A complexity router sends questions down three routes. No retrieval: 'What does P2 mean?' is answered from the instruction in one model call. Single shot: 'Which KB article covers ImagePullBackOff?' takes one search and one answer. Multi-step: 'Is the payments outage related to last night's change?' takes planning, three sources, grading and verification. Bars to the right show model calls and latency rising from route to route; they are illustrative.">
+      <g id="s13"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Route</th><th>Signal</th><th>Risk if misrouted</th></tr>
+      <tr><td>No retrieval</td><td>Definitions and policy already in the instruction</td><td>Too low: an ungrounded answer with no sources</td></tr>
+      <tr><td>Single shot</td><td>One entity, one source, a lookup question</td><td>Too low: misses the second source the answer needed</td></tr>
+      <tr><td>Multi-step</td><td>Compound, causal or time-bound questions</td><td>Too high: correct, but slow and costly for an easy question</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Stretch material: compress to three minutes if the room is behind. Adaptive RAG (Jeong and colleagues, 2024) adds a cheap classifier in front of the pipeline that predicts how much retrieval a question needs. That turns the cost of slides 7 to 10 into something you pay only when the question needs it. The bars are illustrative; measure your own split on the benchmark. Train or prompt the classifier on your benchmark questions, and log its decisions, because a misroute in the too-low direction looks like a confident answer with no sources. Question: what share of your users' questions would really need the multi-step route?</aside>
+</section>
+
+<!-- ===================== 14. PARENT DOCUMENT ===================== -->
+<section class="slide" data-title="Parent-document retrieval">
+  <div class="kicker">Topic 6 · <span class="stretch">Stretch</span> · Parent-document and multi-vector retrieval</div>
+  <h2>Index small, return big: <span class="hl">match pieces, return their parent</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 386" role="img" aria-label="Left, parent-document retrieval: the runbook section 'Readiness and startup probes' is split into small child chunks, each with its own vector. The query matches child chunk 3, and the whole parent section is returned. Right, multi-vector retrieval: one section is represented by several vectors, a summary, hypothetical questions it answers, and its chunks, all pointing to the same section ID. Whichever vector matches, the section is returned once.">
+      <g id="s14"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="h">CREATE TABLE</span> sections (id text <span class="h">PRIMARY KEY</span>,
+  doc_id text, title text, body text);      <span class="c">-- what the model reads</span>
+<span class="h">CREATE TABLE</span> pieces (id bigserial <span class="h">PRIMARY KEY</span>,
+  section_id text <span class="h">REFERENCES</span> sections(id),
+  kind text,              <span class="c">-- 'chunk' | 'summary' | 'question'</span>
+  embedding vector(768)); <span class="c">-- what the search matches</span>
+
+<span class="c">-- search small pieces, return each parent section once</span>
+<span class="h">WITH</span> hits <span class="h">AS</span> (
+  <span class="h">SELECT</span> section_id, embedding <span class="a">&lt;=&gt;</span> %(qvec)s <span class="h">AS</span> d
+  <span class="h">FROM</span> pieces
+  <span class="h">ORDER BY</span> embedding <span class="a">&lt;=&gt;</span> %(qvec)s <span class="h">LIMIT</span> 20)
+<span class="h">SELECT</span> s.id, s.title, s.body
+<span class="h">FROM</span> hits <span class="h">JOIN</span> sections s <span class="h">ON</span> s.id = hits.section_id
+<span class="h">GROUP BY</span> s.id <span class="h">ORDER BY</span> min(hits.d) <span class="h">LIMIT</span> 3;</div>
+  </div>
+  <aside class="notes">Stretch material. Chunk size is a trade-off: small chunks match precisely but lose context, and large chunks keep context but blur the match. Parent-document retrieval avoids choosing, because the search runs over small pieces and the model reads their parent section. Multi-vector retrieval generalises it: give one section several vectors, a summary, the questions it answers and its chunks, so more phrasings can find it. Tested on Postgres with pgvector: the query returns each parent once even when several of its pieces match. Watch the context budget from Module 02: three whole sections can be thousands of tokens, so cap the parent size or return the section around the hit. Question: in your corpus, what is the natural parent, a page, a section or a ticket?</aside>
+</section>
+
+<!-- ===================== 15. HANDS-ON ===================== -->
+<section class="slide" data-title="Hands-on">
+  <div class="kicker">Hands-on · Agentic RAG with source routing</div>
+  <h2>Add retrieval as a tool, <span class="hl">then beat plain RAG on the benchmark</span></h2>
+  <div class="body">
+    <div style="display:grid;grid-template-columns:480px 1fr;gap:20px">
+      <svg viewBox="0 0 480 286" role="img" aria-label="Lab environment. On your lab VM, the Service Desk Agent from Module 02 runs in adk web. It reaches three sources: the pre-built knowledge base on pgvector with runbooks, KB articles and post-mortems; ticket and change records; and live diagnostic tools. It calls Gemini in the programme's cloud project. Every run writes answer quality and sources for plain RAG and agentic RAG on the benchmark set. An extension tunes hybrid weighting and the re-ranker and records hit rate and MRR, and a stretch lab adds figures.">
+        <g id="labenv"></g>
+      </svg>
+      <div class="term sm"><div class="bar"><i></i><i></i><i></i></div><span class="c"># labs/module-03 · runtime companion to this deck</span>
+<span class="c"># 01 · baseline: B01–B15 on the Module 2 agent, Q01–Q05 via a chain</span>
+<span class="p">$</span> python run_benchmark.py --agent memory --label m02
+<span class="c"># 02 · routed tools: fix one docstring, CR-3309 appears</span>
+<span class="c"># 03 · grading + citation self-check → Solution Build</span>
+<span class="p">$</span> python run_rag_benchmark.py
+<span class="c">#    plain RAG 1/5 · agentic RAG 5/5 (offline run)</span>
+<span class="p">$</span> python run_benchmark.py --agent rag --compare outputs/m03_bench_m02.jsonl
+<span class="c"># 04 · extension: weights and the re-ranker</span>
+<span class="p">$</span> python eval_retrieval.py
+<span class="c"># 05 · stretch: parent documents and figures</span>
+<span class="c">#   </span><span class="p">answers ↑</span>   <span class="y">sources ✓</span>   <span class="h">calls: bounded</span></div>
+    </div>
+    <div class="labs l5">
+      <div class="card"><span class="n">01</span><div><h3>Plain RAG baseline</h3><p>Q01–Q05 through one fixed retrieval; the knowledge base, the AND trap, hit rate and MRR.</p></div></div>
+      <div class="card"><span class="n">02</span><div><h3>Route across sources</h3><p>Retrieval tools for knowledge, changes, tickets and live state; the docstring and the clock.</p></div></div>
+      <div class="card"><span class="n">03</span><div><h3>Grade and self-correct</h3><p>Grading step, bounded re-query, citation self-check; beat plain RAG. The Solution Build.</p></div></div>
+      <div class="card"><span class="n">04</span><div><h3>Tune retrieval<span class="ext">extension</span></h3><p>Hybrid weighting and the re-ranker, scored by hit rate and MRR.</p></div></div>
+      <div class="card"><span class="n">05</span><div><h3>Multimodal RAG<span class="ext">stretch</span></h3><p>Parent documents, and figures indexed with several vectors each.</p></div></div>
+    </div>
+  </div>
+  <aside class="notes">The labs are in labs/module-03/, this deck's runtime companion, and every one also runs offline. Before class, confirm that KB_DSN on every VM reaches the pre-built knowledge base (check_env.py prints the chunk count; load_kb.py loads it once), and that the Discovery Engine API is enabled if you will show the ranking API. Lab 01 is the control: record B01–B15 on the Module 2 agent and run plain RAG first, or the comparison in Lab 03 means nothing. In Lab 02, the first routed trace filters change records by service and misses CR-3309; learners fix one docstring line and CR-3309 appears. Lab 03 adds the grading step and the citation self-check, which together are the Solution Build, written up in RETRIEVAL.md; check that B01–B15 shows no regressions. Lab 04 is the extension: weights and the re-ranker, scored by hit rate and MRR. Lab 05 is a stretch for fast finishers: parent documents and figures. If pacing slips, demo Lab 04 from the trainer's screen.</aside>
+</section>
+
+<!-- ===================== 16. RECAP ===================== -->
+<section class="slide" data-title="Recap">
+  <div class="kicker">Wrap-up</div>
+  <h2>Key takeaways, and a quick self-check</h2>
+  <div class="body recap">
+    <div class="take">
+      <div class="card"><h3><i>01</i>Retrieval is a tool</h3><p>The agent decides when, where and how often to search. The docstring is the routing contract.</p></div>
+      <div class="card"><h3><i>02</i>Hybrid beats either alone</h3><p>Keywords catch IDs, vectors catch meaning. Fuse with RRF, filter by metadata, re-rank the top 20.</p></div>
+      <div class="card"><h3><i>03</i>Measure the retriever</h3><p>Hit rate says whether you found it; MRR says how high. Fix retrieval before the prompt.</p></div>
+      <div class="card"><h3><i>04</i>Plan, then route</h3><p>Resolve references, extract filters, split the question, and send each part to the source that can answer it.</p></div>
+      <div class="card"><h3><i>05</i>Grade, re-query, verify</h3><p>Drop irrelevant chunks, re-query within a cap, and check each claim against its evidence.</p></div>
+      <div class="card"><h3><i>06</i>Cite everything</h3><p>Documents need an ID and a section; live data needs the tool, its arguments and the time.</p></div>
+    </div>
+    <div>
+      <div class="quiz">
+        <div class="q"><span class="hint">click to reveal</span>A search for “DEP-8812” finds nothing useful, but “deployment stuck” does. What is missing?<div class="a">Keyword search. An ID carries no meaning for an embedding; hybrid search with full-text ranking catches it.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>Hit rate@5 is 0.9, but MRR is 0.3. What do you change first?<div class="a">Ranking: add or tune the re-ranker and the fusion weights. The right chunk is found, but it comes too low.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>“What changed on payments-api last night?” Which source, and why?<div class="a">Change records, queried with exact filters on service and time. Vector search has no notion of time.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>The grade–rewrite loop never ends on an unanswerable question. What is the fix?<div class="a">A rewrite counter in state with a cap. When it is reached, answer “not enough evidence” and list what was searched.</div></div>
+      </div>
+      <div class="next"><div><div style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85">Next up</div><b>Module 04: Durable workflows with LangGraph</b></div><span style="font-size:26px">→</span></div>
+    </div>
+  </div>
+  <aside class="notes">Run the four questions as a quick poll, and reveal after each show of hands. If question 2 splits the room, go back to slide 6. Next on today's plan is Module 04. It rebuilds this module's flow as a LangGraph graph with a Postgres checkpointer, parallel evidence gathering and an interrupt before escalation, so the graph from slide 12 is the starting point. Then hand over to the labs, and make sure everyone records the Lab 01 plain RAG baseline before changing anything.</aside>
+</section>
+</div></div>
+
+<div class="notes-panel" id="notesPanel"><h4>Speaker notes</h4><div id="notesText"></div></div>
+<div class="controls">
+  <button id="prev" aria-label="Previous slide">←</button>
+  <button id="counter" aria-label="Slide number" disabled style="cursor:default"></button>
+  <button id="next" aria-label="Next slide">→</button>
+  <button id="notesBtn" title="Speaker notes (N)">Notes</button>
+  <button id="themeBtn" title="Toggle theme (T)">Theme</button>
+  <button id="fsBtn" title="Fullscreen (F)">⛶</button>
+</div>
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const txt = (parent, x, y, s, cls, lh = 14) => {
+    const lines = String(s).split("\n");
+    const t = el("text", { x, y: y - ((lines.length - 1) * lh) / 2, class: cls }, parent);
+    lines.forEach((l, i) => el("tspan", { x, dy: i ? lh : 0 }, t, l));
+    return t;
+  };
+  const dot = (parent, cls, path, dur, begin = 0, r = 7) => {
+    const c = el("circle", { r, class: cls }, parent);
+    el("animateMotion", { dur: dur + "s", begin: begin + "s", repeatCount: "indefinite", path }, c);
+    return c;
+  };
+  // A dot that travels a path only between fractions t0..t1 of a shared cycle
+  const seqDot = (parent, cls, path, dur, t0, t1, r = 7) => {
+    const c = el("circle", { r, class: cls, opacity: 0 }, parent);
+    el("animateMotion", { dur: dur + "s", repeatCount: "indefinite", keyPoints: "0;0;1;1", keyTimes: `0;${t0};${t1};1`, calcMode: "linear", path }, c);
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t0};${t1}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, c);
+    return c;
+  };
+  // Show a node from fraction t of the cycle until near the end
+  const appear = (node, t, dur = 8, until = 0.94) =>
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t};${until}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  // Show a node only during one phase of a multi-phase cycle
+  const phase = (node, i, n, dur) => {
+    const vals = Array.from({ length: n }, (_, k) => (k === i ? 1 : 0)).join(";");
+    const kt = Array.from({ length: n }, (_, k) => (k / n).toFixed(4)).join(";");
+    el("animate", { attributeName: "opacity", values: vals, keyTimes: kt, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  };
+
+
+  const R = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 10, class: cls }, p);
+  const T = (p, x, y, s, cls) => el("text", { x, y, class: cls || "t" }, p, s);
+  // Show a node only between fractions a..b of the cycle
+  const win = (node, a, b, dur) => appear(node, a, dur, b);
+  // A box with a bold title and a muted second line, left-aligned or centred
+  const card = (p, x, y, w, h, cls, a, b, mid) => {
+    R(p, x, y, w, h, cls);
+    const tx = mid ? x + w / 2 : x + 14, c = mid ? " mid" : "";
+    T(p, tx, y + h / 2 - (b ? 3 : -5), a, "t" + c);
+    if (b) T(p, tx, y + h / 2 + 15, b, "m" + c);
+  };
+  const sty = (n, s) => { n.setAttribute("style", s); return n; };
+  const head = (p, x, y, s, c = "") => sty(T(p, x, y, s, "m" + c), "font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:11.5px");
+  const cross = (p, x, y) => sty(T(p, x, y, "✕", "t mid bad-t"), "font-size:22px;font-weight:800");
+
+  const badge = (p, x, y, n, cls) => {
+    el("circle", { cx: x, cy: y, r: 13, class: cls }, p);
+    return sty(T(p, x, y + 5, n, "t mid"), "font-size:13px;font-weight:800");
+  };
+  const line = (p, d, cls) => el("path", { d, class: cls }, p);
+
+  const bad = n => sty(n, "fill:var(--bad)");
+  const cells = (p, x, y, n, w, h, gap, clsAt) => {
+    for (let i = 0; i < n; i++) R(p, x + i * (w + gap), y, w, h, clsAt(i)).setAttribute("rx", 3);
+  };
+
+  // A small box with a centred label (mono when asked)
+  const nb = (p, x, y, w, h, cls, label, mono, fs) => {
+    R(p, x, y, w, h, cls);
+    const f = fs || (mono ? 12 : 13);
+    return sty(T(p, x + w / 2, y + h / 2 + f * 0.35, label, mono ? "t mid mono" : "t mid"), `font-size:${f}px`);
+  };
+  const frameRect = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 12, class: cls }, p);
+  // Retrieval sources: one colour per source on every slide (knowledge, records, live tools)
+  const SRC = { kno: "k4", rec: "k0", live: "k1" };
+  const DOT = { kno: "d4", rec: "d0", live: "d1" };
+  // A compact chip with a centred label
+  const chip = (p, x, y, w, h, cls, label, fs = 11.5, mono) => {
+    R(p, x, y, w, h, cls).setAttribute("rx", 6);
+    return sty(T(p, x + w / 2, y + h / 2 + fs * 0.36, label, "t mid" + (mono ? " mono" : "")), `font-size:${fs}px;font-weight:600`);
+  };
+  const tick = (p, x, y, cls = "") => sty(T(p, x, y, "✓", "t mid ok-t" + cls), "font-size:18px;font-weight:800");
+  const small = (p, x, y, s, cls = "m", fs = 12) => sty(T(p, x, y, s, cls), `font-size:${fs}px`);
+  const mono = (p, x, y, s, fs = 12, cls = "t mono") => sty(T(p, x, y, s, cls), `font-size:${fs}px;font-weight:500;white-space:pre`);
+
+  /* ---- Slide 1: title animation — the evidence funnel ---- */
+  const ta = document.getElementById("title-anim");
+  R(ta, 0, 0, 580, 44, "box2");
+  sty(T(ta, 290, 27, "“Is the payments outage related to last night's change?”", "t mid"), "font-size:14.5px");
+  [ ["kno", "Knowledge base", "runbooks · KB articles"], ["rec", "Records", "tickets · changes"],
+   ["live", "Live tools", "status · diagnostics"]].forEach(([k, a, b], i) => {
+    const x = i * 200;
+    card(ta, x, 70, 180, 50, SRC[k], a, b, true);
+    line(ta, `M290,44 L${x + 90},70`, "ln-soft");
+  });
+  el("path", { d: "M20,142 L560,142 L414,270 L166,270 Z", class: "box2" }, ta);
+  [176, 208, 240].forEach(y => line(ta, `M${20 + (y - 142) / 128 * 146 + 4},${y} L${560 - (y - 142) / 128 * 146 - 4},${y}`, "ln-soft"));
+  [ [162, "metadata filter"], [194, "hybrid search"], [226, "re-rank"], [258, "grade"]].forEach(([y, s]) =>
+    sty(T(ta, 290, y, s, "m mid"), "font-weight:600"));
+  seqDot(ta, "d4", "M90,120 L130,142 L285,262 L290,292", 8, .02, .2, 6);
+  seqDot(ta, "d0", "M290,120 L290,292", 8, .08, .26, 6);
+  seqDot(ta, "d1", "M490,120 L450,142 L295,262 L290,292", 8, .14, .32, 6);
+  seqDot(ta, "d4", "M60,120 L110,142 L222,236", 8, .14, .3, 6);
+  const rej = el("g", {}, ta);
+  sty(T(rej, 0, 252, "✕ INC-1990", "t bad-t"), "font-size:12.5px");
+  small(rej, 0, 266, "identity-svc lookalike", "m bad-t", 11.5);
+  appear(rej, .3, 8, .97);
+  const ans = el("g", {}, ta);
+  R(ans, 50, 292, 480, 62, "cons");
+  sty(T(ans, 290, 314, "Yes: DEP-8812's 35 s warm-up outlasts the 30 s probe", "t mid"), "font-size:14px");
+  chip(ans, 82, 326, 112, 20, SRC.rec, "DEP-8812", 11);
+  chip(ans, 204, 326, 150, 20, SRC.kno, "runbook · probes", 11);
+  chip(ans, 364, 326, 136, 20, SRC.live, "diagnostic · now", 11);
+  appear(ans, .34, 8, .97);
+  sty(T(ta, 290, 376, "route · retrieve · grade · cite", "m mid"), "font-style:italic");
+
+  /* ---- Slide 2: agenda stops (the topic groups, then Hands-on last) ---- */
+  const stops = [
+    ["Retrieval as a tool", "chain → agent"], ["Hybrid search", "filters · fusion · re-rank"],
+    ["Hit rate · MRR", "fast recap"], ["Query planning", "rewrite · route"],
+    ["Self-correction", "grade · re-query · verify"], ["Knowledge + live data", "sources · LangGraph"],
+    ["Stretch", "adaptive · parent-doc"], ["Hands-on", "4 labs · vs plain RAG"]
+  ];
+  const sg = document.getElementById("stops");
+  const step = 1038 / (stops.length - 1);
+  stops.forEach(([a, b], i) => {
+    const x = 60 + i * step, up = i % 2 === 0, last = i === stops.length - 1;
+    el("circle", { cx: x, cy: 125, r: 18, style: `fill:${last ? "var(--p2)" : "var(--slide)"};stroke:${last ? "var(--p2)" : "var(--accent)"};stroke-width:4` }, sg);
+    T(sg, x, 131, last ? "▶" : String(i + 1), "t mid");
+    sg.lastChild.setAttribute("style", `fill:${last ? "#fff" : "var(--accent)"};font-size:15px`);
+    T(sg, x, up ? 68 : 182, a, "t mid");
+    T(sg, x, up ? 86 : 200, b, "m mid");
+  });
+
+  /* ---- Slide 3: RAG chain vs agentic RAG ---- */
+  const s3 = document.getElementById("s3");
+  head(s3, 0, 14, "RAG chain · a fixed pipeline that runs once");
+  const chain = [ [0, 140, "box2", "question"], [180, 130, "box", "embed query"], [350, 180, SRC.kno, "one index · top 5"],
+    [570, 160, "box", "paste into prompt"], [770, 150, "badbox", "answer"]];
+  chain.forEach(([x, w, c, s], i) => {
+    nb(s3, x, 28, w, 44, c, s);
+    if (i) line(s3, `M${chain[i - 1][0] + chain[i - 1][1]},50 L${x},50`, "ln arrow");
+  });
+  sty(T(s3, 936, 46, "confident and wrong:", "t bad-t"), "font-size:13.5px");
+  small(s3, 936, 64, "cites INC-1990 (identity-svc)", "m bad-t", 12.5);
+  dot(s3, "d0", "M140,50 L770,50", 5, 0, 6);
+  head(s3, 0, 124, "Agentic RAG · the agent decides, inside its loop");
+  nb(s3, 0, 168, 140, 46, "box2", "question");
+  line(s3, "M140,191 L200,191", "ln arrow");
+  R(s3, 200, 146, 240, 90, "hub");
+  T(s3, 320, 172, "Agent · Gemini", "t mid");
+  small(s3, 320, 194, "search? which source?", "m mid", 12.5);
+  small(s3, 320, 212, "enough evidence? cite", "m mid", 12.5);
+  line(s3, "M290,146 C290,126 350,126 350,146", "ln-acc arrow-acc");
+  const tools3 = [ ["kno", "search_knowledge"], ["rec", "search_changes · search_tickets"], ["live", "run_diagnostic"]];
+  tools3.forEach(([k, s], i) => {
+    const y = 140 + i * 38;
+    nb(s3, 520, y, 280, 30, SRC[k], s, true);
+    line(s3, `M440,191 L520,${y + 15}`, "ln-soft arrow");
+    seqDot(s3, DOT[k], `M440,191 L520,${y + 15} L440,191`, 8, .08 + i * .18, .24 + i * .18, 6);
+  });
+  card(s3, 880, 168, 280, 46, "cons", "answer + sources", "DEP-8812 · runbook · diagnostic", true);
+  line(s3, "M320,236 L320,254 L846,254 L846,191 L880,191", "ln-ok arrow");
+  seqDot(s3, "d2", "M320,236 L320,254 L846,254 L846,191 L880,191", 8, .66, .9, 6);
+
+  /* ---- Slide 4: retrieval as a tool, one call end to end ---- */
+  const s4 = document.getElementById("s4");
+  head(s4, 0, 12, "1 · what the model sees: the declaration");
+  R(s4, 0, 20, 560, 104, "box2");
+  mono(s4, 14, 42, "search_knowledge(query, service?, kind?)", 13, "t mono");
+  small(s4, 14, 61, "“Search runbooks, KB articles and post-mortems by meaning…”", "m", 12);
+  mono(s4, 14, 81, "query:   string · required", 12);
+  mono(s4, 14, 98, "service: enum [payments-api, orders-api, identity-svc]", 12);
+  mono(s4, 14, 115, "kind:    enum [runbook, kb_article, postmortem]", 12);
+  line(s4, "M280,124 L280,150", "ln arrow");
+  small(s4, 292, 142, "the model fills in the arguments", "m", 12);
+  head(s4, 0, 166, "2 · what the model sends: a function call");
+  R(s4, 0, 174, 560, 62, "k3");
+  mono(s4, 14, 198, "search_knowledge(query=\"readiness probe timeout after deploy\",", 12);
+  mono(s4, 14, 220, "                 service=\"payments-api\", kind=\"runbook\")", 12);
+  line(s4, "M280,236 L280,262", "ln arrow");
+  small(s4, 292, 254, "your code: filter, search, re-rank", "m", 12);
+  head(s4, 0, 278, "3 · what comes back: chunks that carry their source");
+  R(s4, 0, 286, 560, 100, SRC.kno);
+  mono(s4, 14, 308, "{\"results\": [", 12);
+  mono(s4, 14, 326, "  {\"source\": \"payments-api runbook\",", 12);
+  mono(s4, 14, 344, "   \"section\": \"Readiness and startup probes\", \"text\": …},", 12);
+  mono(s4, 14, 362, "  {\"source\": \"KB-0207\", \"section\": \"Fix\", \"text\": …}]}", 12);
+  seqDot(s4, "d3", "M280,124 L280,150", 6, .1, .3, 6);
+  seqDot(s4, "d1", "M280,236 L280,262", 6, .4, .6, 6);
+
+  /* ---- Slide 5: the retrieval funnel ---- */
+  const s5 = document.getElementById("s5");
+  R(s5, 0, 0, 560, 50, SRC.kno);
+  T(s5, 14, 21, "All chunks", "t");
+  small(s5, 14, 39, "runbooks · KB articles · post-mortems · every service", "m", 12.5);
+  line(s5, "M280,50 L280,66", "ln arrow");
+  R(s5, 30, 66, 500, 48, "box2");
+  T(s5, 44, 86, "Metadata filter", "t");
+  mono(s5, 44, 104, "WHERE service = 'payments-api'", 12);
+  const drop5 = el("g", {}, s5);
+  sty(T(drop5, 516, 86, "✕ INC-1990", "t end bad-t"), "font-size:13px");
+  small(drop5, 516, 104, "identity-svc lookalike", "m end bad-t", 12);
+  appear(drop5, .12, 6, .97);
+  line(s5, "M180,114 L162,132", "ln arrow"); line(s5, "M380,114 L398,132", "ln arrow");
+  [ [50, "Keyword · full-text", "ts_rank_cd · top 40", "matches “DEP-8812”"],
+   [285, "Vector · cosine distance", "HNSW index · top 40", "matches “never become Ready”"]].forEach(([x, a, b, c]) => {
+    R(s5, x, 132, 225, 78, "box");
+    T(s5, x + 14, 153, a, "t");
+    small(s5, x + 14, 172, b, "m", 12.5);
+    small(s5, x + 14, 196, c, "m ok-t", 12.5).style.fontWeight = 700;
+  });
+  line(s5, "M162,210 L230,234", "ln arrow"); line(s5, "M398,210 L330,234", "ln arrow");
+  R(s5, 100, 234, 360, 48, "box2");
+  T(s5, 280, 254, "Reciprocal rank fusion → top 20", "t mid");
+  mono(s5, 280, 272, "Σ w ÷ (60 + rank), one term per list", 12, "m mid mono");
+  line(s5, "M280,282 L280,298", "ln arrow");
+  R(s5, 140, 298, 280, 48, "k3");
+  T(s5, 280, 318, "Re-rank → top 5", "t mid");
+  small(s5, 280, 336, "semantic ranker · score 0–1", "m mid", 12.5);
+  line(s5, "M280,346 L280,362", "ln arrow");
+  nb(s5, 170, 362, 220, 34, "cons", "5 chunks + their sources");
+  seqDot(s5, "d4", "M180,114 L162,132 L162,210 L230,234 L270,298 L280,362", 6, .2, .62, 6);
+  seqDot(s5, "d4", "M380,114 L398,132 L398,210 L330,234 L290,298 L280,362", 6, .3, .72, 6);
+  seqDot(s5, "d4", "M440,50 L470,80", 6, .02, .12, 6);
+
+  /* ---- Slide 6: hit rate and MRR on five benchmark questions ---- */
+  const s6 = document.getElementById("s6");
+  const qs = [ ["Q1", "readiness probe fails after rollout", 1], ["Q2", "rollback steps for payments-api", 3],
+    ["Q3", "who approved DEP-8812?", 0], ["Q4", "ImagePullBackOff after credential rotation", 2],
+    ["Q5", "connection pool exhausted at month end", 1]];
+  const RR = ["1", "1/3", "0", "1/2", "1"];
+  head(s6, 0, 14, "benchmark question");
+  for (let j = 0; j < 5; j++) sty(T(s6, 394 + j * 74, 14, "rank " + (j + 1), "m mid"), "font-weight:700");
+  head(s6, 740, 14, "reciprocal rank"); head(s6, 880, 14, "hit@5");
+  qs.forEach(([id, q, rank], i) => {
+    const y = 26 + i * 36;
+    mono(s6, 0, y + 19, id, 12.5, "t mono");
+    small(s6, 34, y + 19, q, "t", 13.5).style.fontWeight = 500;
+    for (let j = 0; j < 5; j++) {
+      const hit = rank === j + 1;
+      R(s6, 360 + j * 74, y, 68, 28, hit ? "cons" : "box2").setAttribute("rx", 6);
+      if (hit) tick(s6, 394 + j * 74, y + 20);
+    }
+    const g = el("g", {}, s6);
+    mono(g, 760, y + 19, "RR = " + RR[i], 13, rank ? "t mono" : "t mono bad-t");
+    if (rank) tick(g, 900, y + 20); else cross(g, 900, y + 21);
+    appear(g, .04 + i * .06, 8, .97);
+  });
+  small(s6, 0, 222, "Q3 misses: its answer lives in the change records, not the knowledge base (a routing problem, slide 8)", "m", 12.5);
+  const sum6 = el("g", {}, s6);
+  R(sum6, 960, 26, 200, 172, "box");
+  head(sum6, 976, 50, "hit rate@5");
+  sty(T(sum6, 976, 82, "4/5 = 0.80", "t"), "font-size:22px;font-weight:800;fill:var(--accent)");
+  head(sum6, 976, 116, "MRR");
+  sty(T(sum6, 976, 148, "2.83/5 = 0.57", "t"), "font-size:22px;font-weight:800;fill:var(--accent)");
+  small(sum6, 976, 180, "illustrative sample", "m", 12);
+  appear(sum6, .36, 8, .97);
+  small(s6, 0, 244, "MRR = (1 + 1/3 + 0 + 1/2 + 1) / 5", "m mono", 12.5);
+
+  /* ---- Slide 7: query rewriting ---- */
+  const s7 = document.getElementById("s7");
+  R(s7, 0, 76, 250, 84, "box2");
+  sty(T(s7, 14, 104, "“is the payments thing related", "t"), "font-size:14px");
+  sty(T(s7, 14, 124, "to last night's change??”", "t"), "font-size:14px");
+  small(s7, 14, 148, "war-room shorthand", "m", 12.5);
+  line(s7, "M250,118 L290,118", "ln arrow");
+  R(s7, 290, 56, 220, 124, "hub");
+  T(s7, 400, 82, "Query planner", "t mid");
+  small(s7, 400, 100, "one structured model call", "m mid", 12.5);
+  mono(s7, 304, 128, "payments   → payments-api", 11.5);
+  mono(s7, 304, 148, "last night → since 18:00", 11.5);
+  mono(s7, 304, 168, "1 question → 3 sub-queries", 11.5);
+  const sub7 = [ ["rec", "Q1 · What changed on payments-api since 18:00 yesterday?", "filters: service=payments-api · since=2026-11-27T18:00"],
+    ["kno", "Q2 · Known causes of readiness probe failures after a deploy", "filters: service=payments-api · kind=runbook, kb_article"],
+    ["live", "Q3 · Is payments-api healthy right now?", "live check: run_diagnostic(payments-api, \"pipeline\")"]];
+  sub7.forEach(([k, a, b], i) => {
+    const y = 8 + i * 80;
+    R(s7, 580, y, 580, 64, SRC[k]);
+    sty(T(s7, 596, y + 26, a, "t"), "font-size:14px");
+    mono(s7, 596, y + 48, b, 11.5, "m mono");
+    line(s7, `M510,118 L580,${y + 32}`, "ln-soft arrow");
+    seqDot(s7, DOT[k], `M510,118 L580,${y + 32}`, 6, .3 + i * .15, .42 + i * .15, 6);
+  });
+  seqDot(s7, "d0", "M250,118 L290,118", 6, .05, .2, 6);
+
+  /* ---- Slide 8: route each sub-query to its source ---- */
+  const s8 = document.getElementById("s8");
+  R(s8, 0, 86, 150, 74, "hub");
+  T(s8, 75, 116, "Router", "t mid");
+  small(s8, 75, 136, "the model picks", "m mid", 12.5);
+  small(s8, 75, 151, "a tool by its docstring", "m mid", 12);
+  const lanes8 = [ ["rec", "Q1", "Ticket and change records", "WHERE service = … AND time > …", "DEP-8812 · payments-api · last night", "✕ not vector search: embeddings have no notion of time", true],
+    ["kno", "Q2", "Knowledge base", "hybrid search + metadata filters", "runbook § Readiness and startup probes · KB-0207", "the ID and the paraphrase both match"],
+    ["live", "Q3", "Live tools", "run_diagnostic · service status", "probe times out at 30 s · start-up takes 41 s", "fetched now: cite the tool, its arguments and the time"]];
+  lanes8.forEach(([k, q, a, b, ev, note, bad], i) => {
+    const y = 6 + i * 82;
+    line(s8, `M150,123 L250,${y + 33}`, "ln-soft arrow");
+    badge(s8, 200, 123 + (y + 33 - 123) * .5, q, SRC[k]);
+    card(s8, 250, y, 300, 66, SRC[k], a, b);
+    line(s8, `M550,${y + 33} L600,${y + 33}`, "ln arrow");
+    R(s8, 600, y, 560, 66, "cons");
+    sty(T(s8, 616, y + 27, ev, "t"), "font-size:14px");
+    small(s8, 616, y + 49, note, bad ? "m bad-t" : "m", 12.5);
+    seqDot(s8, DOT[k], `M150,123 L250,${y + 33} M550,${y + 33} L600,${y + 33}`, 8, .05 + i * .2, .22 + i * .2, 6);
+  });
+
+  /* ---- Slide 9: grade every chunk, re-query within a cap ---- */
+  const s9 = document.getElementById("s9");
+  const ch9 = [ ["kno", "runbook § Readiness and startup probes", "✓ relevant", true],
+    ["kno", "KB-0207 · readiness probe timeouts", "✓ relevant", true],
+    ["rec", "INC-1990 · identity-svc restart loop", "✕ wrong service"],
+    ["kno", "runbook § Database connections", "✕ off-topic"],
+    ["kno", "KB-0193 · ImagePullBackOff", "✕ different symptom"]];
+  ch9.forEach(([k, s, v, ok], i) => {
+    const y = i * 46;
+    R(s9, 0, y, 330, 38, SRC[k]);
+    sty(T(s9, 14, y + 24, s, "t"), "font-size:13.5px");
+    line(s9, `M330,${y + 19} L390,116`, "ln-soft");
+    const g = el("g", {}, s9);
+    line(g, `M570,116 L610,${y + 19}`, "ln-soft");
+    sty(T(g, 616, y + 24, v, ok ? "t ok-t" : "t bad-t"), "font-size:14px");
+    appear(g, .2 + i * .07, 8, .97);
+  });
+  R(s9, 390, 76, 180, 80, "k3");
+  T(s9, 480, 102, "Grader", "t mid");
+  mono(s9, 480, 122, "relevant: yes | no", 12, "m mid mono");
+  small(s9, 480, 142, "one batched call per search", "m mid", 12);
+  seqDot(s9, "d4", "M330,19 L390,116", 8, .02, .12, 6);
+  seqDot(s9, "d0", "M330,111 L390,116", 8, .06, .16, 6);
+  el("polygon", { points: "960,72 1030,112 960,152 890,112", class: "box2" }, s9);
+  sty(T(s9, 960, 117, "any kept?", "t mid"), "font-size:13.5px");
+  line(s9, "M704,19 L860,19 L860,112 L890,112", "ln-ok"); line(s9, "M704,65 L860,65", "ln-ok");
+  line(s9, "M1030,112 L1060,112 L1060,64", "ln-ok arrow");
+  small(s9, 1068, 96, "yes", "m ok-t", 12.5);
+  nb(s9, 1000, 22, 160, 42, "cons", "answer");
+  line(s9, "M960,152 L960,190", "ln arrow");
+  small(s9, 968, 176, "no", "m bad-t", 12.5);
+  R(s9, 860, 190, 300, 44, "lag");
+  T(s9, 1010, 210, "rewrite + search again", "t mid");
+  small(s9, 1010, 226, "rewrites += 1 · cap 2", "m mid mono", 11.5);
+  line(s9, "M860,212 L840,212 L840,250 L165,250 L165,222", "ln-acc arrow-acc");
+  small(s9, 360, 244, "after 2 rewrites: answer “not enough evidence” and list what was searched", "m", 12.5);
+  seqDot(s9, "d2", "M1030,112 L1060,112 L1060,64", 8, .62, .72, 6);
+  seqDot(s9, "d3", "M860,212 L840,212 L840,250 L165,250 L165,222", 8, .76, .96, 6);
+
+  /* ---- Slide 10: verify each claim against its evidence ---- */
+  const s10 = document.getElementById("s10");
+  R(s10, 0, 0, 520, 236, "box2");
+  head(s10, 16, 22, "draft answer · four claims");
+  head(s10, 600, 22, "evidence it cites");
+  head(s10, 920, 22, "verdict");
+  const cl10 = [ ["DEP-8812 added a cache warm-up of about 35 s", "rec", "change record DEP-8812", "✓ supported", 1],
+    ["The probe times out at 30 s; start-up takes 41 s", "live", "run_diagnostic · pipeline", "✓ supported", 1],
+    ["The same fix resolved INC-1990", "rec", "INC-1990 · identity-svc", "✕ unsupported: remove", 0],
+    ["Add a startupProbe or raise the probe timeout", "kno", "KB-0207 · fix", "✓ supported", 1]];
+  cl10.forEach(([c, k, e, v, ok], i) => {
+    const y = 36 + i * 50;
+    badge(s10, 30, y + 20, String(i + 1), ok ? "k2" : "badbox");
+    sty(T(s10, 52, y + 25, c, "t"), "font-size:14px;font-weight:500");
+    line(s10, `M520,${y + 20} L600,${y + 20}`, ok ? "ln-ok" : "ln-bad");
+    chip(s10, 600, y + 4, 260, 32, SRC[k], e, 12);
+    const g = el("g", {}, s10);
+    sty(T(g, 920, y + 25, v, ok ? "t ok-t" : "t bad-t"), "font-size:14px");
+    appear(g, .06 + i * .07, 8, .97);
+    if (!ok) { const st = line(s10, `M52,${y + 20} L300,${y + 20}`, "ln-bad"); appear(st, .3, 8, .97); }
+  });
+  const res10 = el("g", {}, s10);
+  small(res10, 920, 232, "3 of 4 supported: drop claim 3", "m", 12.5);
+  appear(res10, .36, 8, .97);
+
+  /* ---- Slide 11: cite documents and live data alike ---- */
+  const s11 = document.getElementById("s11");
+  R(s11, 0, 0, 700, 178, "box");
+  head(s11, 16, 22, "answer · INC-2041");
+  const rows11 = [ ["Yes. Last night's change DEP-8812 added a cache", "warm-up of about 35 s to start-up.", [ ["1", "rec"]]],
+    ["The readiness probe times out after 30 s, and start-up", "now takes 41 s, so new pods never become Ready.", [ ["2", "live"]]],
+    ["Fix: add a startupProbe or raise the probe timeout,", "then redeploy.", [ ["3", "kno"], ["4", "kno"]]]];
+  rows11.forEach(([a, b, cites], i) => {
+    const y = 34 + i * 48;
+    sty(T(s11, 16, y + 14, a, "t"), "font-size:14px;font-weight:500");
+    sty(T(s11, 16, y + 33, b, "t"), "font-size:14px;font-weight:500");
+    cites.forEach(([n, k], j) => chip(s11, 620 + j * 34, y + 2, 28, 22, SRC[k], n, 12));
+  });
+  const src11 = [ ["1", "rec", "change record DEP-8812", "payments-api · last night"],
+    ["2", "live", "run_diagnostic(payments-api, pipeline)", "fetched 09:02 today"],
+    ["3", "kno", "payments-api runbook", "§ Readiness and startup probes"],
+    ["4", "kno", "KB-0207", "Readiness probe timeouts on cold start"]];
+  src11.forEach(([n, k, a, b], i) => {
+    const y = i * 45;
+    chip(s11, 730, y + 8, 28, 26, SRC[k], n, 12);
+    sty(T(s11, 770, y + 19, a, "t mono"), "font-size:12.5px");
+    small(s11, 770, y + 37, b, "m", 12.5);
+  });
+  line(s11, "M20,226 L1140,226", "ln");
+  [ [120, "kno", "weeks ago", "runbook · KB-0207"], [640, "rec", "last night", "DEP-8812"], [1040, "live", "09:02 today", "diagnostic"]].forEach(([x, k, a, b], i) => {
+    el("circle", { cx: x, cy: 226, r: 8, class: DOT[k] }, s11);
+    sty(T(s11, x, 206, a, "t mid"), "font-size:13px");
+    small(s11, x, 248, b, "m mid", 12.5);
+  });
+  small(s11, 1150, 206, "now", "m end", 12.5);
+  dot(s11, "d2", "M20,226 L1140,226", 6, 0, 5);
+
+  /* ---- Slide 12: the LangGraph graph ---- */
+  const s12 = document.getElementById("s12");
+  nb(s12, 130, 0, 80, 26, "box2", "START", true);
+  nb(s12, 40, 50, 260, 44, "k3", "generate_query_or_respond", true, 12.5);
+  nb(s12, 40, 140, 260, 44, "k1", "retrieve · ToolNode", true, 12.5);
+  el("polygon", { points: "170,216 280,250 170,284 60,250", class: "box2" }, s12);
+  mono(s12, 170, 255, "grade_documents", 12.5, "t mid mono");
+  nb(s12, 40, 318, 260, 40, "k2", "generate_answer", true, 12.5);
+  nb(s12, 330, 228, 160, 44, "lag", "rewrite_question", true, 12.5);
+  nb(s12, 470, 325, 80, 26, "box2", "END", true);
+  line(s12, "M170,26 L170,50", "ln arrow");
+  line(s12, "M170,94 L170,140", "ln arrow"); small(s12, 180, 122, "tools_condition: tool call", "m", 12);
+  line(s12, "M300,62 L510,62 L510,325", "ln arrow"); small(s12, 316, 54, "no tool call: answer directly", "m", 12);
+  line(s12, "M170,184 L170,216", "ln arrow");
+  line(s12, "M280,250 L330,250", "ln arrow"); small(s12, 286, 240, "no", "m bad-t", 12);
+  line(s12, "M410,228 L410,84 L300,84", "ln-acc arrow-acc"); small(s12, 418, 160, "loop", "m", 12);
+  line(s12, "M170,284 L170,318", "ln-ok arrow"); small(s12, 180, 306, "relevant, or rewrites = 2", "m ok-t", 12);
+  line(s12, "M300,338 L470,338", "ln arrow");
+  R(s12, 0, 366, 560, 30, "box2");
+  mono(s12, 14, 386, "state: messages + rewrites · checkpointed per thread_id \"INC-2041\"", 11.5, "m mono");
+  seqDot(s12, "d3", "M170,26 L170,72 L170,162 L170,250 L280,250 L410,250 L410,84 L300,84 L170,72", 8, .02, .46, 6);
+  seqDot(s12, "d2", "M170,72 L170,162 L170,250 L170,338 L300,338 L470,338", 8, .5, .94, 6);
+
+  /* ---- Slide 13: adaptive RAG routes ---- */
+  const s13 = document.getElementById("s13");
+  R(s13, 0, 88, 170, 74, "hub");
+  T(s13, 85, 118, "Complexity router", "t mid");
+  small(s13, 85, 138, "a cheap classifier", "m mid", 12.5);
+  small(s13, 1160, 10, "illustrative", "m end", 12);
+  const routes13 = [ ["box2", "No retrieval", "“What does P2 mean?”", "answer from the instruction", 1, "≈ 1 call"],
+    [SRC.kno, "Single shot", "“Which KB article covers ImagePullBackOff?”", "search_knowledge → answer", 2, "2 calls"],
+    ["k3", "Multi-step", "“Is the payments outage related to last night's change?”", "plan → 3 sources → grade → verify → answer", 6.5, "5–8 calls"]];
+  routes13.forEach(([c, a, q, how, n, lab], i) => {
+    const y = 8 + i * 84;
+    line(s13, `M170,125 L230,${y + 33}`, "ln-soft arrow");
+    nb(s13, 230, y, 170, 66, c, a);
+    sty(T(s13, 420, y + 28, q, "t"), "font-size:13.5px;font-style:italic;font-weight:500");
+    small(s13, 420, y + 50, how, "m", 12.5);
+    R(s13, 900, y + 18, n * 28, 30, c).setAttribute("rx", 6);
+    small(s13, 908 + n * 28, y + 38, lab, "m", 12.5);
+    seqDot(s13, "d3", `M170,125 L230,${y + 33}`, 8, .1 + i * .28, .24 + i * .28, 6);
+  });
+
+  /* ---- Slide 14: parent-document and multi-vector retrieval ---- */
+  const s14 = document.getElementById("s14");
+  head(s14, 0, 12, "parent document");
+  R(s14, 0, 22, 260, 210, SRC.kno);
+  T(s14, 14, 44, "runbook § Readiness and", "t");
+  T(s14, 14, 62, "startup probes", "t");
+  for (let i = 0; i < 5; i++) {
+    const y = 76 + i * 30, hit = i === 2;
+    R(s14, 14, y, 232, 24, hit ? "cons" : "box2").setAttribute("rx", 5);
+    small(s14, 26, y + 17, hit ? "chunk 3 · probe timeout 30 s ✓" : "chunk " + (i + 1), hit ? "t" : "m", 12);
+  }
+  R(s14, 34, 254, 226, 40, "box2");
+  mono(s14, 46, 279, "q: probe timeout after deploy", 11, "m mono");
+  line(s14, "M246,254 C282,236 282,150 246,146", "ln-acc arrow-acc");
+  const back14 = el("g", {}, s14);
+  R(back14, 0, 324, 260, 56, "cons");
+  T(back14, 14, 347, "model reads the whole section", "t");
+  small(back14, 14, 367, "context, not one fragment", "m", 12.5);
+  appear(back14, .4, 8, .97);
+  line(s14, "M14,232 L14,324", "ln-ok arrow");
+  small(s14, 22, 316, "returns the parent", "m ok-t", 11.5);
+  seqDot(s14, "d0", "M246,254 C282,236 282,150 246,146", 8, .05, .3, 6);
+  seqDot(s14, "d2", "M14,232 L14,324", 8, .32, .44, 6);
+  head(s14, 300, 12, "multi-vector");
+  nb(s14, 300, 30, 120, 34, "box2", "summary");
+  nb(s14, 430, 30, 130, 34, "box2", "questions it answers", false, 12);
+  nb(s14, 300, 254, 260, 34, "box2", "chunks 1–5");
+  nb(s14, 340, 142, 180, 52, SRC.kno, "section · probes");
+  line(s14, "M360,64 L400,142", "ln arrow"); line(s14, "M495,64 L460,142", "ln arrow"); line(s14, "M430,254 L430,194", "ln arrow");
+  small(s14, 430, 316, "every vector stores the same section_id:", "m mid", 12.5);
+  small(s14, 430, 334, "any match returns that section, once", "m mid", 12.5);
+  seqDot(s14, "d4", "M360,64 L400,142", 8, .5, .62, 6);
+  seqDot(s14, "d4", "M495,64 L460,142", 8, .62, .74, 6);
+  seqDot(s14, "d4", "M430,254 L430,194", 8, .74, .86, 6);
+
+  /* ---- Slide 15: lab environment ---- */
+  const lb = document.getElementById("labenv");
+  card(lb, 0, 0, 300, 56, "box2", "Lab VM · adk web :8000", "Service Desk Agent from Module 02");
+  frameRect(lb, 320, 0, 160, 56, "frame-m");
+  small(lb, 400, 16, "programme cloud project", "m mid", 11.5);
+  nb(lb, 332, 22, 136, 28, "k3", "Gemini");
+  line(lb, "M300,36 L332,36", "ln arrow");
+  [ ["kno", "Knowledge base", "pgvector · pre-built"], ["rec", "Records", "tickets · changes"], ["live", "Live tools", "diagnostics"]].forEach(([k, a, b], i) => {
+    const x = i * 165;
+    card(lb, x, 100, 150, 56, SRC[k], a, b, true);
+    line(lb, `M150,56 L${x + 75},100`, "ln-soft arrow");
+    seqDot(lb, DOT[k], `M150,56 L${x + 75},100`, 6, .05 + i * .12, .2 + i * .12);
+  });
+  card(lb, 0, 210, 300, 62, "k2", "Results log", "plain vs agentic · answers · sources");
+  R(lb, 320, 210, 160, 62, "ghost");
+  T(lb, 400, 236, "04 · 05", "t mid"); small(lb, 400, 256, "tuning · figures", "m mid", 12.5);
+  line(lb, "M150,156 L150,210", "ln arrow");
+  line(lb, "M300,241 L320,241", "ln-soft arrow");
+  seqDot(lb, "d2", "M150,156 L150,210", 6, .6, .74);
+  seqDot(lb, "d5", "M300,241 L320,241", 6, .78, .88);
+
+  /* ---- Quiz ---- */
+  document.querySelectorAll(".q").forEach(q => q.addEventListener("click", () => q.classList.toggle("open")));
+
+  /* ---- Deck navigation ---- */
+  const deck = document.getElementById("deck");
+  const slides = [...document.querySelectorAll(".slide")];
+  const N = slides.length;
+  slides.forEach((s, i) => {
+    const f = document.createElement("div");
+    f.className = "foot";
+    f.innerHTML = `<span><b>Module 03</b> · Agentic RAG</span><span>${String(i + 1).padStart(2, "0")} / ${N}</span>`;
+    s.appendChild(f);
+  });
+  let cur = 0;
+  function fit() {
+    const s = Math.min(window.innerWidth / 1320, window.innerHeight / 750);
+    deck.style.transform = `scale(${s})`;
+  }
+  function motion() {
+    for (let k = 0; k < N; k++) {
+      const on = k === cur;
+      slides[k].querySelectorAll("svg").forEach(svg => {
+        if (!svg.pauseAnimations) return;
+        if (on) svg.unpauseAnimations();
+        else svg.pauseAnimations();
+      });
+    }
+  }
+  function go(i) {
+    cur = Math.max(0, Math.min(N - 1, i));
+    slides.forEach((s, k) => { s.classList.toggle("active", k === cur); s.classList.toggle("before", k < cur); });
+    document.getElementById("counter").textContent = `${cur + 1} / ${N}`;
+    document.getElementById("progress").style.width = ((cur + 1) / N * 100) + "%";
+    const n = slides[cur].querySelector("aside.notes");
+    document.getElementById("notesText").textContent = n ? n.textContent : "";
+    if (location.hash !== "#" + (cur + 1)) history.replaceState(null, "", "#" + (cur + 1));
+    motion();
+  }
+  function toggleTheme() {
+    const r = document.documentElement;
+    const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    r.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("aai-m03-deck-theme", r.dataset.theme); } catch (e) {}
+  }
+  try { const t = localStorage.getItem("aai-m03-deck-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  const toggleNotes = () => document.getElementById("notesPanel").classList.toggle("show");
+  const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+
+  document.getElementById("prev").onclick = () => go(cur - 1);
+  document.getElementById("next").onclick = () => go(cur + 1);
+  document.getElementById("notesBtn").onclick = toggleNotes;
+  document.getElementById("themeBtn").onclick = toggleTheme;
+  document.getElementById("fsBtn").onclick = fullscreen;
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) { e.preventDefault(); go(cur + 1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) { e.preventDefault(); go(cur - 1); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(N - 1);
+    else if (k === "n" || k === "N") toggleNotes();
+    else if (k === "t" || k === "T") toggleTheme();
+    else if (k === "f" || k === "F") fullscreen();
+  });
+  let tx = null;
+  document.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (tx == null) return; const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 50) go(cur + (dx < 0 ? 1 : -1)); tx = null;
+  });
+  window.addEventListener("resize", fit);
+  window.addEventListener("hashchange", () => go((parseInt(location.hash.slice(1), 10) || 1) - 1));
+  document.querySelectorAll(".slide svg").forEach(svg => { if (svg.pauseAnimations) svg.pauseAnimations(); });
+  fit();
+  go((parseInt(location.hash.slice(1), 10) || 1) - 1);
+  document.documentElement.classList.add("deck-ready");
+})();
+</script>
+</body>
+</html>

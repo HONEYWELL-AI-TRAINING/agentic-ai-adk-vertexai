@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 4 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-03/index.html">← Module 3</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 4 · Day 2 · 2 hours</div>
+  <h1>Durable Workflows with LangGraph</h1>
+  <p class="lede">Interactive visualizations for each Module 4 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model.</p>
+  <div class="note">These pages simulate a simplified version of the investigation. The <a href="../../labs/module-04/README.md">labs</a> and the guide run the full graph: <code>intake</code> → five <code>gather</code> tasks → <code>explain</code> → <code>propose</code> → <code>approve</code> (the interrupt) → <code>escalate</code> → <code>report</code>. Here <code>triage</code> stands for <code>intake</code>, and <code>assess</code> for <code>explain</code> plus <code>propose</code>. The severities SEV2 and SEV1 are the tickets' priorities P2 and P1, and the lab's thread ID carries a participant prefix: <code>eng-104:INC-2041</code>.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Build code-based agents in Google ADK and LangGraph with engineered context, long-term memory, agentic RAG and
+    durable workflows with human interrupts. <i>(Programme learning outcome 1. This module covers durable workflows with human interrupts.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">LangGraph</span><span class="pill">PostgreSQL checkpointer</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-graphs-control-flow.html">
+      <div class="num">01</div><h3>Graphs as explicit control flow</h3>
+      <p>Choose reducers for the investigation’s state, add a retry cycle and its stop condition, then compile and run it to see which choices crash, loop or quietly drop evidence.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-durable-execution.html">
+      <div class="num">02</div><h3>Durable execution: checkpointers, threads, resuming</h3>
+      <p>Kill the process mid-investigation, restart it and resume on the same thread. Compare no checkpointer, in-memory and Postgres, and the three durability modes.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-human-in-the-loop.html">
+      <div class="num">03</div><h3>Human-in-the-loop with interrupts</h3>
+      <p>Pause before paging the owning team, inspect the payload, approve, edit or reject, and edit state while the run waits. Then see what runs twice when the node resumes.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-subgraphs-send.html">
+      <div class="num">04</div><h3>Sub-graphs and parallel fan-out with Send</h3>
+      <p>Fan evidence gathering out to five systems in sequence, with fixed edges or with <code>Send</code>, and watch the timeline, the parent state and the tokens that reach the assessment.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-streaming-time-travel.html">
+      <div class="num">05</div><h3>Streaming, time travel, and LangGraph vs ADK</h3>
+      <p>Stream the same run in each <code>stream_mode</code>, then replay from an earlier checkpoint or fork it with an edited state, and decide which framework suits which workflow.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-postgres-platform.html">
+      <div class="num">06</div><h3>Stretch: Postgres in production; serving a graph</h3>
+      <p>Step through the Postgres tables a run writes, prune them, then compare serving the graph yourself with serving it on LangGraph Platform.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: a major-incident investigation gathers evidence from five systems in parallel, pauses for the on-call engineer, survives a restart and resumes where it stopped</li>
+      <li>Lab: rebuild the M03 flow as a LangGraph graph with a Postgres checkpointer, parallel evidence gathering and an interrupt before escalation; kill the process mid-run and resume</li>
+      <li>Solution Build: durable incident-investigation workflow; checkpointed state with human interrupt</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module numbers now
+    follow it: Module 4 runs on Day 2, between agentic RAG and the two MCP modules.</p>
+</div>
+<script>renderProgramme('progmap', 'M04', ['M01', 'M02', 'M03', 'M04']);</script>
+</body>
+</html>

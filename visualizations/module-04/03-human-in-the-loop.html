@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Human-in-the-loop with interrupts</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #decide { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; padding: 10px; border: 1px dashed var(--border); border-radius: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 4 · Durable Workflows with LangGraph</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Human-in-the-loop with interrupts: pause, inspect, edit state, resume</h1>
+  <p class="lede">Paging the payments-platform team and declaring a major incident are consequential, so the graph pauses
+    and the on-call engineer decides. <code>interrupt()</code> saves a checkpoint and hands back a payload. The run can wait
+    for hours and still resume after a restart. Run to the pause, inspect the payload, then approve, edit, reject, or
+    correct the state and let the node ask again. Then turn on the side effect before <code>interrupt()</code> and count the
+    status updates.</p>
+  <div class="note warn">How this maps to the labs: the lab graph pauses in its own <code>approve</code> node, and <code>propose</code> and <code>approve</code> route with <code>Command</code>. There, a plain <code>update_state</code> on the paused thread <b>cancels</b> the pause (guide §4.3, Lab 02 Part 2), so the labs edit through the reply (<code>investigate.py edit --set …</code>) or with <code>edit_proposal</code>. This page's static-edge graph, with the interrupt inside <code>escalate</code>, is where <code>update_state(…, as_node="assess")</code> works. SEV2 and SEV1 here are the tickets' P2 and P1.</div>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">pause with</span>
+        <div class="seg" role="group" aria-label="Pause style" id="modeSeg">
+          <button data-v="dynamic" aria-pressed="true">interrupt() in escalate</button><button data-v="static">interrupt_before=["page"]</button></div>
+        <span class="ctl-label">checkpointer</span>
+        <div class="seg" role="group" aria-label="Checkpointer" id="cpSeg">
+          <button data-v="none">none</button><button data-v="memory">InMemorySaver</button><button data-v="postgres" aria-pressed="true">PostgresSaver</button></div></div>
+      <div class="ctlrow">
+        <button id="sideBtn" aria-pressed="false">post_status_update() before the pause</button>
+        <button class="primary" id="runBtn">Run to the pause ▶</button><button id="restartBtn" disabled>Restart the process while paused</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="The investigation graph paused at escalate, with the on-call engineer's view of the payload"></svg></div>
+    <div id="decide" role="group" aria-label="On-call decision">
+      <span class="ctl-label">on-call (eng-104)</span>
+      <button data-d="approve" class="primary">Approve</button><button data-d="edit">Approve as SEV1</button><button data-d="reject" class="danger">Reject</button>
+      <button data-d="state">Edit state: add customer impact</button>
+    </div>
+    <div class="note" id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="outTitle">What invoke() returned</div><pre class="code" id="out"></pre></div>
+      <div><div class="panel-title">Code</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative payload and IDs. The <code>__interrupt__</code> shape,
+      the node re-running from its first line, <code>update_state(…, as_node="assess")</code> clearing the interrupt, the
+      <code>RuntimeError</code> without a checkpointer, the silent static stop, and <code>Command(resume=…)</code> on an empty thread
+      starting the graph again were checked offline on LangGraph 1.2.24.</p>
+  </div>
+
+  <h2>Dynamic and static interrupts</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th><code>interrupt(payload)</code> inside a node</th><th><code>interrupt_before=[…]</code> at compile</th></tr></thead>
+      <tbody>
+        <tr><td>What the reviewer sees</td><td>Any JSON value, in <code>__interrupt__</code> and <code>get_state(config).interrupts</code></td><td>No payload: <code>next == ('page',)</code>; read <code>state.values</code></td></tr>
+        <tr><td>Resume</td><td><code>Command(resume=value)</code>; <code>interrupt()</code> returns <code>value</code></td><td><code>invoke(None, config)</code></td></tr>
+        <tr><td>Reject or reroute</td><td>The node branches on the value</td><td><code>update_state(config, {…}, as_node="page")</code> skips the node</td></tr>
+        <tr><td>On resume</td><td>The node runs again from its first line</td><td>The paused node had not started; it runs once</td></tr>
+        <tr><td>No checkpointer</td><td>Pauses, but resuming raises <code>RuntimeError</code></td><td>Stops with no <code>__interrupt__</code> key; resuming raises <code>EmptyInputError</code></td></tr>
+        <tr><td>Best for</td><td>Approvals with context, in production</td><td>Breakpoints while debugging</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>The engineer wants to…</th><th>Call</th><th>What runs</th></tr></thead>
+      <tbody>
+        <tr><td>Approve as proposed</td><td><code>invoke(Command(resume={"approve": True}), config)</code></td><td><code>escalate</code> again from the top, then <code>page</code></td></tr>
+        <tr><td>Change the decision</td><td><code>Command(resume={"approve": True, "severity": "SEV1"})</code></td><td>The same, with the edited value</td></tr>
+        <tr><td>Correct what the graph believes</td><td><code>update_state(config, {…}, as_node="assess")</code>, then <code>invoke(None, config)</code></td><td><code>escalate</code> re-assesses and pauses again with a new payload</td></tr>
+        <tr><td>Reject</td><td><code>Command(resume={"approve": False, "reason": …})</code></td><td><code>escalate</code> routes to <code>END</code>; nobody is paged</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> treat everything above <code>interrupt()</code> as code that will run at least twice.
+    Keep it pure (build the payload), and put side effects after the decision: <code>if decision["approve"]: post_status_update(…)</code>.
+    If a side effect must come first, give it an idempotency key such as <code>INC-2041:investigating</code>.</div>
+  <div class="callout warn"><b>Common trap:</b> testing the pause in a notebook without a checkpointer. It appears to work, because
+    <code>invoke</code> returns with <code>__interrupt__</code>. The first real resume then fails with
+    <code>RuntimeError: Cannot use Command(resume=...) without checkpointer</code>. With <code>InMemorySaver</code> it is worse: after a
+    restart, the resume quietly starts the investigation again and the approval is lost.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-durable-execution.html"><small>← Previous</small>Durable execution: checkpointers, threads, resuming</a>
+    <a class="next" href="04-subgraphs-send.html"><small>Next →</small>Sub-graphs and parallel fan-out with Send</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative escalation for INC-2041. Synthetic; the on-call engineer is eng-104.
+const DATA = {
+  summary: 'DEP-8812 is stalled at 0/3 ready since 00:55: the readiness probe times out after 30 s and start-up takes 41 s. CR-3309 finished at 22:35, before the stall.',
+  impact: 'Card payments failing for about 4% of checkouts (support confirmed at 07:58)',
+  interruptId: '29e4b540380f1cf93cf27b8474d3fa2f'
+};
+const S = { mode: 'dynamic', cp: 'postgres', side: false, phase: 'idle', runs: 0, posts: 0, pages: 0, sev: 'SEV2', impact: false, lost: false, last: null, busy: false, outcome: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const payload = () => ({ incident: 'INC-2041', severity: S.sev, summary: DATA.summary, ...(S.impact ? { customer_impact: DATA.impact } : {}), proposed: { action: 'page', team: 'payments-platform' }, evidence: 7 });
+
+function render() {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const line = (x1, y1, x2, y2) => el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)' }, svg);
+  const paused = S.phase === 'paused', at = paused ? (S.mode === 'dynamic' ? 'escalate' : 'page') : null;
+  const nodes = [['triage', 16, 'LLM'], ['gather ×5', 140, 'five systems'], ['assess', 264, 'LLM'], ['escalate', 388, S.mode === 'dynamic' ? 'interrupt()' : 'decide'], ['page', 560, 'page the team']];
+  nodes.forEach(([n, x, sub], j) => {
+    const done = S.phase !== 'idle' && (j < 3 || (j === 3 && (S.mode === 'static' || S.phase === 'done')) || (j === 4 && S.pages > 0));
+    const here = n === at;
+    el('rect', { x, y: 60, width: 108, height: 46, rx: 9, fill: here ? 'var(--warn-soft)' : done ? 'var(--accent-soft)' : 'var(--surface)', stroke: here ? 'var(--warn)' : n === 'page' ? 'var(--p4)' : n === 'gather ×5' ? 'var(--p1)' : 'var(--p3)', 'stroke-width': here ? 3 : 1.5 }, svg);
+    el('text', { x: x + 54, y: 80, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, text: n }, svg);
+    el('text', { x: x + 54, y: 96, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: sub }, svg);
+    if (j < 4) line(x + 108, 83, nodes[j + 1][1] - 2, 83);
+  });
+  line(668, 83, 742, 83);
+  el('circle', { cx: 762, cy: 83, r: 18, fill: 'var(--surface)', stroke: 'var(--p2)', 'stroke-width': 2 }, svg);
+  el('text', { x: 762, y: 87, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, text: 'END' }, svg);
+  el('path', { d: 'M442,60 C442,8 762,8 762,63', fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.3, 'stroke-dasharray': '5 4', 'marker-end': 'url(#ah)' }, svg);
+  el('text', { x: 600, y: 46, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: 'rejected → END' }, svg);
+  if (S.mode === 'static') { el('rect', { x: 524, y: 52, width: 8, height: 62, rx: 2, fill: 'var(--warn)' }, svg); el('text', { x: 528, y: 128, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--warn)', 'font-weight': 600, text: 'interrupt_before' }, svg); }
+  // the reviewer's view
+  el('rect', { x: 16, y: 150, width: 868, height: 140, rx: 10, fill: 'var(--surface-2)', stroke: paused ? 'var(--warn)' : 'var(--border)', 'stroke-width': paused ? 2 : 1 }, svg);
+  el('text', { x: 30, y: 172, 'font-size': 12, 'font-weight': 700, text: paused ? (S.mode === 'dynamic' ? 'On-call view · payload from interrupt()' : 'On-call view · no payload: reading state.values') : S.phase === 'idle' ? 'On-call view · nothing to review yet' : S.phase === 'error' ? 'On-call view · the resume failed' : 'On-call view · decided' }, svg);
+  if (paused || S.phase === 'done') {
+    const p = payload(), rows = [['incident', p.incident + ' · ' + p.severity + ' proposed'], ['summary', p.summary.slice(0, 104) + '…'], ['impact', S.impact ? DATA.impact : '— (not known to the graph)'], ['proposed', 'page payments-platform · 7 evidence items']];
+    rows.forEach(([k, v], j) => { el('text', { x: 30, y: 196 + j * 22, 'font-size': 11, 'font-weight': 600, fill: 'var(--p3)', text: k }, svg); el('text', { x: 110, y: 196 + j * 22, 'font-size': 11, text: v }, svg); });
+  }
+  [['escalate runs', S.runs], ['status updates', S.posts], ['pages sent', S.pages]].forEach(([k, v], j) => {
+    el('text', { x: 786, y: 196 + j * 30, 'text-anchor': 'end', 'font-size': 18, 'font-weight': 700, fill: k === 'status updates' && v > 1 ? 'var(--bad)' : 'var(--text)', text: v }, svg);
+    el('text', { x: 792, y: 196 + j * 30, 'font-size': 10, class: 'muted', text: k }, svg);
+  });
+}
+function codeHtml() {
+  const kw = s => `<span class="kw">${s}</span>`, st = s => `<span class="st">"${s}"</span>`, cm = s => `<span class="cm"># ${s}</span>`;
+  if (S.mode === 'static') return `${kw('def')} escalate(state):\n${S.side ? `    post_status_update(state[${st('incident')}], ${st('investigating')})  ${cm('runs once')}\n` : ''}    ${kw('return')} {${st('proposed')}: {${st('action')}: ${st('page')}, ${st('team')}: ${st('payments-platform')}}}\n\ngraph = builder.compile(checkpointer=${S.cp === 'none' ? kw('None') : 'checkpointer'},\n                        interrupt_before=[${st('page')}])\ngraph.invoke({${st('incident')}: ${st('INC-2041')}}, config)   ${cm('stops before page')}\ngraph.get_state(config).next   ${cm("('page',)")}\n\n${cm('approve: run page')}\ngraph.invoke(${kw('None')}, config)\n${cm('reject: mark page as done without running it')}\ngraph.update_state(config, {${st('paged')}: ${kw('False')}}, as_node=${st('page')})`;
+  return `${kw('def')} escalate(state):\n${S.side ? `    post_status_update(state[${st('incident')}], ${st('investigating')})  ${cm('runs again on resume')}\n` : ''}    decision = interrupt({\n        ${st('incident')}: state[${st('incident')}], ${st('severity')}: state[${st('severity')}],\n        ${st('summary')}: state[${st('summary')}], ${st('proposed')}: {${st('action')}: ${st('page')}, ${st('team')}: ${st('payments-platform')}},\n    })\n${S.side ? '' : `    ${kw('if')} decision[${st('approve')}]:\n        post_status_update(state[${st('incident')}], ${st('escalated')})  ${cm('after the decision: once')}\n`}    ${kw('return')} {${st('decision')}: decision, ${st('severity')}: decision.get(${st('severity')}, state[${st('severity')}])}\n\ngraph = builder.compile(checkpointer=${S.cp === 'none' ? kw('None') + '  ' + cm('resume will fail') : 'checkpointer'})\nout = graph.invoke({${st('incident')}: ${st('INC-2041')}}, config)\nout[${st('__interrupt__')}]          ${cm('[Interrupt(value={…}, id=…)]')}\ngraph.invoke(Command(resume={${st('approve')}: ${kw('True')}}), config)`;
+}
+function outHtml() {
+  if (S.phase === 'idle') return '<span class="cm"># run to the pause</span>';
+  if (S.phase === 'error') return `<span class="bad">${esc(S.last)}</span>`;
+  if (S.phase === 'paused' && S.mode === 'dynamic') return esc(`{'incident': 'INC-2041', 'evidence': [...7 items], 'summary': '…',\n '__interrupt__': [Interrupt(\n    value=${JSON.stringify(payload(), null, 2).replace(/\n/g, '\n    ')},\n    id='${DATA.interruptId}')]}`);
+  if (S.phase === 'paused') return esc(`{'incident': 'INC-2041', 'evidence': [...7 items], 'proposed': {...}}\n\ngraph.get_state(config).next        → ('page',)\ngraph.get_state(config).interrupts  → ()`) + (S.cp === 'none' ? '\n<span class="cm"># no checkpointer: nothing says it paused</span>' : '');
+  return esc(S.last);
+}
+function show() {
+  render();
+  document.getElementById('out').innerHTML = outHtml();
+  document.getElementById('outTitle').textContent = S.phase === 'paused' ? 'What invoke() returned (paused)' : 'Last result';
+  document.getElementById('code').innerHTML = codeHtml();
+  const v = document.getElementById('verdict');
+  if (S.phase === 'done' || S.phase === 'error' || S.outcome) {
+    const [k, html] = S.outcome || ['', '']; v.className = 'note ' + k; v.innerHTML = html;
+  } else { v.className = 'note'; v.innerHTML = S.phase === 'paused' ? '<b>Paused.</b> The checkpoint holds the run. Decide, or restart the process first.' : 'Run to the pause.'; }
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${S.runs}</b><span>times escalate ran</span></div><div class="stat"><b>${S.posts}</b><span>status updates posted</span></div><div class="stat"><b>${S.pages}</b><span>pages sent</span></div><div class="stat"><b>${S.sev}</b><span>severity</span></div>`;
+  document.getElementById('runBtn').disabled = S.busy || S.phase !== 'idle';
+  document.getElementById('restartBtn').disabled = S.busy || S.phase !== 'paused';
+  document.querySelectorAll('#decide button').forEach(b => b.disabled = S.busy || S.phase !== 'paused');
+}
+function enterEscalate(note) { S.runs++; if (S.side) { S.posts++; logLine(logEl, `escalate: post_status_update("INC-2041", "investigating")${note || ''}`, S.posts > 1); } }
+async function runToPause(fromRestart) {
+  S.busy = true; S.phase = 'running'; show();
+  for (const n of ['triage', 'gather ×5 (changes ∥ tickets ∥ knowledge ∥ diagnostics ∥ logs)', 'assess']) { logLine(logEl, `${fromRestart ? '(again) ' : ''}<b>${n}</b> ran`); await sleep(reducedMotion ? 0 : 200); }
+  enterEscalate(S.runs ? ' (again)' : '');
+  if (S.mode === 'dynamic') logLine(logEl, `escalate: interrupt(payload) · ${S.cp === 'none' ? 'returned with __interrupt__ (nothing saved)' : 'checkpoint saved, run returns'}`, true);
+  else logLine(logEl, `escalate finished · stopped before page${S.cp === 'none' ? ' (no __interrupt__ key in the output)' : ' · next=(\'page\',)'}`, true);
+  S.phase = 'paused'; S.busy = false; show();
+}
+async function decide(d) {
+  if (S.busy || S.phase !== 'paused') return; S.busy = true;
+  const fail = (msg, out) => { S.phase = 'error'; S.last = msg; S.outcome = ['bad', out]; logLine(logEl, esc(msg), true); };
+  if (S.cp === 'none') {
+    if (S.mode === 'dynamic') fail('RuntimeError: Cannot use Command(resume=...) without checkpointer', '<b>The pause could not be resumed.</b> <code>interrupt()</code> returned, but nothing was saved to resume from. Compile with a checkpointer.');
+    else fail('EmptyInputError: Received no input for __start__', '<b>The stop could not be resumed.</b> Without a checkpointer, <code>invoke(None, config)</code> has nothing to continue from.');
+    S.busy = false; return show();
+  }
+  if (S.lost) {
+    if (d === 'state') { fail('graph.get_state(config).values == {}: there is no paused run to edit', '<b>The paused run is gone.</b> The new process has an empty <code>InMemorySaver</code>, so there is no state to edit.'); S.busy = false; return show(); }
+    if (S.mode === 'static') { fail('EmptyInputError: Received no input for __start__', '<b>The paused run is gone.</b> The new process has an empty <code>InMemorySaver</code>, so there is nothing to continue.'); S.busy = false; return show(); }
+    logLine(logEl, 'Command(resume=…) on an empty thread: the graph starts again from START, with no incident in the input', true);
+    S.lost = false; S.busy = false; await runToPause(true);
+    S.outcome = ['bad', `<b>The approval was lost.</b> The new process had an empty <code>InMemorySaver</code>. The resume did not fail: it ran the whole investigation again without its input and paused again${S.side ? `, and posted another status update (${S.posts} so far)` : ''}. Use PostgresSaver.`];
+    return show();
+  }
+  if (d === 'state') {
+    S.impact = true; S.sev = 'SEV1';
+    if (S.mode === 'dynamic') {
+      logLine(logEl, `update_state(config, {"customer_impact": "${DATA.impact}"}, as_node="assess") · interrupt cleared, next=('escalate',)`, true);
+      logLine(logEl, 'invoke(None, config): escalate runs again with the new state'); enterEscalate(' (again)');
+      logLine(logEl, 'escalate: interrupt(payload) · new payload proposes SEV1', true);
+      S.last = null; S.outcome = ['warn', '<b>Paused again with a new payload.</b> Editing state as <code>assess</code> made <code>escalate</code> re-assess: it now proposes SEV1. Approve or reject.'];
+    } else {
+      logLine(logEl, `update_state(config, {"customer_impact": …, "severity": "SEV1"}) · next is still ('page',)`, true);
+      S.outcome = ['warn', '<b>State edited while stopped.</b> Nothing re-ran: the static stop is before <code>page</code>, which will read SEV1 when it runs.'];
+    }
+    S.busy = false; return show();
+  }
+  if (S.mode === 'dynamic') {
+    const val = d === 'reject' ? { approve: false, reason: 'Handled under CR-3318; no page needed' } : d === 'edit' ? { approve: true, severity: 'SEV1' } : { approve: true };
+    logLine(logEl, `invoke(Command(resume=${JSON.stringify(val)}), config)`, true);
+    enterEscalate(' (again: the node restarts from its first line)');
+    logLine(logEl, `escalate: interrupt() returned ${JSON.stringify(val)}`);
+    if (val.approve) { if (!S.side) { S.posts++; logLine(logEl, 'escalate: post_status_update("INC-2041", "escalated")'); } if (val.severity) S.sev = val.severity; S.pages++; logLine(logEl, `<b>page</b>: payments-platform paged at ${S.sev}`, true); }
+    else logLine(logEl, 'escalate → END · nobody paged · reason recorded in state', true);
+    S.last = `{'incident': 'INC-2041', 'decision': ${JSON.stringify(val)}, 'severity': '${S.sev}', 'paged': ${val.approve ? 'True' : 'None'}}`;
+  } else {
+    if (d === 'reject') { logLine(logEl, 'update_state(config, {"paged": False}, as_node="page") · next=() · nothing to run', true); S.last = "{'paged': False}  # page never ran"; }
+    else {
+      if (d === 'edit') { S.sev = 'SEV1'; logLine(logEl, 'update_state(config, {"severity": "SEV1"})'); }
+      logLine(logEl, 'invoke(None, config)'); S.pages++; logLine(logEl, `<b>page</b>: payments-platform paged at ${S.sev}`, true); S.last = `{'severity': '${S.sev}', 'paged': True}`;
+    }
+  }
+  S.phase = 'done';
+  const twice = S.posts > 1;
+  S.outcome = twice ? ['warn', `<b>${S.pages ? 'Paged once' : 'Not paged'}, but ${S.posts} status updates were posted.</b> The side effect sits above <code>interrupt()</code>, so it ran each time <code>escalate</code> ran (${S.runs} times). Move it after the decision or make it idempotent.`]
+    : ['ok', `<b>${S.pages ? `Paged once at ${S.sev}` : 'Rejected: nobody paged'}.</b> <code>escalate</code> ran ${S.runs} time${S.runs > 1 ? 's' : ''}; ${S.posts ? (S.mode === 'static' ? 'the status update was posted once, when escalate ran before the stop' : 'the status update was posted once, after the decision') : 'no status update was posted'}.`];
+  S.busy = false; show();
+}
+function restart() {
+  if (S.busy || S.phase !== 'paused') return;
+  if (S.cp === 'postgres') logLine(logEl, 'Process restarted. The checkpoint and the pending interrupt are rows in Postgres: the run is still paused.', true);
+  else if (S.cp === 'memory') { S.lost = true; logLine(logEl, 'Process restarted. The InMemorySaver went with the old process; the new one is empty.', true); }
+  else logLine(logEl, 'Process restarted. There was no checkpointer, so nothing changes.', true);
+  show();
+}
+function reset(msg) { Object.assign(S, { phase: 'idle', runs: 0, posts: 0, pages: 0, sev: 'SEV2', impact: false, lost: false, last: null, outcome: null }); show(); if (msg) logLine(logEl, msg); }
+[['modeSeg', 'mode', 'pause'], ['cpSeg', 'cp', 'checkpointer']].forEach(([id, key, label]) =>
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    if (S.busy) return; S[key] = b.dataset.v;
+    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    reset(`${label}: ${b.textContent}.`);
+  }));
+document.getElementById('sideBtn').onclick = e => { if (S.busy) return; S.side = !S.side; e.currentTarget.setAttribute('aria-pressed', S.side); reset(`Status update ${S.side ? 'before the pause (the trap)' : 'after the decision'}.`); };
+document.getElementById('runBtn').onclick = () => { if (!S.busy && S.phase === 'idle') runToPause(false); };
+document.getElementById('restartBtn').onclick = restart;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+document.querySelectorAll('#decide button').forEach(b => b.onclick = () => decide(b.dataset.d));
+reset();
+logLine(logEl, 'Run to the pause and approve. Then try the side effect before the pause, editing state, InMemorySaver with a restart, and no checkpointer.');
+
+renderQuiz('quiz', [
+  { q: 'What happens when <code>escalate</code> calls <code>interrupt(payload)</code> on a graph with a checkpointer?',
+    options: ['The process sleeps until someone replies', 'LangGraph sends the payload to the on-call engineer',
+      'The node finishes and the next node waits', 'The run stops and saves a checkpoint, and <code>invoke</code> returns the payload under <code>__interrupt__</code>. When you resume with <code>Command(resume=value)</code>, the node runs again and <code>interrupt()</code> returns <code>value</code>'],
+    answer: 3,
+    explain: 'Nothing blocks: the run ends, and its state sits in the checkpointer for as long as it takes. Your service shows the payload to a person and later calls <code>invoke(Command(resume=…), config)</code> on the same <code>thread_id</code>, perhaps from another process.' },
+  { q: 'With <code>post_status_update()</code> above <code>interrupt()</code>, one approval leaves two status updates. Why?',
+    options: ['The approval was sent twice', 'On resume LangGraph re-runs the interrupted node from its first line, so the call above <code>interrupt()</code> runs again',
+      'Postgres replayed the write', 'The status API retried'],
+    answer: 1,
+    explain: 'A resumed node is not continued mid-function; it is executed again, and <code>interrupt()</code> returns the resume value instead of pausing. Keep code above it free of side effects, or make them idempotent.' },
+  { q: 'While the run is paused, support confirms customer impact that the graph does not know about. The engineer wants the escalation reassessed with it. What do you do?',
+    options: ['Approve and add a comment in chat', 'Start a new thread with the extra input',
+      'Call <code>update_state(config, {"customer_impact": …}, as_node="assess")</code>, then <code>invoke(None, config)</code>: <code>escalate</code> runs with the new state and pauses again with a new payload', 'Edit the checkpoint row in Postgres'],
+    answer: 2,
+    explain: 'Updating state “as” <code>assess</code> writes a new checkpoint whose next node is <code>escalate</code>, and clears the pending interrupt. On <code>invoke(None)</code> the node sees the new state, proposes SEV1 and asks again. History keeps both versions (Topic 5).' },
+  { q: 'A teammate says: “The interrupt worked in my notebook without a checkpointer, so we can add one later.” What happens on the first resume?',
+    options: ['<code>RuntimeError: Cannot use Command(resume=...) without checkpointer</code>, because nothing was saved to resume from', 'It works, because the state is in the notebook',
+      'The graph resumes from START', 'The payload is returned again'],
+    answer: 0,
+    explain: 'The pause itself needs nothing: <code>invoke</code> just returns with <code>__interrupt__</code>. Resuming means loading the saved checkpoint and its pending interrupt, which needs a checkpointer. A static <code>interrupt_before</code> without one is worse: it stops silently, and resuming raises <code>EmptyInputError</code>.' },
+  { q: '<code>InMemorySaver</code>: the process restarts while the run is paused, and then the engineer approves. What happens?',
+    options: ['The approval is applied as normal', '<code>EmptyInputError</code>',
+      'No error: <code>Command(resume=…)</code> on the now-empty thread starts the graph again from START, without its input, and pauses again. The approval is lost', 'The page is sent without approval'],
+    answer: 2,
+    explain: 'The new process has an empty saver, so there is no pending interrupt for the resume value to answer. In LangGraph 1.2.24 the graph simply runs again and stops at the same interrupt. Nothing fails loudly, which is why a restart test belongs in the lab.' }
+]);
+</script>
+</body>
+</html>

@@ -413,7 +413,7 @@ svg .code.s { font-size: 11.5px; }
   <div class="kicker">Topic 2 · How context fails</div>
   <h2>Fitting in the window is not enough: <span class="hl">accuracy falls as context grows</span></h2>
   <div class="body">
-    <svg viewBox="0 0 1160 300" role="img" aria-label="Two schematic charts. Left, lost in the middle: accuracy against the position of the relevant fact in the context is high at the start and the end and lowest in the middle, where a runbook step at message 150 of the thread is missed. Right, context rot: accuracy against input length declines steadily as the context grows, well before the window's hard limit.">
+    <svg viewBox="0 0 1160 300" role="img" aria-label="Two schematic charts. Left, lost in the middle: accuracy against the position of the relevant fact in the context is high at the start and the end and lowest in the middle, where the start-up measurement at message 151 of the thread is missed. Right, context rot: accuracy against input length declines steadily as the context grows, well before the window's hard limit.">
       <g id="s4"></g>
     </svg>
     <div class="callout warn mt14"><span class="big">!</span><div><b>Common trap:</b> treating a very large window as a quality budget. It is a capacity limit. Put the facts the answer depends on at the start or the end, and keep the middle short.</div></div>
@@ -502,7 +502,7 @@ svg .code.s { font-size: 11.5px; }
     <table class="cmp tight mt14">
       <tr><th>Scope</th><th>Lives for</th><th>Service Desk example</th><th>Written by</th></tr>
       <tr><td>temp:</td><td>one invocation, never persisted</td><td><code>temp:raw_line_count</code> = 5000</td><td>a tool or callback, via <code>state</code></td></tr>
-      <tr><td>(no prefix)</td><td>one session</td><td><code>incident_id</code> = "INC-4821"</td><td><code>output_key</code>, <code>tool_context.state</code></td></tr>
+      <tr><td>(no prefix)</td><td>one session</td><td><code>incident_id</code> = "INC-2041"</td><td><code>output_key</code>, <code>tool_context.state</code></td></tr>
       <tr><td>user: · app:</td><td>all of one user's sessions · all users</td><td><code>user:style</code> = "terse" · <code>app:policy_version</code></td><td>state, kept by a persistent session service</td></tr>
       <tr><td>Memory Bank</td><td>across sessions, with an optional TTL</td><td>“Payments does not page on-call for P3.”</td><td><code>add_session_to_memory</code>; generated, then consolidated</td></tr>
     </table>
@@ -560,7 +560,7 @@ client.memory_banks.memories.create(name=BANK_NAME,
 
 root_agent = <span class="a">Agent</span>(
     name=<span class="y">"ops_copilot"</span>,
-    model=<span class="y">"gemini-3.8-flash"</span>,
+    model=<span class="y">"gemini-3.5-flash"</span>,
     static_instruction=OPS_POLICY,       <span class="c"># ①  fixed text, sent first</span>
     instruction=(                        <span class="c"># ②  filled from state</span>
         <span class="y">"Team: {user:team?}. Style: {user:style?}. "</span>
@@ -630,10 +630,10 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
     events_compaction_config=<span class="a">EventsCompactionConfig</span>(
         compaction_interval=3, overlap_size=1,          <span class="c"># sliding window: every 3 invocations</span>
         token_threshold=60_000, event_retention_size=10, <span class="c"># or once a prompt reaches 60k, keep the last 10 events raw</span>
-        summarizer=<span class="a">LlmEventSummarizer</span>(llm=<span class="a">Gemini</span>(model=<span class="y">"gemini-3.8-flash"</span>)),  <span class="c"># default: the root agent's model</span>
+        summarizer=<span class="a">LlmEventSummarizer</span>(llm=<span class="a">Gemini</span>(model=<span class="y">"gemini-3.5-flash"</span>)),  <span class="c"># default: the root agent's model</span>
     ))</div>
   </div>
-  <aside class="notes">Stretch material. Verified on ADK 2.15: after compaction, the next request starts with the summary, followed by the recent raw turns. The original events stay in the session, so audit and replay still work. Each trigger is set as a pair: compaction_interval with overlap_size, and token_threshold with event_retention_size. You can use either pair or both. Common trap: a summary is lossy and can poison the context. It may drop INC-4821's ID or record lap 2's guess as a fact, so write must-keep facts to state before you rely on a summary. For tasks that run for hours, compaction plus written state is what keeps lap 200 as cheap as lap 20. Question: what is the one fact your incident agent must never lose to a summary?</aside>
+  <aside class="notes">Stretch material. Verified on ADK 2.15: after compaction, the next request starts with the summary, followed by the recent raw turns. The original events stay in the session, so audit and replay still work. Each trigger is set as a pair: compaction_interval with overlap_size, and token_threshold with event_retention_size. You can use either pair or both. Common trap: a summary is lossy and can poison the context. It may drop INC-2041's ID or record lap 2's guess as a fact, so write must-keep facts to state before you rely on a summary. For tasks that run for hours, compaction plus written state is what keeps lap 200 as cheap as lap 20. Question: what is the one fact your incident agent must never lose to a summary?</aside>
 </section>
 
 <!-- ===================== 15. HANDS-ON ===================== -->
@@ -645,16 +645,17 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
       <svg viewBox="0 0 480 286" role="img" aria-label="Lab environment. On your lab VM, Service Desk Agent v1 from Module 01 reads the 300-message incident thread fixture and the runbook pack. It calls Gemini on Vertex AI and Memory Bank in the programme's cloud project. Every run writes tokens, latency and benchmark quality to a before-and-after log. An optional extension repeats the run with context caching on and off.">
         <g id="labenv"></g>
       </svg>
-      <div class="term sm"><div class="bar"><i></i><i></i><i></i></div><span class="c"># 01 · Baseline: unmanaged context on the 300-message thread</span>
-<span class="c">#    per call: prompt_token_count · cached_content_token_count · latency</span>
-<span class="c">#    quality: the benchmark questions about this incident</span>
-<span class="c"># 02 · Policy: budget, compaction and trimming</span>
-<span class="c">#    EventsCompactionConfig · after_tool_callback · runbook sections</span>
-<span class="c"># 03 · Memory: team and user preferences in Memory Bank</span>
+      <div class="term sm"><div class="bar"><i></i><i></i><i></i></div><span class="c"># labs/module-02 · offline stand-in if no cloud</span>
+<span class="c"># 01 · Arm A: unmanaged context, 300-message thread</span>
+<span class="c">#    ContextMeter per call · probes C01–C05</span>
+<span class="c"># 02 · search_runbook · trim_tool_output · budget · compaction</span>
+<span class="p">$</span> python run_benchmark.py --agent engineered \
+    --compare outputs/m02_bench_v1.jsonl
+<span class="c"># 03 · Memory: user and team preferences → CONTEXT_POLICY.md</span>
 <span class="p">$</span> adk web --port 8000 \
     --memory_service_uri=agentengine://$MEMORY_BANK_ID
-<span class="c"># 04 · Extension: the same run, caching off vs on</span>
-<span class="c">#    App(context_cache_config=ContextCacheConfig())</span>
+<span class="c"># 04 · Extension: the same arms, caching off vs on</span>
+<span class="p">$</span> python run_experiment.py --cache
 <span class="c">#   </span><span class="p">tokens ↓</span>   <span class="y">latency ↓</span>   <span class="h">quality ≥ baseline</span></div>
     </div>
     <div class="labs l4">
@@ -664,7 +665,7 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
       <div class="card"><span class="n">04</span><div><h3>Context caching<span class="ext">extension</span></h3><p>Caching off vs on, for cost and latency on the same run.</p></div></div>
     </div>
   </div>
-  <aside class="notes">The lab files will live in labs/module-02/ as this deck's runtime companion. They are not generated yet, so the terminal shows only what the lab plan implies, and the starter repo supplies the exact paths. Lab 01 is the control: do not skip the measurement, or nothing afterwards can be compared. Lab 02 implements the context policy from slide 8. Lab 03 needs a Memory Bank instance in the programme project, so confirm MEMORY_BANK_ID before class. Lab 04 is the optional extension, for fast finishers or as homework. If pacing slips, run Lab 03 with InMemoryMemoryService (same interface, keyword search) and demo the real Memory Bank from the trainer's screen. Solution Build output: the context policy and long-term memory of team and user preferences.</aside>
+  <aside class="notes">The labs are in labs/module-02/: a README, four lab guides and starter and solution notebooks, and every lab also runs offline on the scripted stand-in. Lab 01 is the control: it carries v1 forward, records the B01–B15 baseline and measures arm A on the 300-message thread. Do not skip the measurement, or nothing afterwards can be compared. Lab 02 implements the context policy from slide 8: learners write trim_tool_output and the incident summary prompt, and see arm B fail to move the middle probes before arm C fixes them. Lab 03 adds user memory and team memory, then writes CONTEXT_POLICY.md, the Solution Build. It needs a Memory Bank instance in the programme project, so confirm MEMORY_BANK_ID before class; without it, the lab uses InMemoryMemoryService (same interface, keyword search), and you can demo the real Memory Bank from the trainer's screen. Lab 04 is the optional extension, for fast finishers or as homework. If pacing slips, python run_experiment.py runs arms A to D in one command.</aside>
 </section>
 
 <!-- ===================== 16. RECAP ===================== -->
@@ -685,7 +686,7 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
         <div class="q"><span class="hint">click to reveal</span>The answer quotes one healthy line out of 5,000 log lines. Which failure, and which fix?<div class="a">Distraction. Trim the tool output to error lines in an after_tool_callback, or isolate log reading in a sub-agent.</div></div>
         <div class="q"><span class="hint">click to reveal</span>Where do you keep “payments does not page on-call for P3”?<div class="a">Long-term memory under a team scope. Not session state, which ends with the session, and not the static instruction, which serves every team.</div></div>
         <div class="q"><span class="hint">click to reveal</span>The system prompt is 8,000 tokens, yet cached tokens stay at zero. Likely cause?<div class="a">Something dynamic, such as a timestamp or user name, sits early in the prefix. Move it after the static part.</div></div>
-        <div class="q"><span class="hint">click to reveal</span>After compaction, the agent loses INC-4821's ID. What is the fix?<div class="a">Write the ID to session state and read it with an instruction template. Summaries are lossy; state is exact.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>After compaction, the agent loses INC-2041's ID. What is the fix?<div class="a">Write the ID to session state and read it with an instruction template. Summaries are lossy; state is exact.</div></div>
       </div>
       <div class="next"><div><div style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85">Next up</div><b>Module 03: Agentic RAG</b></div><span style="font-size:26px">→</span></div>
     </div>
@@ -873,7 +874,7 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
   el("circle", { cx: 80, cy: 62, r: 7, class: "d2" }, s4); T(s4, 94, 58, "message 1: used", "m");
   el("circle", { cx: 520, cy: 70, r: 7, class: "d2" }, s4); T(s4, 506, 58, "message 300: used", "m end");
   R(s4, 292, 198, 16, 16, "badbox");
-  sty(T(s4, 300, 150, "runbook step at message 150", "m mid bad-t"), "font-weight:700");
+  sty(T(s4, 300, 150, "start-up time at message 151", "m mid bad-t"), "font-weight:700");
   sty(T(s4, 300, 168, "missed", "m mid bad-t"), "font-weight:700");
   dot(s4, "d3", u, 6, 0, 6);
   line(s4, "M600,0 L600,290", "ln-soft");
@@ -960,7 +961,7 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
     return x;
   };
   // Write
-  let x7 = col(0, "Write", "save it outside the window", "incident_id = \"INC-4821\" → state");
+  let x7 = col(0, "Write", "save it outside the window", "incident_id = \"INC-2041\" → state");
   frameRect(s7, x7, 64, 110, 120, "frame"); T(s7, x7 + 55, 82, "window", "m mid");
   seg(s7, x7 + 10, 92, 90, 24, "his", "turns", 11); seg(s7, x7 + 10, 120, 90, 24, "too", "result", 11); seg(s7, x7 + 10, 148, 90, 24, "his", "answer", 11);
   R(s7, x7 + 150, 74, 122, 100, "box2"); T(s7, x7 + 211, 96, "state · memory", "t mid");
@@ -1037,7 +1038,7 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
       phase(r, (i * 3 + k) % 3, 3, 3);
     });
     R(s9, x, 70, SW, 22, "k3").setAttribute("rx", 4);
-    sty(T(s9, x + SW / 2, 85, "incident_id = " + ["INC-4821", "INC-4833", "INC-4840"][i], "mid mono"), "font-size:11.5px");
+    sty(T(s9, x + SW / 2, 85, "incident_id = " + ["INC-2041", "INC-4833", "INC-4840"][i], "mid mono"), "font-size:11.5px");
   });
   R(s9, 180, 104, 890, 22, "k3").setAttribute("rx", 4);
   sty(T(s9, 625, 119, "user:style = \"terse\" · user:team = \"payments\"   (every session of eng-042)", "mid mono"), "font-size:11.5px");
@@ -1050,7 +1051,7 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
 
   /* ---- Slide 10: Memory Bank — generate (extract, consolidate), then retrieve ---- */
   const s10 = document.getElementById("s10");
-  card(s10, 0, 0, 260, 52, "k0", "Session events", "Monday · the INC-4821 thread");
+  card(s10, 0, 0, 260, 52, "k0", "Session events", "Monday · the INC-2041 thread");
   line(s10, "M130,52 L130,84", "ln arrow"); sty(T(s10, 140, 73, "generate", "m"), "fill:var(--accent);font-weight:700");
   R(s10, 0, 84, 260, 74, "k3");
   T(s10, 14, 106, "Extraction · an LLM pass", "t");
@@ -1182,7 +1183,7 @@ app = <span class="a">App</span>(name=<span class="y">"ops_copilot"</span>, root
   card(lb, 0, 100, 220, 60, "k0", "Incident fixture", "300 messages + logs · runbooks", true);
   frameRect(lb, 250, 84, 230, 112, "frame-m");
   T(lb, 365, 100, "programme cloud project", "m mid");
-  nb(lb, 262, 110, 206, 34, "k3", "Gemini · gemini-3.8-flash");
+  nb(lb, 262, 110, 206, 34, "k3", "Gemini · gemini-3.5-flash");
   nb(lb, 262, 152, 206, 34, "k2", "Memory Bank");
   card(lb, 0, 220, 300, 60, "k2", "Before / after log", "tokens · latency · benchmark quality", true);
   R(lb, 320, 220, 160, 60, "ghost");
