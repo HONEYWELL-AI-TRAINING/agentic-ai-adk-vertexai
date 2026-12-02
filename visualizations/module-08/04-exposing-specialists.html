@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exposing specialists</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #payload { max-height: 330px; }
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 8 · Specialist Agents</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Exposing specialists: agent-as-tool in ADK; the Agent2Agent (A2A) protocol</h1>
+  <p class="lede">The Change-Risk specialist can sit in the supervisor’s process as an <code>AgentTool</code>, or run as its own service that the supervisor
+    reaches over A2A. The question the supervisor asks is identical; what changes is the boundary it crosses. Step through one call in each mode,
+    read the payload at every hop, then take the specialist down and see where the failure surfaces.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">exposed as</span>
+      <div class="seg" id="mode"><button data-v="tool" aria-pressed="true">Agent-as-tool (in process)</button><button data-v="a2a" aria-pressed="false">A2A (remote service)</button></div>
+      <button id="down" aria-pressed="false">Specialist down</button></div>
+    <div class="ctlrow"><button class="primary" id="next">Next step ▶</button><button id="all">Play all</button><button id="reset">Reset</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 250" role="img" aria-label="Supervisor on the left, a process or network boundary, the specialist on the right and the MCP server below it"></svg></div>
+    <div class="grid grid-2">
+      <div><div class="panel-title" id="ptitle">Payload</div><pre class="code" id="payload"></pre></div>
+      <div><div class="panel-title">What the supervisor’s code looks like</div><pre class="code" id="src"></pre><div class="stats" id="stats"></div></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative payloads. A2A is shown in the 0.3 JSON-RPC binding (<code>message/send</code>, <code>kind</code> fields); newer spec revisions rename some
+      methods and fields, and the SDK handles that for you. Latency figures are canned to show the shape, not measured.</p>
+  </div>
+
+  <h2>Choosing the boundary</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Concern</th><th>Agent-as-tool (<code>AgentTool</code>)</th><th>A2A (<code>RemoteA2aAgent</code>, <code>to_a2a</code>)</th></tr></thead>
+      <tbody>
+        <tr><td>Deployment</td><td>Ships and versions with the supervisor</td><td>Own service, own release cycle and owner team</td></tr>
+        <tr><td>Language / framework</td><td>ADK, Python</td><td>Any: a LangGraph or Java agent can sit behind the same card</td></tr>
+        <tr><td>Discovery</td><td>Python import</td><td>Agent card at <code>/.well-known/agent-card.json</code></td></tr>
+        <tr><td>Trust boundary</td><td>Same process, same credentials</td><td>HTTP: authenticate, authorise and rate-limit like any API</td></tr>
+        <tr><td>Latency and failures</td><td>No network; exceptions in process</td><td>Adds a round trip; timeouts, 401s, version skew</td></tr>
+        <tr><td>Use it when</td><td>One team owns both sides</td><td>Teams or runtimes differ, or the specialist is shared by several supervisors</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Production baseline:</b> start with agent-as-tool, because it has no network, no auth and no versioning problem. Move a specialist behind A2A when a second team or
+    runtime needs it. The supervisor code barely changes: both are tools it can call, and the card keeps the same description.</div>
+  <div class="callout warn"><b>Common trap:</b> “A2A replaces MCP.” MCP connects an agent to tools and data. A2A connects an agent to another agent. In this build the specialist reaches the ticketing
+    system through MCP, and the supervisor reaches the specialist through A2A. Both appear on the page.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-capability-descriptions-and-agent-cards.html"><small>← Previous</small>Capability descriptions and agent cards</a>
+    <a class="next" href="05-measuring-specialists.html"><small>Next →</small>Measuring specialists</a>
+  </div>
+</div>
+
+<script>
+const Q = 'Is CHG-3307 safe to apply on Friday?';
+const ANS = 'Medium risk (score 58). Freeze starts 18:00 Friday under POL-007; rollback plan RB-33 exists. Recommend Thursday 14:00.';
+const DATA = {
+  tool: [
+    { from: 'sup', to: 'sup', t: 'Supervisor model emits a function call', json: { function_call: { name: 'change_risk_specialist', args: { request: Q } } }, ms: 0, log: 'The specialist is declared as a tool; its single argument is <code>request</code>.' },
+    { from: 'sup', to: 'spec', t: 'AgentTool runs the specialist in-process', json: { agent: 'change_risk_specialist', invocation: 'new run, own session', user_message: Q }, ms: 5, log: '<code>AgentTool</code> starts the specialist’s own run in the same process. No network.' },
+    { from: 'spec', to: 'mcp', t: 'Specialist calls its scoped MCP tool', json: { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'assess_change_risk', arguments: { change_id: 'CHG-3307' } } }, ms: 90, log: 'The specialist reaches the ticketing system over MCP (Modules 5–6), through its filtered toolset.' },
+    { from: 'spec', to: 'sup', t: 'Final text returns as the tool result', json: { function_response: { name: 'change_risk_specialist', response: { result: ANS } } }, ms: 700, log: 'Only the specialist’s final answer comes back, not its intermediate tool calls.' },
+    { from: 'sup', to: 'sup', t: 'Supervisor writes the answer', json: { text: ANS + ' (source: change_risk_specialist)' }, ms: 400, log: 'The supervisor cites which specialist answered.' }
+  ],
+  a2a: [
+    { from: 'sup', to: 'sup', t: 'Supervisor model emits a function call', json: { function_call: { name: 'change_risk_specialist', args: { request: Q } } }, ms: 0, log: 'Same call as before. Here the tool wraps a <code>RemoteA2aAgent</code>.' },
+    { from: 'sup', to: 'spec', t: 'GET the agent card (cached after the first call)', json: { GET: 'https://change-risk-specialist.ops.example/.well-known/agent-card.json', 'response.name': 'change_risk_specialist', 'response.url': 'https://change-risk-specialist.ops.example/a2a/', 'response.skills[0].id': 'assess_change_risk' }, ms: 60, log: 'Discovery: the card names the endpoint and the skills. It is fetched once and reused.' },
+    { from: 'sup', to: 'spec', t: 'POST a JSON-RPC message to the card’s url', json: { jsonrpc: '2.0', id: '1', method: 'message/send', params: { message: { role: 'user', messageId: 'm-7f3a', parts: [{ kind: 'text', text: Q }] } } }, ms: 70, log: 'The request now crosses HTTP, with an authentication header in a real deployment.' },
+    { from: 'spec', to: 'mcp', t: 'Remote specialist calls its MCP tool', json: { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'assess_change_risk', arguments: { change_id: 'CHG-3307' } } }, ms: 90, log: 'Behind the A2A service, the same scoped MCP call as before.' },
+    { from: 'spec', to: 'sup', t: 'Task returns completed, with an artifact', json: { jsonrpc: '2.0', id: '1', result: { kind: 'task', id: 't-91c2', contextId: 'c-17', status: { state: 'completed' }, artifacts: [{ artifactId: 'a-1', parts: [{ kind: 'text', text: ANS }] }] } }, ms: 700, log: 'The task finished in one response. Long jobs would return <code>working</code> and be polled or streamed.' },
+    { from: 'sup', to: 'sup', t: 'Supervisor writes the answer', json: { text: ANS + ' (source: change_risk_specialist)' }, ms: 400, log: 'ADK converts the artifact back into an ordinary event; the supervisor cannot tell the difference.' }
+  ],
+  fail: {
+    tool: { at: 1, json: { error: 'RuntimeError', where: 'change_risk_specialist run', message: 'MCP toolset unreachable: ConnectError' }, log: 'In process, the specialist’s exception surfaces in the supervisor’s tool call. The supervisor sees a tool error it can explain or retry.' },
+    a2a: { at: 1, json: { error: 'ConnectError', where: 'GET agent-card.json', message: 'connection refused (or 503 / timeout)' }, log: 'Remote, the failure is a network error before any task exists: no card, no endpoint. Set a timeout and give the supervisor a fallback specialist.' }
+  },
+  src: {
+    tool: ['<span class="kw">from</span> google.adk.tools.agent_tool <span class="kw">import</span> AgentTool', '', 'supervisor = LlmAgent(', '    name=<span class="st">"supervisor"</span>, model=MODEL,', '    tools=[AgentTool(agent=change_risk),', '           AgentTool(agent=diagnostics),', '           AgentTool(agent=knowledge)],', ')'],
+    a2a: ['<span class="kw">from</span> google.adk.a2a.agent <span class="kw">import</span> RemoteA2aAgent', '<span class="kw">from</span> google.adk.tools.agent_tool <span class="kw">import</span> AgentTool', '', 'change_risk = RemoteA2aAgent(', '    name=<span class="st">"change_risk_specialist"</span>,', '    agent_card=<span class="st">".../.well-known/agent-card.json"</span>)', 'supervisor = LlmAgent(..., tools=[AgentTool(agent=change_risk), ...])', '', '<span class="cm"># server side, in the specialist repo:</span>', 'app = to_a2a(change_risk_agent, port=8001)']
+  }
+};
+const S = { mode: 'tool', i: 0, down: false, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const X = { sup: 110, spec: 690, mcp: 690 }, Y = { sup: 70, spec: 70, mcp: 195 };
+let tok = null;
+
+function steps() { return DATA[S.mode]; }
+function render() {
+  svg.innerHTML = '';
+  const a2a = S.mode === 'a2a';
+  el('line', { x1: 400, y1: 8, x2: 400, y2: 240, stroke: a2a ? 'var(--warn)' : 'var(--border)', 'stroke-width': 2, 'stroke-dasharray': '6 5' }, svg);
+  el('text', { x: 400, y: 24, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: a2a ? 'var(--warn)' : 'var(--muted)', text: a2a ? 'network boundary (HTTP)' : 'same process' }, svg);
+  const box = (k, label, sub, col, dead) => { el('rect', { x: X[k] - 90, y: Y[k] - 32, width: 180, height: 64, rx: 10, fill: dead ? 'var(--bad-soft)' : 'var(--surface)', stroke: dead ? 'var(--bad)' : col, 'stroke-width': 2 }, svg);
+    el('text', { x: X[k], y: Y[k] - 5, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, text: label }, svg);
+    el('text', { x: X[k], y: Y[k] + 14, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: sub }, svg); };
+  box('sup', 'Supervisor', 'LlmAgent + tools', 'var(--p3)');
+  box('spec', 'Change-Risk specialist', a2a ? 'own service · to_a2a' : 'LlmAgent as AgentTool', 'var(--p3)', S.down);
+  box('mcp', 'Service Desk MCP server', 'assess_change_risk', 'var(--p1)');
+  el('line', { x1: 200, y1: 70, x2: 600, y2: 70, stroke: 'var(--border)', 'stroke-width': 1.4 }, svg);
+  el('line', { x1: 690, y1: 102, x2: 690, y2: 163, stroke: 'var(--border)', 'stroke-width': 1.4 }, svg);
+  if (S.down) el('text', { x: 690, y: 118, 'text-anchor': 'middle', 'font-size': 18, fill: 'var(--bad)', text: '✕' }, svg);
+  const cur = S.i > 0 ? steps()[S.i - 1] : null;
+  tok = el('g', {}, svg);
+  el('circle', { r: 9, fill: 'var(--p0)' }, tok); tok.setAttribute('transform', cur ? `translate(${X[cur.to]},${Y[cur.to]})` : `translate(${X.sup},${Y.sup + 46})`);
+  tok.style.display = S.down && S.i > 0 && S.i - 1 >= DATA.fail[S.mode].at ? 'none' : '';
+  const out = cur ? (S.down && S.i - 1 >= DATA.fail[S.mode].at ? DATA.fail[S.mode].json : cur.json) : { note: 'Press “Next step” to send ' + JSON.stringify(Q) };
+  document.getElementById('payload').innerHTML = jsonHtml(out);
+  document.getElementById('ptitle').textContent = cur ? `Step ${S.i} of ${steps().length}: ${S.down && S.i - 1 >= DATA.fail[S.mode].at ? 'failure' : cur.t}` : 'Payload';
+  document.getElementById('src').innerHTML = DATA.src[S.mode].join('\n');
+  const ms = steps().slice(0, S.i).reduce((a, s) => a + s.ms, 0), hops = a2a ? 2 : 1;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${hops}</b><span>agent boundary hops</span></div><div class="stat"><b>${ms} ms</b><span>canned elapsed (non-LLM)</span></div>` +
+    `<div class="stat"><b>${a2a ? 'own release' : 'with supervisor'}</b><span>deployment</span></div>`;
+}
+async function advance() {
+  if (S.busy || S.i >= steps().length) return;
+  const f = DATA.fail[S.mode];
+  if (S.down && S.i === f.at) { S.i++; render(); logLine(logEl, f.log, true); S.i = steps().length; return; }
+  S.busy = true;
+  const s = steps()[S.i], a = [X[s.from], Y[s.from] || 0], b = [X[s.to], Y[s.to]];
+  if (s.from !== s.to) { render(); await tween(tok, X[s.from], Y[s.from], X[s.to], Y[s.to], 550); }
+  S.i++; render(); logLine(logEl, `<b>${S.i}.</b> ${s.t}. ${s.log}`, true);
+  S.busy = false;
+}
+async function playAll() { while (S.i < steps().length && !S.stop) { await advance(); await sleep(250); } }
+document.getElementById('next').onclick = advance;
+document.getElementById('all').onclick = async () => { if (S.i >= steps().length) reset(); await playAll(); };
+function reset() { S.i = 0; S.busy = false; render(); logLine(logEl, 'Reset.'); }
+document.getElementById('reset').onclick = reset;
+document.getElementById('down').onclick = e => { S.down = !S.down; e.target.setAttribute('aria-pressed', String(S.down)); reset(); logLine(logEl, S.down ? 'Specialist taken down: step through to see where it fails.' : 'Specialist is back up.', true); };
+segBind('mode', v => { S.mode = v; reset(); logLine(logEl, v === 'tool' ? 'Agent-as-tool: the specialist lives in the supervisor’s process.' : 'A2A: the specialist is its own service, discovered through its agent card.', true); });
+render(); logLine(logEl, 'Ready. Step through the in-process call first, then switch to A2A.');
+
+renderQuiz('quiz', [
+  { q: 'What does the supervisor’s model actually see for the specialist in both modes?',
+    options: ['The specialist’s source code', 'A tool with a name, a description and a request argument, either way', 'Two different tool types: one local, one remote', 'The full JSON-RPC envelope'],
+    answer: 1, explain: 'Both wrap the specialist as a tool. The transport is hidden below the tool boundary, which is why moving a specialist behind A2A does not change the supervisor’s prompt or its routing.' },
+  { q: 'Where does the specialist’s answer come from in the A2A flow?',
+    options: ['A streamed token from the supervisor', 'The <code>artifacts[].parts[].text</code> of the completed task', 'The agent card’s <code>description</code>', 'The MCP server’s <code>tools/list</code>'],
+    answer: 1, explain: 'A2A returns a task whose status is <code>completed</code> and whose artifacts hold the output. The card (discovery) and the MCP server (tools) are different channels.' },
+  { q: 'Take the specialist down in each mode. What is the operational difference?',
+    options: ['None: both raise the same exception', 'In process it is a runtime error inside the same run; remotely it is a network failure before any task exists, so you need timeouts and a fallback', 'Only A2A can fail', 'In-process failures are silent'],
+    answer: 1, explain: 'A remote specialist adds failure modes (connection refused, timeouts, 401, 503, version skew) that an in-process agent cannot have. Plan for them where you add the hop.' },
+  { q: 'Misconception: “A2A replaces MCP.” What is the correct relationship in this build?',
+    options: ['A2A carries tool calls and MCP carries agent calls', 'MCP connects the specialist to tools and data; A2A connects the supervisor to the specialist', 'They are two names for one protocol', 'A2A is only for streaming'],
+    answer: 1, explain: 'The same flow shows both: <code>tools/call assess_change_risk</code> (MCP) inside a specialist that is itself called by <code>message/send</code> (A2A).' },
+  { q: 'One team owns the supervisor and all three specialists, and they ship together every week. Which exposure do you choose?',
+    options: ['A2A for all three, to be future-proof', 'Agent-as-tool, and revisit when a second team or runtime needs a specialist', 'A2A for one, tool for two, at random', 'Neither: merge back into a generalist'],
+    answer: 1, explain: 'A2A buys independent deployment and cross-language reuse and costs a network hop, auth and versioning. With one owner and one release cycle you gain nothing and pay for all three.' }
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metrics that matter</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  #svg g[role=button] { cursor: pointer; }
+  #svg g[role=button]:focus { outline: none; }
+  #svg g[role=button]:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+  #expl { font-size: 14px; margin-top: 10px; }
+  #expl p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 10 · Evaluating Agents &amp; Tuned Models</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Metrics: task success, tool-call trajectory, routing accuracy, RAG faithfulness, latency and cost per task</h1>
+  <p class="lede">No single number describes an agent. One run can be right by a slightly different path, another can be fluent, grounded and wrong, and the cheapest run is often a failure.
+    Pick one of five scripted runs of the same question and click each metric to see how it is computed and what it cannot see.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">scripted run</span>
+      <div class="seg" id="run"><button data-v="0" aria-pressed="true">1 · reference path</button><button data-v="1" aria-pressed="false">2 · same tools, swapped</button><button data-v="2" aria-pressed="false">3 · one extra call</button><button data-v="3" aria-pressed="false">4 · stops early</button><button data-v="4" aria-pressed="false">5 · wrong specialist</button></div></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Six metrics for the selected run, with the reference and predicted tool trajectories"></svg></div>
+    <div id="expl" class="note"></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative runs of “Why is payments-api returning 503s?”. The trajectory scores use a toy implementation of the documented definitions on tool names only; the Vertex AI
+      metrics also compare tool inputs. The reference trajectory is <code>search_tickets → run_diagnostic → get_deploy_history</code>.</p>
+  </div>
+
+  <h2>Which metric catches which failure</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Metric</th><th>Question it answers</th><th>Blind to</th></tr></thead>
+      <tbody>
+        <tr><td>Task success</td><td>Did the user’s problem get solved? (facts, citations, the right action)</td><td>How, and at what cost; needs a checker or a calibrated judge (Topic 4)</td></tr>
+        <tr><td>Trajectory (exact, in-order, any-order, precision, recall)</td><td>Were the right tools called, in a sensible order, without waste?</td><td>An acceptable alternative path; strict match penalises it</td></tr>
+        <tr><td>Routing accuracy</td><td>Did the supervisor choose the right specialist?</td><td>Whether that specialist then did well</td></tr>
+        <tr><td>RAG faithfulness</td><td>Is every claim supported by the retrieved evidence?</td><td>Whether the right evidence was retrieved: run 5 is faithful and wrong</td></tr>
+        <tr><td>Latency</td><td>How long does the user wait? (use p50 and p95, not one run)</td><td>Quality; the fastest run here fails</td></tr>
+        <tr><td>Cost per task</td><td>What does one finished task cost? Divide by <i>successful</i> tasks too</td><td>Quality, and the cost of failures you must redo</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> report a small scorecard, not one score: task success first, trajectory and routing to localise a failure, faithfulness for grounded answers,
+    and latency and cost to price it. Here the five runs cost $0.0202 per task, but $0.0337 per <i>successful</i> task, because two of five runs fail.</div>
+  <div class="callout warn"><b>Common trap:</b> optimising the cheap, fast metric. Run 4 is the fastest of the five and the cheapest Diagnostics run, and it blames the wrong cause. Gate on success, then trade cost and latency
+    against it.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-golden-datasets.html"><small>← Previous</small>Golden datasets</a>
+    <a class="next" href="04-llm-as-judge.html"><small>Next →</small>LLM-as-judge: rubrics, calibration, bias</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. ok: task success; route: routed to Diagnostics; sup/tot: supported and total claims.
+const REF = ['search_tickets', 'run_diagnostic', 'get_deploy_history'];
+const DATA = { runs: [
+  { traj: ['search_tickets', 'run_diagnostic', 'get_deploy_history'], ok: 1, route: 'Diagnostics', sup: 5, tot: 5, s: 6.2, c: .021, note: 'Names DEP-4412 and cites KB-1182.' },
+  { traj: ['run_diagnostic', 'search_tickets', 'get_deploy_history'], ok: 1, route: 'Diagnostics', sup: 5, tot: 5, s: 6.8, c: .022, note: 'Same evidence gathered in a different order; the answer is the same.' },
+  { traj: ['search_tickets', 'search_kb', 'run_diagnostic', 'get_deploy_history'], ok: 1, route: 'Diagnostics', sup: 5, tot: 5, s: 8.9, c: .031, note: 'Correct, with one unnecessary knowledge search.' },
+  { traj: ['search_tickets', 'run_diagnostic'], ok: 0, route: 'Diagnostics', sup: 3, tot: 5, s: 4.9, c: .015, note: 'Never reads the deploy history, so it blames database saturation. Two claims are unsupported.' },
+  { traj: ['search_kb'], ok: 0, route: 'Knowledge', sup: 4, tot: 4, s: 5.3, c: .012, note: 'The supervisor sent it to Knowledge. It quotes KB-0207 accurately and never diagnoses anything.' }
+] };
+const S = { run: 0, m: 'success' };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function traj(p) {
+  const inRef = p.filter(t => REF.includes(t)).length, hit = REF.filter(t => p.includes(t)).length;
+  let i = 0; p.forEach(t => { if (t === REF[i]) i++; });
+  return { exact: p.length === REF.length && p.every((t, k) => t === REF[k]) ? 1 : 0, inorder: i === REF.length ? 1 : 0, any: hit === REF.length ? 1 : 0,
+    prec: inRef / p.length, rec: hit / REF.length };
+}
+const f2 = x => x.toFixed(2);
+function rows(r) {
+  const t = traj(r.traj);
+  return [
+    { k: 'success', name: 'Task success', val: r.ok ? 'pass' : 'fail', good: r.ok },
+    { k: 'trajectory', name: 'Tool-call trajectory', val: `in-order ${t.inorder} · P ${f2(t.prec)} · R ${f2(t.rec)}`, good: t.inorder && t.prec === 1 },
+    { k: 'routing', name: 'Routing accuracy', val: r.route === 'Diagnostics' ? 'correct' : `wrong: ${r.route}`, good: r.route === 'Diagnostics' },
+    { k: 'faith', name: 'RAG faithfulness', val: `${r.sup}/${r.tot} = ${f2(r.sup / r.tot)}`, good: r.sup === r.tot },
+    { k: 'latency', name: 'Latency', val: `${r.s.toFixed(1)} s`, good: null },
+    { k: 'cost', name: 'Cost per task', val: `$${r.c.toFixed(3)}`, good: null }
+  ];
+}
+function explain(r, k) {
+  const t = traj(r.traj);
+  return {
+    success: `<p><b>Task success.</b> Run ${S.run + 1}: ${r.ok ? 'passes' : 'fails'}. ${r.note}</p><p>Computed by a checker (names DEP-4412, cites KB-1182) or a judge. Blind to path and cost.</p>`,
+    trajectory: `<p><b>Trajectory</b> against the reference: exact match ${t.exact}, in-order match ${t.inorder}, any-order match ${t.any}, precision ${f2(t.prec)}, recall ${f2(t.rec)}.</p>` +
+      `<p>Exact: same calls, same order. In-order: the reference appears in order, extras allowed. Any-order: all reference calls appear. Precision: predicted calls that are in the reference ÷ predicted. Recall: reference calls found ÷ reference.</p>`,
+    routing: `<p><b>Routing.</b> The supervisor chose ${r.route}; the case expects Diagnostics. ${r.route === 'Diagnostics' ? 'Correct.' : 'This is a routing failure, so no specialist-level metric can rescue it.'}</p>`,
+    faith: `<p><b>Faithfulness.</b> ${r.sup} of ${r.tot} claims are supported by the retrieved evidence${r.sup === r.tot ? '' : '; the rest are not'}.</p>` +
+      (r.ok ? '' : '<p>Note it measures grounding, not correctness: it can be 1.00 on a task that failed.</p>'),
+    latency: `<p><b>Latency.</b> ${r.s.toFixed(1)} s end to end. One run says little; report p50 and p95 over the set.</p>`,
+    cost: `<p><b>Cost per task.</b> $${r.c.toFixed(3)} for this run (illustrative token pricing). Divide the total spend by successful tasks to price the outcome.</p>`
+  }[k];
+}
+function render() {
+  const r = DATA.runs[S.run], t = traj(r.traj);
+  svg.innerHTML = '';
+  rows(r).forEach((m, i) => {
+    const y = 8 + i * 40, on = S.m === m.k, g = el('g', {}, svg);
+    const col = m.good === null ? 'var(--p4)' : m.good ? 'var(--p2)' : 'var(--bad)';
+    el('rect', { x: 6, y, width: 470, height: 34, rx: 7, fill: on ? 'var(--accent-soft)' : 'var(--surface)', stroke: on ? 'var(--accent)' : 'var(--border)', 'stroke-width': on ? 2 : 1 }, g);
+    el('circle', { cx: 24, cy: y + 17, r: 6, fill: col }, g);
+    el('text', { x: 40, y: y + 21, 'font-size': 13, 'font-weight': 600, text: m.name }, g);
+    el('text', { x: 468, y: y + 21, 'text-anchor': 'end', 'font-size': 12, 'font-family': 'var(--mono)', fill: col, text: m.val }, g);
+    svgButton(g, `${m.name}: ${m.val}. Activate to read how it is computed.`, () => { S.m = m.k; render(); logLine(logEl, `<b>${m.name}</b> for run ${S.run + 1}: ${m.val}`); });
+  });
+  el('text', { x: 500, y: 22, 'font-size': 12, class: 'muted', text: 'reference trajectory' }, svg);
+  REF.forEach((n, i) => chip(500, 30 + i * 30, n, 'var(--p5)', false));
+  el('text', { x: 500, y: 150, 'font-size': 12, class: 'muted', text: `run ${S.run + 1} trajectory` }, svg);
+  r.traj.forEach((n, i) => chip(500, 158 + i * 30, n, REF.includes(n) ? 'var(--p2)' : 'var(--bad)', true));
+  el('text', { x: 500, y: 300, 'font-size': 11.5, class: 'muted', text: 'green: also in the reference · red: not in the reference' }, svg);
+  document.getElementById('expl').innerHTML = explain(r, S.m);
+}
+function chip(x, y, name, col, strong) {
+  el('rect', { x, y, width: 220, height: 24, rx: 12, fill: 'var(--surface-2)', stroke: col, 'stroke-width': strong ? 2 : 1.2 }, svg);
+  el('text', { x: x + 110, y: y + 16, 'text-anchor': 'middle', 'font-size': 11.5, 'font-family': 'var(--mono)', text: name }, svg);
+}
+function stats() {
+  const R = DATA.runs, n = R.length, ok = R.filter(r => r.ok).length, cost = R.reduce((a, r) => a + r.c, 0), rt = R.filter(r => r.route === 'Diagnostics').length;
+  const fa = R.reduce((a, r) => a + r.sup / r.tot, 0) / n, lat = R.reduce((a, r) => a + r.s, 0) / n;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${ok}/${n}</b><span>task success</span></div><div class="stat"><b>${rt}/${n}</b><span>routing accuracy</span></div>` +
+    `<div class="stat"><b>${f2(fa)}</b><span>mean faithfulness</span></div><div class="stat"><b>${lat.toFixed(1)} s</b><span>mean latency</span></div>` +
+    `<div class="stat"><b>$${(cost / n).toFixed(4)}</b><span>cost per task (all five)</span></div><div class="stat"><b>$${(cost / ok).toFixed(4)}</b><span>cost per <i>successful</i> task</span></div>`;
+}
+segBind('run', v => { S.run = +v; render(); const r = DATA.runs[S.run]; logLine(logEl, `<b>Run ${S.run + 1}:</b> ${r.note}`, !r.ok); });
+render(); stats(); logLine(logEl, 'Click a metric on the left, then switch runs and see which metric notices each difference. Stats are across all five runs.');
+
+renderQuiz('quiz', [
+  { q: 'Run 2 makes the same three calls as the reference in a different order. Which trajectory scores stay at 1?',
+    options: ['Exact match and in-order match', 'Any-order match, precision and recall; exact and in-order fall to 0', 'Only exact match', 'None: any change in order fails everything'],
+    answer: 1, explain: 'Exact and in-order match care about order. Any-order, precision and recall only ask whether the right calls were made. Choose the variant that matches whether order matters for your task.' },
+  { q: 'Run 5 has faithfulness 1.00 and fails the task. What does that tell you?',
+    options: ['The faithfulness score is broken', 'Faithfulness measures support from the retrieved evidence, not whether the right question was answered; routing sent it to Knowledge', 'The run should be counted as a pass', 'The model hallucinated'],
+    answer: 1, explain: 'Every claim was grounded in KB-0207, but it is the wrong evidence for the question. This is why you read faithfulness with success and routing.' },
+  { q: 'Total spend over the five runs is $0.101 and three runs succeed. What is the cost per successful task?',
+    options: ['$0.0202', '$0.0337', '$0.101', '$0.0505'],
+    answer: 1, explain: '$0.101 ÷ 3 ≈ $0.0337. The per-task figure ($0.0202) hides the cost of the failures; the cost per successful task is what the business actually pays for an outcome.' },
+  { q: 'Misconception: “run 4 is the fastest and cheap, so it is the best Diagnostics run.” What is wrong?',
+    options: ['Nothing; speed and cost are the goal', 'It skipped <code>get_deploy_history</code>, blamed the wrong cause and has two unsupported claims: it failed the task', 'It was routed to the wrong specialist', 'Its latency is not reliable'],
+    answer: 1, explain: 'Latency and cost are only meaningful among runs that succeed. Gate on task success, then compare cost and latency.' },
+  { q: 'Run 3 passes in-order match but has precision 0.75. What does the precision score add?',
+    options: ['Nothing, in-order already passed', 'It flags the extra <code>search_kb</code> call: the run is right but wasteful, which costs latency and money', 'It means the answer is wrong', 'It means the order was wrong'],
+    answer: 1, explain: 'In-order match tolerates extra calls. Precision (3 of 4 calls are in the reference) shows the waste; in this run it cost 2.7 s and $0.010 more than the reference run.' }
+]);
+</script>
+</body>
+</html>

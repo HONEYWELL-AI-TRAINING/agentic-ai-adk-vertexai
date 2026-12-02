@@ -1,0 +1,1271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Specialist Agents Deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens (shared by every module deck — never edit) ---------- */
+:root {
+  --bg: #e9ecf1; --slide: #fbfbfd; --surface: #ffffff; --surface-2: #eef1f5; --border: #d8dde5;
+  --text: #1b2330; --muted: #5b6678; --accent: #2f6fdb; --accent-soft: #dce8fb;
+  --ok: #1f8a4c; --ok-soft: #dcf2e4; --bad: #c43b3b; --bad-soft: #f9e0e0; --warn: #b7791f; --warn-soft: #fbefd8;
+  --p0: #2f6fdb; --p1: #d0682a; --p2: #2a9d6f; --p3: #8a4fd1; --p4: #c2417b; --p5: #3a8fa8;
+  --grid: rgba(27, 35, 48, .045);
+  --shadow: 0 1px 2px rgba(20,30,50,.06), 0 6px 20px rgba(20,30,50,.06);
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+    --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+    --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+    --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+    --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+  --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+  --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+  --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+  --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+}
+
+/* ---------- Stage & slides ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); overflow: hidden; }
+code, .mono { font-family: var(--mono); }
+.viewport { position: fixed; inset: 0; display: grid; place-items: center; }
+.deck { position: relative; width: 1280px; height: 720px; transform-origin: center center; flex: none; }
+.slide {
+  position: absolute; inset: 0; padding: 44px 64px 60px; display: flex; flex-direction: column;
+  background: var(--slide); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  opacity: 0; visibility: hidden; transform: translateX(24px); transition: opacity .35s ease, transform .35s ease, visibility 0s .35s;
+}
+.slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .35s ease, transform .35s ease; }
+.slide.before { transform: translateX(-24px); }
+.slide::before { /* accent rail */
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+  background: linear-gradient(var(--p0), var(--p3), var(--p1));
+}
+.foot {
+  position: absolute; left: 64px; right: 64px; bottom: 20px; display: flex; justify-content: space-between;
+  font-size: 13px; color: var(--muted); letter-spacing: .02em;
+}
+.foot b { color: var(--text); font-weight: 600; }
+
+.kicker { text-transform: uppercase; letter-spacing: .12em; font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+h1, h2 { margin: 0; letter-spacing: -.02em; }
+h2 { font-size: 38px; line-height: 1.12; font-weight: 800; }
+h2 .hl { color: var(--accent); }
+.sub { color: var(--muted); font-size: 18px; margin: 8px 0 0; max-width: 980px; line-height: 1.45; }
+.body { flex: 1; min-height: 0; margin-top: 22px; }
+.row { display: flex; gap: 20px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
+}
+.card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.tag { display: inline-block; font-family: var(--mono); font-size: 12.5px; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--text); }
+.callout {
+  display: flex; gap: 14px; align-items: center; border-radius: 14px; padding: 14px 18px; font-size: 16px; line-height: 1.4;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.callout.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.callout .big { font-size: 26px; font-weight: 800; color: var(--accent); flex: none; }
+.callout.warn .big { color: var(--warn); }
+
+/* ---------- SVG vocabulary ---------- */
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: var(--sans); fill: var(--text); font-size: 14px; }
+svg .t { font-weight: 600; font-size: 15px; }
+svg .m { fill: var(--muted); font-size: 12.5px; }
+svg .mono { font-family: var(--mono); }
+svg .acc { fill: var(--accent); }
+svg .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+svg .box2 { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.2; }
+svg .frame { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+svg .frame-m { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 5; }
+svg .ln { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+svg .ln-soft { stroke: var(--border); stroke-width: 1.4; fill: none; }
+svg .ln-acc { stroke: var(--accent); stroke-width: 2; fill: none; }
+svg .arrow { marker-end: url(#arr); }
+svg .arrow-acc { marker-end: url(#arr-acc); }
+svg .hub { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+svg .k0, svg .k1, svg .k2, svg .k3, svg .k4, svg .k5 { stroke-width: 1.8; }
+svg .k0 { fill: color-mix(in srgb, var(--p0) 22%, var(--surface)); stroke: var(--p0); }
+svg .k1 { fill: color-mix(in srgb, var(--p1) 22%, var(--surface)); stroke: var(--p1); }
+svg .k2 { fill: color-mix(in srgb, var(--p2) 22%, var(--surface)); stroke: var(--p2); }
+svg .k3 { fill: color-mix(in srgb, var(--p3) 22%, var(--surface)); stroke: var(--p3); }
+svg .k4 { fill: color-mix(in srgb, var(--p4) 22%, var(--surface)); stroke: var(--p4); }
+svg .k5 { fill: color-mix(in srgb, var(--p5) 22%, var(--surface)); stroke: var(--p5); }
+svg .kx { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.4; }
+svg .ghost { fill: none; stroke: var(--border); stroke-width: 1.4; stroke-dasharray: 4 4; }
+svg .tomb { fill: var(--surface); stroke: var(--p1); stroke-width: 1.8; stroke-dasharray: 5 4; }
+svg .cons { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.6; }
+svg .lag { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.6; }
+svg .unrep { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }
+svg .gone { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: .7; }
+svg .d0 { fill: var(--p0); } svg .d1 { fill: var(--p1); } svg .d2 { fill: var(--p2); }
+svg .d3 { fill: var(--p3); } svg .d4 { fill: var(--p4); } svg .d5 { fill: var(--p5); }
+svg .cell-t { font-size: 12px; font-weight: 600; text-anchor: middle; }
+svg .off-t { font-size: 11px; fill: var(--muted); text-anchor: middle; font-family: var(--mono); }
+svg .mid { text-anchor: middle; }
+svg .end { text-anchor: end; }
+svg .bad-t { fill: var(--bad); } svg .ok-t { fill: var(--ok); } svg .warn-t { fill: var(--warn); }
+
+/* ---------- Slide specifics ---------- */
+.title-grid { display: grid; grid-template-columns: 1fr 580px; gap: 36px; align-items: center; height: 100%; }
+.title-grid h1 { font-size: 64px; line-height: 1.02; font-weight: 800; letter-spacing: -.03em; }
+.title-grid h1 span {
+  background: linear-gradient(90deg, var(--p0), var(--p3) 55%, var(--p1)); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.title-grid .lede { font-size: 20px; color: var(--muted); line-height: 1.45; margin: 20px 0 26px; max-width: 520px; }
+.chips { display: flex; gap: 10px; flex-wrap: wrap; }
+@keyframes drop { 0% { opacity: 0; transform: translateY(-40px); } 25%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+.new-cell { animation: drop 3s ease-out infinite; transform-box: fill-box; }
+
+.modmap { display: grid; grid-template-columns: 6fr 10fr 8fr 8fr 8fr; gap: 8px; } /* weighted by module hours: 6 · 10 · 8 · 8 · 8 */
+.mod { border-radius: 10px; padding: 10px 10px 12px; font-size: 13px; line-height: 1.3; background: var(--surface); border: 1px solid var(--border); min-height: 64px; }
+.mod b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; letter-spacing: .06em; }
+.mod.now { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.mod.now b { color: rgba(255,255,255,.85); }
+.bands { display: grid; grid-template-columns: 16fr 24fr; gap: 8px; margin-top: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.bands div { border-top: 3px solid; padding-top: 6px; text-align: center; }
+
+.decouple { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 16px; }
+.decouple .card h3 { display: flex; align-items: center; gap: 8px; }
+.decouple .num { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; color: #fff; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.panel h3 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+.panel .cap { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 4px 0 8px; }
+.panel .foot-note { margin-top: auto; font-size: 14px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 8px; }
+
+table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+table.cmp th, table.cmp td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.cmp tr:last-child td { border-bottom: 0; }
+table.cmp th { background: var(--surface-2); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+table.cmp td:first-child { font-weight: 600; white-space: nowrap; }
+table.cmp td.k { color: var(--accent); font-weight: 600; }
+
+.quote { font-size: 28px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; margin: 0 0 18px; }
+.quote em { font-style: normal; color: var(--accent); }
+.event { font-family: var(--mono); font-size: 14px; line-height: 1.75; }
+.event .f { color: var(--muted); display: inline-block; width: 92px; }
+.event .v { color: var(--text); }
+.usecases { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.usecases span { font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
+
+.legend5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 12px; }
+.legend5 .card { padding: 12px 14px; border-top: 4px solid var(--accent); }
+.legend5 .card h3 { font-size: 15px; }
+.legend5 .card p { font-size: 13.5px; }
+.cards4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+.cards4 .card { padding: 12px 14px; }
+.cards4 .card p { font-size: 14px; color: var(--text); }
+.cards4 .card p b { color: var(--accent); }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.rule { display: flex; gap: 12px; align-items: flex-start; }
+.rule .ico { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 15px; }
+.rule h3 { margin: 0 0 2px; font-size: 16px; }
+.rule p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
+
+.term {
+  background: #0d1117; color: #d6deeb; border-radius: 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+  padding: 12px 14px; border: 1px solid #2a3240; white-space: pre; overflow: hidden;
+}
+.term .bar { display: flex; gap: 6px; margin: -2px 0 8px; }
+.term .bar i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+.term .bar i:nth-child(2) { background: #febc2e; } .term .bar i:nth-child(3) { background: #28c840; }
+.term .c { color: #7d8799; } .term .p { color: #7fd1a7; } .term .h { color: #82aaff; } .term .y { color: #ffcb6b; }
+.baseline { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.baseline div { text-align: center; background: var(--surface-2); border-radius: 10px; padding: 8px 4px; }
+.baseline b { display: block; font-size: 24px; color: var(--accent); }
+.baseline span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+.timeline { display: grid; grid-template-columns: repeat(6, 1fr); position: relative; margin-top: 14px; }
+.timeline::before { content: ""; position: absolute; left: 8%; right: 8%; top: 13px; height: 3px; background: linear-gradient(90deg, var(--muted), var(--accent)); border-radius: 2px; }
+.timeline .ev { text-align: center; position: relative; font-size: 13.5px; line-height: 1.35; padding: 0 6px; }
+.timeline .ev::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--slide); border: 3px solid var(--accent); margin: 5px auto 8px; }
+.timeline .ev.key::before { background: var(--accent); }
+.timeline .ev b { display: block; font-size: 16px; }
+.timeline .ev span { color: var(--muted); }
+
+.labs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+.labs .card { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+.labs .n { flex: none; font-weight: 800; font-size: 22px; color: var(--accent); line-height: 1; }
+
+.recap { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; }
+.take { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
+.take .card { padding: 12px 14px; }
+.take .card h3 { font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+.take .card h3 i { font-style: normal; color: var(--accent); font-weight: 800; }
+.take .card p { font-size: 13.5px; }
+.quiz { display: flex; flex-direction: column; gap: 10px; }
+.q { position: relative; padding-right: 110px !important; cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; font-size: 15px; transition: border-color .2s; }
+.q:hover { border-color: var(--accent); }
+.q .a { display: none; margin-top: 6px; color: var(--ok); font-size: 14px; font-weight: 500; }
+.q.open .a { display: block; }
+.q .hint { color: var(--muted); font-size: 12px; position: absolute; right: 14px; top: 13px; }
+.q.open .hint { display: none; }
+.next { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: 14px; background: var(--accent); color: #fff; }
+.next b { font-size: 18px; }
+
+/* ---------- Chrome: controls, progress, notes ---------- */
+.progress { position: fixed; left: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--p0), var(--p3)); transition: width .3s; z-index: 5; }
+.controls { position: fixed; right: 16px; top: 12px; display: flex; gap: 6px; z-index: 5; }
+.controls button {
+  font: 600 13px var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; cursor: pointer; opacity: .75;
+}
+.controls button:hover { opacity: 1; border-color: var(--accent); }
+.notes-panel {
+  position: fixed; left: 16px; right: 16px; bottom: 16px; max-height: 32vh; overflow: auto; z-index: 6; display: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; font-size: 15px; line-height: 1.5;
+  box-shadow: 0 10px 40px rgba(0,0,0,.25);
+}
+.notes-panel.show { display: block; }
+.notes-panel h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
+aside.notes { display: none; }
+
+/* ---------- Print: one slide per page ---------- */
+@page { size: 1280px 720px; margin: 0; }
+@media print {
+  body { overflow: visible; background: none; }
+  .viewport { position: static; display: block; }
+  .deck { transform: none !important; width: 1280px; height: auto; }
+  .slide { position: relative; opacity: 1; visibility: visible; transform: none; height: 720px; border-radius: 0; box-shadow: none; break-after: page; transition: none; }
+  .controls, .progress, .notes-panel { display: none !important; }
+  .q .a { display: block; } .q .hint { display: none; }
+}
+
+/* ---------- Shared extras (carried forward from the reference decks) ---------- */
+.title-grid .kicker { letter-spacing: .09em; white-space: nowrap; }
+svg .badbox { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.6; }
+.term.sm { font-size: 12px; line-height: 1.55; }
+.term .b { color: #ef7070; } .term .a { color: #c3a6ff; }
+.term { font-variant-ligatures: none; }
+table.cmp.tight { font-size: 13.5px; }
+table.cmp.tight th, table.cmp.tight td { padding: 7px 11px; }
+table.cmp.tight td:first-child { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+table.cmp.tight.plain td:first-child { font-family: var(--sans); font-size: 13.5px; }
+table.cmp.tight td code { font-size: 12px; }
+.rules2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
+.rules2 .card { padding: 12px 14px; border-left: 4px solid var(--accent); }
+.rules2 .card h3 { font-size: 15px; }
+.rules2 .card p { font-size: 13.5px; }
+svg .thr { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 6 4; fill: none; }
+svg .ln-ok { stroke: var(--ok); stroke-width: 2.2; fill: none; }
+svg .ln-bad { stroke: var(--bad); stroke-width: 2.2; fill: none; }
+/* Off-screen slides are not painted. Animations on them are paused in the script. */
+@media screen {
+  html.deck-ready .slide:not(.active) { content-visibility: hidden; contain-intrinsic-size: 1280px 720px; }
+}
+.slide { transition-duration: .16s, .16s, 0s; transition-delay: 0s, 0s, .16s; }
+
+/* ---------- Module 08 additions ---------- */
+/* Only the classes this module's slides use. Never redefine a shared token or class above. */
+/* Programme map for the 28-hour, 13-module programme: 14 cells in module order (the revised outline numbers modules in teaching order), weighted by hours (half-hour units), four day bands */
+.modmap.m13 { grid-template-columns: 3fr 5fr 5fr 4fr 3fr 4fr 4fr 4fr 4fr 4fr 4fr 4fr 5fr 3fr; gap: 4px; }
+.modmap.m13 .mod { padding: 7px 5px 8px; font-size: 11.5px; line-height: 1.25; min-height: 52px; border-radius: 8px; }
+.modmap.m13 .mod b { font-size: 10.5px; letter-spacing: 0; margin-bottom: 3px; white-space: nowrap; }
+/* Day bands share the module grid, so each band spans exactly its modules */
+.modmap.m13 .band { margin-top: 4px; border-top: 3px solid; padding-top: 6px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.modmap.m13 .band.d1 { grid-column: span 2; } .modmap.m13 .band.d4 { grid-column: span 4; }
+.modmap.m13 .band.d2, .modmap.m13 .band.d3 { grid-column: span 4; }
+.modmap.m13 .band span { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+/* Stretch material: the p5 "awareness / optional" colour */
+.kicker .stretch { color: var(--p5); }
+/* Side-by-side visual + code layouts */
+.split { display: grid; gap: 20px; align-items: start; }
+.split.s560 { grid-template-columns: 560px 1fr; }
+.term.xs { font-size: 11.5px; line-height: 1.5; }
+.term.xxs { font-size: 11px; line-height: 1.45; }
+.mt14 { margin-top: 14px; }
+.callout.mt14 { margin-top: 14px; }
+svg .mono { font-variant-ligatures: none; }
+.cards4 .card h3 { font-size: 15px; }
+/* MCP roles keep the programme colours: callers and the model k3, the MCP server and its tools k1, the ticketing API and other enterprise systems k4, the engineer k0 */
+/* Three lab cards (the template's default grid), compact */
+.labs .card p { font-size: 13px; }
+/* Tables beside or under a diagram */
+table.cmp.xs { font-size: 12.5px; }
+table.cmp.xs th, table.cmp.xs td { padding: 6px 10px; }
+table.cmp.xs td:first-child { font-size: 12px; }
+table.cmp code, .card code { font-size: .92em; }
+/* A stroke-only highlight that never hides what it marks */
+svg .ring { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: 6 4; }
+.split.s520 { grid-template-columns: 520px 1fr; }
+/* The lab's five steps, one card each */
+.labs.l5 { grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.labs.l5 .card { padding: 10px 12px; gap: 8px; }
+.labs.l5 .card h3 { font-size: 14px; }
+.labs.l5 .card p { font-size: 12.5px; }
+/* Four lab cards, one per step of the outline's lab */
+.labs.l4 { grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.labs.l4 .card { padding: 10px 12px; gap: 8px; }
+.labs.l4 .card h3 { font-size: 14px; }
+.labs.l4 .card p { font-size: 12.5px; }
+</style>
+</head>
+<body>
+
+<!-- Shared SVG defs (markers) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted)"/>
+    </marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--accent)"/>
+    </marker>
+  </defs>
+</svg>
+
+<div class="progress" id="progress"></div>
+<div class="viewport"><div class="deck" id="deck">
+
+<!-- ===================== 1. TITLE ===================== -->
+<section class="slide" data-title="Title">
+  <div class="title-grid">
+    <div>
+      <div class="kicker">Generative &amp; Agentic AI App Development · Module 08</div>
+      <h1>Specialist<br><span>agents</span></h1>
+      <p class="lede">Split the Service Desk Agent that carries dozens of tools into Change-Risk, Diagnostics and Knowledge specialists, each with a narrow job, a scoped MCP toolset and a card a router can read. Then measure whether the split earns its extra hop.</p>
+      <div class="chips">
+        <span class="pill">Advanced · core + stretch</span>
+        <span class="pill">5 topics + stretch · 1 lab</span>
+        <span class="pill">Python 3.12+ · ADK 2.x · MCP · A2A</span>
+      </div>
+    </div>
+    <svg viewBox="0 0 580 380" role="img" aria-label="A router and three specialists. A request arrives at the router, which reads the specialists' descriptions and sends it to one of them. Each specialist has its own scoped tools: Diagnostics has run_diagnostic and search_tickets, Change-Risk has get_ticket and search_tickets, Knowledge has search_kb and get_ticket, all with the tickets:read scope. Three requests cycle through: why the payments-api pipeline failed goes to Diagnostics, whether a change is safe to ship on Friday goes to Change-Risk, and which KB article covers a VPN token reset goes to Knowledge. Each routing decision is checked against the expected specialist.">
+      <g id="title-anim"></g>
+    </svg>
+  </div>
+  <aside class="notes">Welcome back to Day 3. In Module 07 you tuned a model; today you decide where it and the other models go. Point at the animation. One router on the left, three specialists on the right, each holding only the tools its job needs, with the tickets:read token you met in Module 06. Three requests cycle through, and the router picks a specialist for each by reading descriptions, nothing else. The deck follows the outline: why one agent with dozens of tools degrades, the anatomy of a specialist, cards and descriptions for routing, agent-as-tool and A2A, and measuring routing accuracy against the generalist you built in Module 01. The labs for this module are not generated yet, so the hands-on slide mirrors the outline's lab. Question for the room: if your team's agent keeps calling the wrong tool, how would you know whether it happens 1 time in 5 or 1 in 50?</aside>
+</section>
+
+<!-- ===================== 2. AGENDA ===================== -->
+<section class="slide" data-title="Agenda">
+  <div class="kicker">Today's route</div>
+  <h2>From one overloaded agent to <span class="hl">a measured team of specialists</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Agenda as a metro line with 8 stops: why one agent with dozens of tools degrades and how to split it; the anatomy of a specialist; capability descriptions and agent cards for routing; exposing specialists as agent-as-tool; the Agent2Agent protocol; measuring routing accuracy, task success and cost; the stretch on serving a specialist over A2A and calling a LangGraph specialist; and the hands-on lab">
+      <path id="metro" d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; opacity: .25"/>
+      <path d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; stroke-dasharray: 1 22"/>
+      <circle r="9" class="d2"><animateMotion dur="8s" repeatCount="indefinite"><mpath href="#metro"/></animateMotion></circle>
+      <g id="stops"></g>
+    </svg>
+    <div style="margin-top:6px">
+      <div class="kicker" style="color:var(--muted)">Where Module 08 sits in the 28-hour programme</div>
+      <div class="modmap m13">
+        <div class="mod"><b>M01 · 1.5 h</b>Agents</div>
+        <div class="mod"><b>M02 · 2.5 h</b>Context &amp; memory</div>
+        <div class="mod"><b>M03 · 2.5 h</b>Agentic RAG</div>
+        <div class="mod"><b>M04 · 2 h</b>Durable workflows</div>
+        <div class="mod"><b>M05 · 1.5 h</b>MCP basics</div>
+        <div class="mod"><b>M06 · 2 h</b>Custom MCP</div>
+        <div class="mod"><b>M07 · 2 h</b>Fine-tuning</div>
+        <div class="mod now"><b>M08 · 2 h</b>Specialists</div>
+        <div class="mod"><b>M09 · 2 h</b>Multi-agent</div>
+        <div class="mod"><b>M10 · 2 h</b>Evaluation</div>
+        <div class="mod"><b>M11 · 2 h</b>Security</div>
+        <div class="mod"><b>M12 · 2 h</b>Observability</div>
+        <div class="mod"><b>M13 · 2.5 h</b>Deploy</div>
+        <div class="mod"><b>W/FR · 1.5 h</b>Wrap-up</div>
+        <div class="band d1" style="border-color:var(--p0);color:var(--p0)">Day 1 · 4 h<span>Agents, context &amp; memory</span></div>
+        <div class="band d2" style="border-color:var(--p5);color:var(--p5)">Day 2 · 8 h<span>Knowledge, workflows &amp; MCP</span></div>
+        <div class="band d3" style="border-color:var(--p3);color:var(--p3)">Day 3 · 8 h<span>Tuning, specialists &amp; evaluation</span></div>
+        <div class="band d4" style="border-color:var(--p1);color:var(--p1)">Day 4 · 8 h<span>Secure, operate &amp; ship</span></div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Walk the route. Stop one is the case for splitting, and the three axes to split on. Stop two is what a specialist is made of: instructions, a scoped MCP toolset, its own knowledge and the right model. Stop three is how a router chooses, through descriptions and agent cards. Stops four and five are the two ways to expose a specialist, agent-as-tool inside ADK and the Agent2Agent protocol between services. Stop six is the one that keeps you honest: routing accuracy, task success and cost per call against the single generalist. The stretch serves a specialist over A2A and calls a LangGraph specialist from ADK. It is a two-hour module with the lab taking most of the time. Carry-forward: Module 09 puts these specialists under a supervisor with an approval gate, Module 10 turns today's routing test set into a full evaluation harness, and Module 11 hardens the boundaries between them. Question: which stop do you expect to argue about?</aside>
+</section>
+
+<!-- ===================== 3. WHY SPLIT ===================== -->
+<section class="slide" data-title="Why split the generalist">
+  <div class="kicker">Topic 1 · Generalist vs specialist</div>
+  <h2>One agent with dozens of tools <span class="hl">keeps picking the wrong one</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 252" role="img" aria-label="Left, one generalist agent with 36 tool definitions in every prompt, drawn as a grid. A change question makes it pick run_diagnostic, a wrong tool, and it recovers only on a later call, after spending tokens. Right, the same tools split across three specialists, Diagnostics, Change-Risk and Knowledge, each with a handful of tools and one scope. A router sends the change question to Change-Risk and one clean call answers it.">
+      <g id="s3"></g>
+    </svg>
+    <div class="cards4">
+      <div class="card"><h3>Selection degrades</h3><p>More tools means more near-duplicates. <b>The model picks by description</b>, so overlap becomes a wrong call.</p></div>
+      <div class="card"><h3>Every prompt pays</h3><p>All definitions travel with every turn. <b>Tool tokens crowd the context</b> you budgeted in Module 02.</p></div>
+      <div class="card"><h3>One token, every scope</h3><p>The generalist's identity must cover every tool. <b>Blast radius</b> is the union, as in Module 06.</p></div>
+      <div class="card"><h3>Nothing to isolate</h3><p>One prompt, one score. <b>You cannot tell which change</b> to instructions broke which job.</p></div>
+    </div>
+  </div>
+  <aside class="notes">This is the symptom behind the module's use case: the Service Desk Agent now carries dozens of tools and keeps choosing the wrong one. Look at the left grid. Every cell is a definition the model must read on every turn, and near-neighbours compete: a change question can pull run_diagnostic because both mention a service. The right-hand side holds the same tools, split three ways, with a router in front. The four cards are the costs: selection errors, tokens re-sent each turn, a single token that must hold every scope, and no unit you can test on its own. Bridge from software: this is the monolith-to-services argument, with the same caveat that a split must buy something you can measure. The 36 is illustrative of the scale, not a benchmark. Question: how many tools does your current agent register, and how many are near-duplicates?</aside>
+</section>
+
+<!-- ===================== 4. WHERE TO CUT ===================== -->
+<section class="slide" data-title="Where to cut">
+  <div class="kicker">Topic 1 · Generalist vs specialist: splitting by domain, toolset and risk</div>
+  <h2>Split on a reason: <span class="hl">risk, data or toolset</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 262" role="img" aria-label="A decision flow for a group of tools. First question: does the group differ in risk, such as read versus change versus paging someone? If yes, make it its own specialist with its own token, for example Change-Risk. If no, second question: does it use different domain data or vocabulary? If yes, its own specialist with its own knowledge scope, for example Knowledge. If no, third question: does it need a different, narrow toolset? If yes, its own specialist with its own MCP scopes, for example Diagnostics. If no, keep the tools in one agent.">
+      <g id="s4"></g>
+    </svg>
+    <div class="callout warn mt14"><span class="big">!</span><div><b>Common trap:</b> splitting by org chart, or by tool count alone. Every specialist adds a router decision, a prompt, a model call and a failure mode. Split when you can name the risk, the data or the toolset that differs, and keep the rest together. Module 09 returns to when multiple agents only add cost.</div></div>
+  </div>
+  <aside class="notes">Three axes, in the order a reviewer cares about. Risk first: tools that read, tools that change, and tools that page someone deserve different identities and often different approval, which is why Change-Risk stands alone. Domain next: if a group needs its own knowledge and vocabulary, such as the KB-… articles, it earns its own scope, which is the Knowledge specialist. Toolset last: a narrow set of diagnostic checks lets the model choose well, which is Diagnostics. The final box is as important: if nothing differs, leave the tools together. Bridge from design: this is service decomposition by change-rate and blast radius, not by team name. Question: which of your agent's tools would you refuse to give to the same identity as the others?</aside>
+</section>
+
+<!-- ===================== 5. ANATOMY ===================== -->
+<section class="slide" data-title="Anatomy of a specialist">
+  <div class="kicker">Topic 2 · Anatomy of a specialist</div>
+  <h2>A specialist is <span class="hl">four deliberate choices</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="The four layers of a specialist agent. Instructions: narrow, one job and one output shape. Scoped toolset: an MCP toolset filtered to named tools, using a token with only the scopes that job needs. Knowledge scope: only its own corpus, such as runbooks, KB articles or the change calendar. Model: right-sized for the job, a tuned Flash-tier model or a larger one. Above the stack, the name and description are the only parts the router reads. Each layer lights in turn.">
+      <g id="s5"></g>
+    </svg>
+    <div class="term xxs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># a specialist in ADK 2.x: the same McpToolset as Module 06</span>
+change_risk = <span class="a">LlmAgent</span>(
+    name=<span class="p">"change_risk"</span>,
+    model=TUNED_FLASH,         <span class="c"># Module 07's endpoint, or a Flash-tier model</span>
+    description=<span class="p">"Assesses the risk of one planned change: recent incidents on"</span>
+                <span class="p">" the service, blast radius, freeze windows. Not for live faults."</span>,
+    instruction=CHANGE_RISK_INSTRUCTION,   <span class="c"># one job, one output shape</span>
+    tools=[<span class="a">McpToolset</span>(
+        connection_params=<span class="a">StreamableHTTPConnectionParams</span>(
+            url=DESK_URL,
+            headers={<span class="p">"Authorization"</span>: <span class="p">f"Bearer {CHANGE_RISK_TOKEN}"</span>}),
+        tool_filter=[<span class="p">"get_ticket"</span>, <span class="p">"search_tickets"</span>])],   <span class="c"># its own list</span>
+)
+<span class="c"># router sees: name + description.  The model sees: everything above.</span></div>
+  </div>
+  <aside class="notes">Four decisions, and each can be wrong independently. The instruction is narrow: one job and one output shape, so the next module can hand its result to a supervisor. The toolset is the Module 06 McpToolset with a tool_filter, and crucially its own token, so the server only lists what this identity may use. The knowledge scope is the corpus this specialist may retrieve from, for example runbooks for Diagnostics and KB articles for Knowledge; it is the data equivalent of a scope. The model is chosen per job: a tuned Flash-tier model where the task is narrow and repeated, a larger one where it needs judgement. Notice that the router never sees the instruction or the tools, only the name and description at the top. That is why descriptions get their own slides. Question: which of the four layers would you change first if Change-Risk answered with the wrong shape?</aside>
+</section>
+
+<!-- ===================== 6. SCOPED TOOLSETS ===================== -->
+<section class="slide" data-title="Scoped toolsets">
+  <div class="kicker">Topic 2 · Anatomy of a specialist: scoped MCP toolsets, knowledge and model</div>
+  <h2>Each specialist gets <span class="hl">its own tools list, token and corpus</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 246" role="img" aria-label="A matrix of five tools against five callers. Tools: search_tickets, get_ticket, run_diagnostic, search_kb, escalate_ticket. The generalist holds the four read tools. Diagnostics holds search_tickets and run_diagnostic. Change-Risk holds get_ticket and search_tickets. Knowledge holds search_kb and get_ticket. escalate_ticket belongs to none of the specialists: only the Module 04 escalation workflow holds that scope, so approval stays outside the model. Each row is highlighted in turn.">
+      <g id="s6"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Specialist</th><th>Token scope</th><th>Knowledge scope</th><th>Model (illustrative)</th></tr>
+      <tr><td>Diagnostics</td><td><code>tickets:read</code></td><td>Runbooks and the service catalogue</td><td>Larger model today; a cheaper swap is tested in Module 10</td></tr>
+      <tr><td>Change-Risk</td><td><code>tickets:read</code></td><td>Change calendar and incident history</td><td>Your Module 07 tuned Flash-tier model</td></tr>
+      <tr><td>Knowledge</td><td><code>tickets:read</code></td><td>KB articles from the Module 03 index</td><td>Flash-tier; the retrieval does the work</td></tr>
+    </table>
+  </div>
+  <aside class="notes">This is Module 06's scope design applied per agent. Read the matrix by rows: each specialist connects with its own token and sees only the tools in its row, so a prompt injection in a ticket cannot reach a tool the specialist does not hold. Escalate_ticket is in nobody's row on purpose. Escalation stays with the Module 04 workflow and its approval step; Module 09 adds the human gate. The table is the other half: the knowledge each specialist may retrieve from, and a model chosen per job. The model column is an illustrative assignment, and the lab lets you decide from numbers; Module 10 will test the cheaper swap for Diagnostics. Bridge from security: least privilege per service account, now per agent. Question: which specialist would you trust with a write scope first, and what would you need to see before granting it?</aside>
+</section>
+
+<!-- ===================== 7. DESCRIPTIONS ===================== -->
+<section class="slide" data-title="Capability descriptions">
+  <div class="kicker">Topic 3 · Capability descriptions and agent cards: routing</div>
+  <h2>The description is <span class="hl">the router's only manual</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="A router reading descriptions. A request, can we ship CHG-5521 on Friday, reaches the router. With vague descriptions, Handles incident stuff, Handles changes and releases, and Helps with questions about services, the router splits between Diagnostics and Change-Risk and may pick either. With precise descriptions that say Use when and Not for, the request goes to Change-Risk alone. The two states alternate.">
+      <g id="s7"></g>
+    </svg>
+    <div class="rules2 mt14">
+      <div class="card"><h3>When to use it</h3><p>The situation it fits, in the service desk's own words: "a service is failing now", "a change is planned".</p></div>
+      <div class="card"><h3>When not to, and who does</h3><p>Name the neighbour. "Not for live faults: use Diagnostics" removes the overlap.</p></div>
+      <div class="card"><h3>What it needs</h3><p>The inputs: a service name, a change ID, a ticket ID. The router can ask for what is missing.</p></div>
+      <div class="card"><h3>What it returns</h3><p>The shape of the answer, so the next step knows what to expect.</p></div>
+    </div>
+  </div>
+  <aside class="notes">Module 06 told you a tool's description is the model's only manual. A specialist is the same one level up: the router chooses by description and nothing else. The animation alternates two versions of the same three descriptions. The vague set overlaps, so the router has two good candidates and flips a coin. The precise set says when to use and, just as important, when not to and who does instead, so one match survives. The four cards are the template to use for every specialist. Bridge from software: this is an API contract written for a caller that follows it literally, and the overlap here is like two routes matching the same path. Question: take any two of your agent's tools and write the sentence that would stop a model confusing them.</aside>
+</section>
+
+<!-- ===================== 8. AGENT CARDS ===================== -->
+<section class="slide" data-title="Agent cards">
+  <div class="kicker">Topic 3 · Capability descriptions and agent cards: discovery</div>
+  <h2>An agent card makes a specialist <span class="hl">discoverable, not just callable</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="Discovery with an agent card. The router, as the client, fetches the specialist's card from its well-known path. The card, a JSON document, holds the agent's name, description, endpoint URL, version, capabilities, skills with examples, and how to authenticate. The router adds each card to its routing table of names and descriptions, one row each for Diagnostics, Change-Risk and Knowledge, and chooses from that table.">
+      <g id="s8"></g>
+    </svg>
+    <div class="term xxs"><div class="bar"><i></i><i></i><i></i></div><span class="c">// GET https://change-risk.internal/.well-known/agent.json  (abridged)</span>
+{ <span class="h">"name"</span>: <span class="p">"change_risk"</span>,
+  <span class="h">"description"</span>: <span class="p">"Assesses the risk of one planned change ..."</span>,
+  <span class="h">"url"</span>: <span class="p">"https://change-risk.internal/a2a"</span>,
+  <span class="h">"version"</span>: <span class="p">"1.0.0"</span>,
+  <span class="h">"capabilities"</span>: { <span class="h">"streaming"</span>: <span class="y">false</span> },
+  <span class="h">"defaultInputModes"</span>: [<span class="p">"text/plain"</span>],
+  <span class="h">"defaultOutputModes"</span>: [<span class="p">"text/plain"</span>],
+  <span class="h">"skills"</span>: [{
+    <span class="h">"id"</span>: <span class="p">"assess_change"</span>,
+    <span class="h">"name"</span>: <span class="p">"Assess change risk"</span>,
+    <span class="h">"description"</span>: <span class="p">"Risk rating and reasons for one change ID"</span>,
+    <span class="h">"tags"</span>: [<span class="p">"change"</span>, <span class="p">"risk"</span>],
+    <span class="h">"examples"</span>: [<span class="p">"Is CHG-5521 safe to ship on Friday?"</span>]
+  }],
+  <span class="h">"securitySchemes"</span>: { <span class="h">"bearer"</span>: { <span class="h">"type"</span>: <span class="p">"http"</span>, <span class="h">"scheme"</span>: <span class="p">"bearer"</span> } } }
+
+<span class="c">// ADK builds this from the agent's name, description and tools,</span>
+<span class="c">// and serves it at /.well-known/agent.json (ADK 2.15.1).</span></div>
+  </div>
+  <aside class="notes">A description inside your own process is one thing; across services you need a published contract. That is the agent card in the Agent2Agent protocol: a JSON document at a well-known path that says who the agent is, where it listens, what it can do, with named skills and examples, and how to authenticate. A router that reads cards builds its routing table from them, so adding a specialist is publishing a card, not editing the router. ADK builds the card for you from the agent's name, description and tools, and serves it at the well-known path; the field set here is abridged, so check the protocol specification for the version you deploy. The card is also the place for the not-for sentence, so routing quality travels with the specialist. Bridge from software: think OpenAPI document plus service registry. Question: who in your organisation would own the card for a specialist, and who reviews changes to it?</aside>
+</section>
+
+<!-- ===================== 9. AGENT AS TOOL ===================== -->
+<section class="slide" data-title="Agent-as-tool">
+  <div class="kicker">Topic 4 · Exposing specialists: agent-as-tool in ADK</div>
+  <h2>Agent-as-tool keeps <span class="hl">the router in charge</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="Two ways to hand work to a specialist in ADK. Top, agent-as-tool: the router calls the specialist as a tool with a request, the specialist works in its own context and returns a result, and the router writes the final answer; the router keeps the conversation. Bottom, sub-agent transfer: the router hands the conversation to the specialist, which then replies to the user directly for the following turns.">
+      <g id="s9"></g>
+    </svg>
+    <div class="term xxs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># router.py: each specialist becomes a tool the router can call</span>
+<span class="h">from</span> google.adk.agents <span class="h">import</span> LlmAgent
+<span class="h">from</span> google.adk.tools.agent_tool <span class="h">import</span> AgentTool
+
+router = <span class="a">LlmAgent</span>(
+    name=<span class="p">"service_desk_router"</span>,
+    model=ROUTER_MODEL,
+    instruction=<span class="p">"Pick the one specialist whose description fits the request. "</span>
+                <span class="p">"Call it with a self-contained request. Do not answer from memory."</span>,
+    tools=[<span class="a">AgentTool</span>(agent=diagnostics),
+           <span class="a">AgentTool</span>(agent=change_risk),
+           <span class="a">AgentTool</span>(agent=knowledge)],
+)
+<span class="c"># name and description come from each agent; the specialist's text</span>
+<span class="c"># comes back as the tool result, in its own context window.</span>
+<span class="c"># ADK 2.15.1's AgentTool docstring: for an inline sub-agent, prefer</span>
+<span class="c">#   mode="single_turn" + sub_agents=[...] (the framework wraps it).</span></div>
+  </div>
+  <aside class="notes">ADK gives you two shapes. Agent-as-tool, on the right in code: the specialist is wrapped in an AgentTool, its name and description become the tool's, and the router calls it with a request and gets text back. The router keeps the conversation and writes the final answer, which is what you want when you must measure routing and combine results, and what Module 02 used for the log analyst. Transfer is the other shape: the conversation moves to the specialist, which then talks to the user. That suits an open-ended hand-off, but it makes routing harder to measure, because the router is out of the loop. Note the last comment: ADK 2.15.1's own docstring prefers mode single_turn with sub_agents for inline use, and wraps it for you; the lab uses whichever the course pinned. Question: which would you choose where the specialist needs to ask the user a clarifying question?</aside>
+</section>
+
+<!-- ===================== 10. A2A ===================== -->
+<section class="slide" data-title="The A2A protocol">
+  <div class="kicker">Topic 4 · Exposing specialists: the Agent2Agent (A2A) protocol</div>
+  <h2>MCP reaches tools; <span class="hl">A2A reaches another agent</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 252" role="img" aria-label="A sequence between a client agent, an A2A server that wraps the specialist, and the specialist's own tools. One: the client fetches the agent card. Two: it sends a message, is Change CHG-5521 safe on Friday. Three: the task moves from submitted to working. Four: the specialist calls its own MCP tool, get_ticket. Five: the tool result comes back. Six: the task completes and returns an artifact with the risk rating and reasons. The client never sees the specialist's prompt or tools.">
+      <g id="s10"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th></th><th>MCP</th><th>A2A</th></tr>
+      <tr><td>Peer</td><td>A tool or data source: typed and transparent</td><td>Another agent: opaque, it keeps its prompt, tools and memory</td></tr>
+      <tr><td>Unit of work</td><td>A call with a result</td><td>A task with a lifecycle: submitted, working, input-required, completed</td></tr>
+      <tr><td>Discovery</td><td><code>tools/list</code></td><td>An agent card at a well-known path</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Step through the sequence. First the client reads the card, then it sends a message, and the remote side turns it into a task that moves from submitted to working. Inside, the specialist does what it always did: it calls its own MCP tools, here get_ticket. The result goes back to the client as an artifact, a risk rating and reasons, and the task completes. What the client never sees is the prompt, the tools or the memory of the specialist. That opacity is the point of A2A and the difference from MCP, where the tool's schema is the whole interface. The table is the three differences to remember. Use the two together: MCP for what an agent calls, A2A for who it asks. Message and method names differ between protocol versions, so I have kept to the concepts. Question: what would you need the card to promise before you let another team's agent act for yours?</aside>
+</section>
+
+<!-- ===================== 11. CHOOSING ===================== -->
+<section class="slide" data-title="Choosing how to expose">
+  <div class="kicker">Topic 4 · Exposing specialists: agent-as-tool or A2A</div>
+  <h2>Start in-process; <span class="hl">move to A2A at an ownership boundary</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 210" role="img" aria-label="A coupling spectrum from tight to loose. A plain function tool, then an agent wrapped with agent-as-tool in the same process, then an A2A specialist run as its own service on the same platform, then an A2A specialist owned by another team or vendor. Along the line latency rises, and deployment moves from together to apart. The recommendation is to start at agent-as-tool and move right only when ownership, language or release cadence forces it.">
+      <g id="s11"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th></th><th>Agent-as-tool (in-process)</th><th>A2A (remote service)</th></tr>
+      <tr><td>Runs where</td><td>Inside the router's process</td><td>Its own service, found by its card</td></tr>
+      <tr><td>Owner and release</td><td>One team, one deploy</td><td>Another team may own it and ship on its own cadence</td></tr>
+      <tr><td>Framework</td><td>ADK</td><td>Any: a LangGraph specialist works the same way</td></tr>
+      <tr><td>Plan for</td><td>One model call more, in your process</td><td>Network failure, a timeout, a card that changes under you, auth between services</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Treat this like any service boundary. A specialist in the same process is a function call with a model behind it: cheap, easy to debug and to deploy. Move it behind A2A when something forces the split: a different team owns it, it must scale or release on its own, or it is written in another framework, as in this module's stretch. The price is the usual distributed-systems list in the bottom row: timeouts, retries, versioned contracts and authentication, plus a card that can change under you. Bridge from software: this is the modular monolith against microservices debate, with the same advice to extract when a boundary is real. Question: which of your agents would you leave in-process, and which already has an owner who wants to ship on their own?</aside>
+</section>
+
+<!-- ===================== 12. ROUTING ACCURACY ===================== -->
+<section class="slide" data-title="Routing accuracy">
+  <div class="kicker">Topic 5 · Measuring specialists: routing accuracy</div>
+  <h2>Routing is a classification: <span class="hl">score it like one</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="A routing confusion matrix, drawn as a shape rather than data. Rows are the expected specialist: Diagnostics, Change-Risk, Knowledge, and none, for a request nobody should handle. Columns are the specialist the router chose. Test cases drop into cells one by one. Cases on the diagonal are correct, shown in green. A few land off the diagonal: a change question sent to Diagnostics, a diagnostic question sent to Change-Risk, and a request that should have been refused but went to Knowledge.">
+      <g id="s12"></g>
+    </svg>
+    <div class="rules2">
+      <div class="card"><h3>Wrong specialist</h3><p>The cell that matters most. Read the row: which neighbour does it confuse with, and why? Usually a description overlap.</p></div>
+      <div class="card"><h3>Right one, wrong tool</h3><p>Routing was fine; the specialist's own selection failed. Score it separately in the trajectory.</p></div>
+      <div class="card"><h3>Should have refused</h3><p>Include requests no specialist owns. A router that always picks one is guessing.</p></div>
+      <div class="card"><h3>Real overlap</h3><p>Two answers are right. Label the case with both, or fix the boundary. Do not count it as a miss.</p></div>
+    </div>
+  </div>
+  <aside class="notes">Routing accuracy is the fraction of test requests the router sends to the expected specialist, and the confusion matrix tells you more than the single number. Rows are what the case should have gone to, columns where it went. The diagonal is success; the off-diagonal cells are your fixing list. The animation shows the shape of the report, not data: your real one comes from the lab's routing test set. Build that set the way you built the benchmark in Module 01: easy, hard and adversarial cases, with some that no specialist should take. The four cards on the right are the failure types. Separate routing from the specialist's own tool choice, otherwise you cannot tell which layer to fix. Question: which two specialists in your team would the matrix most likely show confused?</aside>
+</section>
+
+<!-- ===================== 13. TASK SUCCESS AND COST ===================== -->
+<section class="slide" data-title="Task success and cost">
+  <div class="kicker">Topic 5 · Measuring specialists: task success and cost per call</div>
+  <h2>A split pays only if <span class="hl">task success rises faster than cost per call</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 214" role="img" aria-label="Two prompt budgets, drawn to illustrative proportions and not measured. The generalist makes one model call whose prompt holds all tool definitions, the instruction and the history. The team makes a router call with three short descriptions, then a specialist call with only its own tools and instruction, so the team makes two or more calls but each prompt is smaller. Each path ends in an answer. Cost per call must add up every model call on the path, and latency adds a hop.">
+      <g id="s13"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Metric</th><th>How to compute it</th><th>Watch out</th></tr>
+      <tr><td>Task success</td><td>Share of cases the grader passes, from the same set for both designs</td><td>Grade the answer, not the route; Module 10 calibrates a judge</td></tr>
+      <tr><td>Cost per call</td><td>All model calls on the path (router plus specialists), tokens times price</td><td>Count the router; a tuned endpoint has its own cost model</td></tr>
+      <tr><td>Latency</td><td>Wall-clock for the whole path; the router adds a hop</td><td>Report p50 and a tail; compare against the generalist baseline</td></tr>
+    </table>
+  </div>
+  <aside class="notes">The bars are illustrative proportions, not measurements. The generalist makes one big call: every tool definition plus instructions plus history. The team makes a router call with three short descriptions and then a specialist call with only its own tools, so there are more calls but each prompt is smaller. Whether that is cheaper or dearer is an empirical question, which is why the table matters. Task success needs the same grader for both designs. Cost per call must sum every call on the path, including the router. Latency adds a hop. The comparison against the single generalist is the lab's main deliverable, and Module 10 builds the full harness around it. Question: what result would make you decide to keep the generalist for simple requests and route only the hard ones?</aside>
+</section>
+
+<!-- ===================== 14. STRETCH A2A ===================== -->
+<section class="slide" data-title="Serving over A2A (stretch)">
+  <div class="kicker">Topic 6 · <span class="stretch">Stretch</span> · Serving a specialist over A2A; a LangGraph specialist</div>
+  <h2>Serve it over A2A, and <span class="hl">ADK cannot tell the framework behind it</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="The ADK router on the left holds two RemoteA2aAgent entries. Across a dashed network boundary, two A2A servers. The first serves an ADK specialist, Change-Risk, wrapped with to_a2a on port 8001. The second is the Module 04 LangGraph incident workflow, behind an A2A server wrapper. Both publish an agent card, and the router calls either through the same task protocol. It cannot tell which framework runs behind each one. This is a stretch topic: optional if time is short.">
+      <g id="s14"></g>
+    </svg>
+    <div class="term xxs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># server side: serve an ADK specialist over A2A (ADK 2.15.1)</span>
+<span class="h">from</span> google.adk.a2a.utils.agent_to_a2a <span class="h">import</span> to_a2a
+a2a_app = <span class="a">to_a2a</span>(change_risk, host=<span class="p">"localhost"</span>, port=<span class="y">8001</span>)
+<span class="c"># ASGI app, card generated; run with uvicorn on :8001</span>
+
+<span class="c"># client side: the router adds it as a remote agent</span>
+<span class="h">from</span> google.adk.agents.remote_a2a_agent <span class="h">import</span> RemoteA2aAgent
+change_risk_remote = <span class="a">RemoteA2aAgent</span>(
+    name=<span class="p">"change_risk"</span>,
+    agent_card=<span class="p">"http://localhost:8001/.well-known/agent.json"</span>,
+    description=<span class="p">"Assesses the risk of one planned change ..."</span>)
+
+<span class="c"># a LangGraph specialist: put an A2A server (the a2a-sdk) in front of the</span>
+<span class="c"># compiled graph; the router sees only the card and the task protocol.</span></div>
+  </div>
+  <aside class="notes">This is the stretch, so compress it if pacing slips. Server side, ADK has to_a2a: hand it an agent and it returns an ASGI app that serves the card and the task endpoint, which you run with uvicorn. Client side, RemoteA2aAgent takes a name, the card URL and a description, and drops into the router like any other agent. The LangGraph case is the payoff from Module 04: put an A2A server in front of the incident workflow's compiled graph and ADK treats it as another specialist, which is why the guide said the two frameworks compose. Keep tools framework-neutral as MCP servers and the choice stays reversible. Do not run this on a shared host without authentication on the card's security scheme. Question: which of your existing workflows would you most like to call from an agent without rewriting it?</aside>
+</section>
+
+<!-- ===================== 15. HANDS-ON ===================== -->
+<section class="slide" data-title="Hands-on">
+  <div class="kicker">Hands-on · Split the Service Desk Agent and measure it</div>
+  <h2>Build three specialists, <span class="hl">then prove they beat the generalist</span></h2>
+  <div class="body">
+    <div style="display:grid;grid-template-columns:480px 1fr;gap:20px">
+      <svg viewBox="0 0 480 286" role="img" aria-label="Lab environment on your lab VM. A router agent, run with adk web, holds three specialists as tools: Diagnostics, Change-Risk and Knowledge. Each connects with its own token to the Service Desk MCP server from Module 06 or the knowledge index from Module 03. The models are Gemini in the programme's cloud project, including the Module 07 tuned endpoint. A routing test set and a report compare the router against the single generalist from Module 01. The A2A server for the stretch is shown as optional.">
+        <g id="labenv"></g>
+      </svg>
+      <div class="term xxs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># labs/module-08 is not generated yet: the cards below mirror the outline's lab,</span>
+<span class="c"># and this is the wiring the lab builds</span>
+router = <span class="a">LlmAgent</span>(name=<span class="p">"service_desk_router"</span>, model=ROUTER_MODEL, ...,
+    tools=[<span class="a">AgentTool</span>(agent=diagnostics),
+           <span class="a">AgentTool</span>(agent=change_risk),
+           <span class="a">AgentTool</span>(agent=knowledge)])
+
+<span class="p">$</span> adk web             <span class="c"># the router, with three specialists as tools</span>
+
+<span class="c"># for every case in the routing test set, record:</span>
+<span class="c">#   expected specialist · routed specialist · task graded pass/fail</span>
+<span class="c">#   model calls · tokens · latency</span>
+<span class="c"># then compare: the Module 01 generalist  vs  router + 3 specialists</span></div>
+    </div>
+    <div class="labs l4">
+      <div class="card"><span class="n">01</span><div><h3>Three specialists</h3><p>Change-Risk, Diagnostics, Knowledge: narrow instructions, a token and a <code>tool_filter</code> each.</p></div></div>
+      <div class="card"><span class="n">02</span><div><h3>Your tuned model</h3><p>Put the Module 07 tuned endpoint where it fits; keep the rest on Flash-tier.</p></div></div>
+      <div class="card"><span class="n">03</span><div><h3>Register as tools</h3><p>Wrap each in <code>AgentTool</code> under a router; write the descriptions with not-for lines.</p></div></div>
+      <div class="card"><span class="n">04</span><div><h3>Measure</h3><p>Routing accuracy and task success against the single generalist, plus cost per call.</p></div></div>
+    </div>
+  </div>
+  <aside class="notes">The lab files do not exist yet, so the hands-on slide mirrors the outline's lab sentence and shows only the wiring it implies; labs/module-08 becomes the runtime companion when it is generated. Step one: build the three specialists with scoped MCP toolsets, each with its own token from Module 06. Step two: use your tuned model where it fits. Step three: register them as tools under a router and write the descriptions with not-for lines. Step four, the one that proves the split: run the routing test set through the router and through the Module 01 generalist, and compare routing accuracy, task success and cost per call. The A2A stretch is optional if pacing slips; keep the measurement. The Solution Build gets the three specialists and the routing test set, which Module 10 extends into an evaluation harness.</aside>
+</section>
+
+<!-- ===================== 16. RECAP ===================== -->
+<section class="slide" data-title="Recap">
+  <div class="kicker">Wrap-up</div>
+  <h2>Key takeaways, and a quick self-check</h2>
+  <div class="body recap">
+    <div class="take">
+      <div class="card"><h3><i>01</i>Split on a reason</h3><p>Risk, data or toolset. Every split adds a hop, so name what differs or keep the tools together.</p></div>
+      <div class="card"><h3><i>02</i>Four choices</h3><p>Narrow instructions, a scoped MCP toolset, its own knowledge and the right model.</p></div>
+      <div class="card"><h3><i>03</i>Descriptions route</h3><p>Write when-to-use and not-for. The agent card publishes them for discovery.</p></div>
+      <div class="card"><h3><i>04</i>In-process first</h3><p>Agent-as-tool keeps the router in charge. Move to A2A at an ownership boundary.</p></div>
+      <div class="card"><h3><i>05</i>MCP and A2A differ</h3><p>MCP reaches tools; A2A reaches opaque agents through a card and a task lifecycle.</p></div>
+      <div class="card"><h3><i>06</i>Measure the split</h3><p>Routing accuracy, task success and cost per call, against the generalist baseline.</p></div>
+    </div>
+    <div>
+      <div class="quiz">
+        <div class="q"><span class="hint">click to reveal</span>The router sends a change question to Diagnostics. What do you check first?<div class="a">The two descriptions: overlap or a missing not-for line. Then the confusion matrix, to see whether the error is systematic.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>Why does no specialist hold <code>escalate_ticket</code>?<div class="a">Least privilege: the escalation workflow holds that scope, so approval stays outside the model (Modules 04, 06 and 09).</div></div>
+        <div class="q"><span class="hint">click to reveal</span>With agent-as-tool, who writes the final answer? With a transfer?<div class="a">The router with agent-as-tool, which is why you can measure routing. The specialist after a transfer.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>Task success rose, but so did cost per call. Is the split worth it?<div class="a">Compare success against total cost, router included, and latency, per specialist. Keep the generalist for simple requests if that wins.</div></div>
+      </div>
+      <div class="next"><div><div style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85">Next up</div><b>Module 09: Multi-agent systems &amp; human-in-the-loop</b></div><span style="font-size:26px">→</span></div>
+    </div>
+  </div>
+  <aside class="notes">Run the four questions as a quick poll and reveal after each show of hands. If question 1 splits the room, go back to the descriptions slide; if question 4 does, go back to the cost slide. Then hand over to the lab: everyone should see the confusion matrix before they change a single description. Next up is Module 09, multi-agent systems and human-in-the-loop: the specialists you built today go under a supervisor in an Incident Response Team, with a Communications agent that drafts the stakeholder update and a human approving before anything goes out. You compare the team against the single agent on quality, latency and tokens, which is exactly the habit you practised today.</aside>
+</section>
+</div></div>
+
+<div class="notes-panel" id="notesPanel"><h4>Speaker notes</h4><div id="notesText"></div></div>
+<div class="controls">
+  <button id="prev" aria-label="Previous slide">←</button>
+  <button id="counter" aria-label="Slide number" disabled style="cursor:default"></button>
+  <button id="next" aria-label="Next slide">→</button>
+  <button id="notesBtn" title="Speaker notes (N)">Notes</button>
+  <button id="themeBtn" title="Toggle theme (T)">Theme</button>
+  <button id="fsBtn" title="Fullscreen (F)">⛶</button>
+</div>
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const txt = (parent, x, y, s, cls, lh = 14) => {
+    const lines = String(s).split("\n");
+    const t = el("text", { x, y: y - ((lines.length - 1) * lh) / 2, class: cls }, parent);
+    lines.forEach((l, i) => el("tspan", { x, dy: i ? lh : 0 }, t, l));
+    return t;
+  };
+  const dot = (parent, cls, path, dur, begin = 0, r = 7) => {
+    const c = el("circle", { r, class: cls }, parent);
+    el("animateMotion", { dur: dur + "s", begin: begin + "s", repeatCount: "indefinite", path }, c);
+    return c;
+  };
+  // A dot that travels a path only between fractions t0..t1 of a shared cycle
+  const seqDot = (parent, cls, path, dur, t0, t1, r = 7) => {
+    const c = el("circle", { r, class: cls, opacity: 0 }, parent);
+    el("animateMotion", { dur: dur + "s", repeatCount: "indefinite", keyPoints: "0;0;1;1", keyTimes: `0;${t0};${t1};1`, calcMode: "linear", path }, c);
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t0};${t1}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, c);
+    return c;
+  };
+  // Show a node from fraction t of the cycle until near the end
+  const appear = (node, t, dur = 8, until = 0.94) =>
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t};${until}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  // Show a node only during one phase of a multi-phase cycle
+  const phase = (node, i, n, dur) => {
+    const vals = Array.from({ length: n }, (_, k) => (k === i ? 1 : 0)).join(";");
+    const kt = Array.from({ length: n }, (_, k) => (k / n).toFixed(4)).join(";");
+    el("animate", { attributeName: "opacity", values: vals, keyTimes: kt, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  };
+
+
+  const R = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 10, class: cls }, p);
+  const T = (p, x, y, s, cls) => el("text", { x, y, class: cls || "t" }, p, s);
+  // Show a node only between fractions a..b of the cycle
+  const win = (node, a, b, dur) => appear(node, a, dur, b);
+  // A box with a bold title and a muted second line, left-aligned or centred
+  const card = (p, x, y, w, h, cls, a, b, mid) => {
+    R(p, x, y, w, h, cls);
+    const tx = mid ? x + w / 2 : x + 14, c = mid ? " mid" : "";
+    T(p, tx, y + h / 2 - (b ? 3 : -5), a, "t" + c);
+    if (b) T(p, tx, y + h / 2 + 15, b, "m" + c);
+  };
+  const sty = (n, s) => { n.setAttribute("style", s); return n; };
+  const head = (p, x, y, s, c = "") => sty(T(p, x, y, s, "m" + c), "font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:11.5px");
+  const cross = (p, x, y) => sty(T(p, x, y, "✕", "t mid bad-t"), "font-size:22px;font-weight:800");
+
+  const badge = (p, x, y, n, cls) => {
+    el("circle", { cx: x, cy: y, r: 13, class: cls }, p);
+    return sty(T(p, x, y + 5, n, "t mid"), "font-size:13px;font-weight:800");
+  };
+  const line = (p, d, cls) => el("path", { d, class: cls }, p);
+
+  const bad = n => sty(n, "fill:var(--bad)");
+  const cells = (p, x, y, n, w, h, gap, clsAt) => {
+    for (let i = 0; i < n; i++) R(p, x + i * (w + gap), y, w, h, clsAt(i)).setAttribute("rx", 3);
+  };
+
+  // A small box with a centred label (mono when asked)
+  const nb = (p, x, y, w, h, cls, label, mono, fs) => {
+    R(p, x, y, w, h, cls);
+    const f = fs || (mono ? 12 : 13);
+    return sty(T(p, x + w / 2, y + h / 2 + f * 0.35, label, mono ? "t mid mono" : "t mid"), `font-size:${f}px`);
+  };
+  const frameRect = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 12, class: cls }, p);
+  // A compact chip with a centred label
+  const chip = (p, x, y, w, h, cls, label, fs = 11.5, mono) => {
+    R(p, x, y, w, h, cls).setAttribute("rx", 6);
+    return sty(T(p, x + w / 2, y + h / 2 + fs * 0.36, label, "t mid" + (mono ? " mono" : "")), `font-size:${fs}px;font-weight:600`);
+  };
+  const small = (p, x, y, s, cls = "m", fs = 12) => sty(T(p, x, y, s, cls), `font-size:${fs}px`);
+  const mono = (p, x, y, s, fs = 12, cls = "t mono") => sty(T(p, x, y, s, cls), `font-size:${fs}px;font-weight:500;white-space:pre`);
+  // A chip that is shown only between fractions a..b of a cycle (a highlight or a state change)
+  const flash = (p, x, y, w, h, cls, label, a, b, D, fs = 11, monoText) => {
+    const g = el("g", {}, p);
+    chip(g, x, y, w, h, cls, label, fs, monoText);
+    win(g, a, b, D);
+    return g;
+  };
+  // A caption line that changes with the phase of a cycle
+  const caption = (p, x, y, s, cls, a, b, D, fs = 11) => {
+    const g = el("g", {}, p);
+    mono(g, x, y, s, fs, cls);
+    win(g, a, b, D);
+    return g;
+  };
+  const TOOLS = ["search_tickets", "get_ticket", "create_ticket", "update_ticket", "escalate_ticket"];
+
+  const SPEC = ["Diagnostics", "Change-Risk", "Knowledge"];
+
+  /* ---- Slide 1: title animation — a router and three specialists ---- */
+  const ta = document.getElementById("title-anim");
+  const D1 = 12;
+  card(ta, 0, 150, 120, 50, "k0", "Request", "from the user", true);
+  R(ta, 170, 120, 120, 110, "hub");
+  T(ta, 230, 170, "Router", "t mid");
+  small(ta, 230, 188, "reads the cards", "m mid", 11);
+  line(ta, "M120,175 L170,175", "ln arrow");
+  const SY = [10, 118, 226];
+  const STOOLS = ["run_diagnostic · search_tickets", "get_ticket · search_tickets", "search_kb · get_ticket"];
+  SPEC.forEach((n, i) => {
+    card(ta, 370, SY[i], 210, 96, "k3", n, STOOLS[i], false);
+    small(ta, 384, SY[i] + 84, "token: tickets:read", "m mono", 10.5);
+    line(ta, `M290,175 L370,${SY[i] + 48}`, "ln-soft arrow");
+  });
+  const T1 = [
+    [0, "Why did the payments-api pipeline fail on INC-2041?", "→ Diagnostics · run_diagnostic(payments-api, pipeline)", .02, .32],
+    [1, "Is it safe to ship CHG-5521 to orders-api on Friday?", "→ Change-Risk · get_ticket, search_tickets", .35, .65],
+    [2, "Which KB article covers the VPN token reset?", "→ Knowledge · search_kb", .68, .97]
+  ];
+  T1.forEach(([s, req, res, a, b]) => {
+    const m = (a + b) / 2;
+    caption(ta, 0, 346, "request  " + req, "m mono", a, m, D1, 11);
+    caption(ta, 0, 346, "request  " + req, "m mono", m, b, D1, 11);
+    caption(ta, 0, 364, res, "t mono ok-t", m, b, D1, 11);
+    seqDot(ta, "d0", "M120,175 L170,175", D1, a, a + .05, 5);
+    seqDot(ta, "d3", `M290,175 L370,${SY[s] + 48}`, D1, m - .02, m + .03, 5);
+    const g = el("g", {}, ta);
+    R(g, 366, SY[s] - 4, 218, 104, "ring");
+    win(g, m, b, D1);
+  });
+
+  /* ---- Slide 2: agenda stops (the topic groups, then Hands-on last) ---- */
+  const stops = [
+    ["Why split", "generalist · 3 axes"], ["Anatomy", "4 choices · scoped tools"],
+    ["Descriptions", "cards · routing"], ["Agent-as-tool", "router in charge"],
+    ["A2A", "agent to agent"], ["Measure", "routing · success · cost"],
+    ["Stretch", "serve over A2A · LangGraph"], ["Hands-on", "build · route · compare"]
+  ];
+  const sg = document.getElementById("stops");
+  const step = 1038 / (stops.length - 1);
+  stops.forEach(([a, b], i) => {
+    const x = 60 + i * step, up = i % 2 === 0, last = i === stops.length - 1;
+    el("circle", { cx: x, cy: 125, r: 18, style: `fill:${last ? "var(--p2)" : "var(--slide)"};stroke:${last ? "var(--p2)" : "var(--accent)"};stroke-width:4` }, sg);
+    T(sg, x, 131, last ? "▶" : String(i + 1), "t mid");
+    sg.lastChild.setAttribute("style", `fill:${last ? "#fff" : "var(--accent)"};font-size:15px`);
+    T(sg, x, up ? 68 : 182, a, "t mid");
+    T(sg, x, up ? 86 : 200, b, "m mid");
+  });
+
+  /* ---- Slide 3: one generalist against three specialists ---- */
+  const s3 = document.getElementById("s3");
+  const D3 = 8;
+  frameRect(s3, 0, 0, 420, 252, "frame-m");
+  head(s3, 14, 22, "One generalist · every tool in every prompt");
+  for (let i = 0; i < 36; i++) {
+    const c = i % 12, r = Math.floor(i / 12);
+    R(s3, 14 + c * 33, 38 + r * 28, 28, 22, "box2").setAttribute("rx", 4);
+  }
+  [14, 27].forEach((i, k) => {
+    const c = i % 12, r = Math.floor(i / 12), g = el("g", {}, s3);
+    R(g, 14 + c * 33, 38 + r * 28, 28, 22, k ? "cons" : "badbox").setAttribute("rx", 4);
+    win(g, k ? .5 : .08, k ? .94 : .45, D3);
+  });
+  small(s3, 14, 138, "36 tool definitions (illustrative) · the model picks by description", "m", 12);
+  card(s3, 14, 156, 392, 40, "hub", "Generalist agent", "one prompt, one token, every scope", false);
+  caption(s3, 14, 224, "✕ change question → run_diagnostic (wrong tool)", "t mono bad-t", .08, .45, D3, 12);
+  caption(s3, 14, 224, "✓ right tool on a later call, tokens already spent", "t mono warn-t", .5, .94, D3, 12);
+  line(s3, "M420,126 L500,126", "ln arrow");
+  small(s3, 460, 112, "split", "m mid", 12);
+  const SC = [
+    ["Diagnostics", ["run_diagnostic", "search_tickets"]],
+    ["Change-Risk", ["get_ticket", "search_tickets"]],
+    ["Knowledge", ["search_kb", "get_ticket"]]
+  ];
+  SC.forEach(([n, tl], i) => {
+    const x = 500 + i * 220;
+    frameRect(s3, x, 10, 200, 150, "frame");
+    T(s3, x + 12, 34, n, "t");
+    small(s3, x + 12, 50, "tickets:read", "m mono", 10.5);
+    tl.forEach((t, k) => chip(s3, x + 12, 62 + k * 26, 120, 20, "k1", t, 9.5, true));
+    R(s3, x + 12, 114, 120, 20, "ghost").setAttribute("rx", 6);
+    small(s3, x + 72, 128, "+ a few more", "m mid", 9.5);
+  });
+  [1, 2].forEach((s, k) => {
+    const g = el("g", {}, s3);
+    R(g, 500 + s * 220 - 4, 6, 208, 158, "ring");
+    win(g, k ? .5 : .08, k ? .94 : .45, D3);
+  });
+  caption(s3, 500, 196, "✓ change question → Change-Risk · one clean call", "t mono ok-t", .08, .45, D3, 12);
+  caption(s3, 500, 196, "✓ KB question → Knowledge · one clean call", "t mono ok-t", .5, .94, D3, 12);
+  small(s3, 500, 232, "a handful of tools per specialist, each with its own scope", "m", 12);
+
+  /* ---- Slide 4: where to cut ---- */
+  const s4 = document.getElementById("s4");
+  nb(s4, 0, 98, 110, 52, "k1", "Tool group", false, 13);
+  const QS = [["Different risk?", "read · change · page someone", "Own specialist\nown token", "Change-Risk"],
+    ["Different domain data?", "own corpus, own vocabulary", "Own specialist\nown knowledge scope", "Knowledge"],
+    ["Different toolset?", "a narrow set of checks", "Own specialist\nown MCP scopes", "Diagnostics"]];
+  QS.forEach(([q, sub, out, ex], i) => {
+    const x = 160 + i * 290;
+    R(s4, x, 88, 230, 72, "box");
+    T(s4, x + 115, 118, q, "t mid");
+    small(s4, x + 115, 138, sub, "m mid", 12);
+    line(s4, `M${i ? x - 60 : 110},124 L${x},124`, "ln arrow");
+    if (i) small(s4, x - 30, 116, "no", "m mid", 11);
+    line(s4, `M${x + 115},160 L${x + 115},190`, "ln-ok arrow");
+    small(s4, x + 127, 180, "yes", "ok-t", 11);
+    R(s4, x, 192, 230, 56, "k3");
+    txt(s4, x + 115, 214, out, "t mid", 16);
+    chip(s4, x + 60, 60, 110, 20, "box2", "e.g. " + ex, 11);
+  });
+  line(s4, "M1000,124 L1040,124", "ln arrow");
+  small(s4, 1020, 116, "no", "m mid", 11);
+  card(s4, 1040, 98, 120, 52, "box2", "Keep in one", "agent", true);
+  dot(s4, "d3", "M110,124 L160,124 L390,124 L450,124 L680,124 L740,124 L970,124 L1040,124", 8, 0, 6);
+
+  /* ---- Slide 5: anatomy, four layers lit in turn ---- */
+  const s5 = document.getElementById("s5");
+  const D5 = 12;
+  chip(s5, 120, 4, 320, 28, "k0", "name + description · all the router reads", 12);
+  const LY = [
+    ["1  Instructions", "narrow: one job, one output shape", "k3"],
+    ["2  Scoped toolset", "McpToolset · tool_filter · its own token", "k1"],
+    ["3  Knowledge scope", "only its own corpus: runbooks, KB, calendar", "k4"],
+    ["4  Model", "right-sized: tuned Flash-tier or larger", "box2"]
+  ];
+  frameRect(s5, 4, 44, 552, 354, "frame");
+  LY.forEach(([a, b, cls], i) => {
+    const y = 58 + i * 84;
+    card(s5, 20, y, 520, 70, cls, a, b, false);
+    const g = el("g", {}, s5);
+    R(g, 16, y - 4, 528, 78, "ring");
+    win(g, i / 4 + .005, (i + 1) / 4, D5);
+  });
+  line(s5, "M280,32 L280,44", "ln-soft arrow");
+
+  /* ---- Slide 6: tools by caller ---- */
+  const s6 = document.getElementById("s6");
+  const D6 = 12;
+  const COLS = ["search_tickets", "get_ticket", "run_diagnostic", "search_kb", "escalate_ticket"];
+  COLS.forEach((c, i) => small(s6, 210 + i * 190 + 85, 18, c, "t mid mono", 12));
+  const ROWS = [["Generalist (Module 01)", [1, 1, 1, 1, 0], "lag"], ["Diagnostics", [1, 0, 1, 0, 0], "cons"],
+    ["Change-Risk", [1, 1, 0, 0, 0], "cons"], ["Knowledge", [0, 1, 0, 1, 0], "cons"], ["Escalation workflow", [0, 0, 0, 0, 1], "k4"]];
+  ROWS.forEach(([n, on, cls], r) => {
+    const y = 30 + r * 40;
+    sty(T(s6, 0, y + 22, n, "t"), "font-size:13.5px");
+    on.forEach((v, c) => {
+      const x = 210 + c * 190;
+      if (v) chip(s6, x, y + 2, 170, 30, cls, "✓", 14); else { R(s6, x, y + 2, 170, 30, "ghost").setAttribute("rx", 6); }
+    });
+    const g = el("g", {}, s6);
+    R(g, -4, y - 2, 1160, 38, "ring");
+    win(g, r / 5 + .005, (r + 1) / 5, D6);
+  });
+  small(s6, 1155, 242, "generalist: dozens more · the workflow, not a specialist, holds tickets:escalate", "m end", 11.5);
+
+  /* ---- Slide 7: vague against precise descriptions ---- */
+  const s7 = document.getElementById("s7");
+  const D7 = 10;
+  card(s7, 0, 94, 200, 56, "k0", "Request", "Can we ship CHG-5521 on Friday?", false);
+  R(s7, 250, 80, 110, 84, "hub");
+  T(s7, 305, 118, "Router", "t mid");
+  small(s7, 305, 138, "reads cards", "m mid", 11);
+  line(s7, "M200,122 L250,122", "ln arrow");
+  const DV = [["Handles incident stuff", "Use when: a service is failing now.\nNot for: change approvals, policy questions"],
+    ["Handles changes and releases", "Use when: judging one planned change.\nNot for: live failures, how-to questions"],
+    ["Helps with questions about services", "Use when: the answer is in KB articles.\nNot for: live state, approvals"]];
+  DV.forEach(([vague, precise], i) => {
+    const y = 10 + i * 84;
+    R(s7, 420, y, 740, 62, "box");
+    sty(T(s7, 434, y + 36, SPEC[i], "t"), "font-size:14px");
+    const g1 = el("g", {}, s7); sty(T(g1, 560, y + 36, vague, "m"), "font-size:13.5px"); phase(g1, 0, 2, D7);
+    const g2 = el("g", {}, s7); txt(g2, 560, y + 31, precise, "m", 17); phase(g2, 1, 2, D7);
+  });
+  const gv = el("g", {}, s7);
+  line(gv, "M360,110 L420,41", "ln-bad"); line(gv, "M360,122 L420,125", "ln-bad");
+  sty(T(gv, 215, 196, "overlap: two plausible matches", "t mid bad-t"), "font-size:13px");
+  phase(gv, 0, 2, D7);
+  const gp = el("g", {}, s7);
+  line(gp, "M360,126 L420,125", "ln-ok");
+  sty(T(gp, 215, 196, "one match: Change-Risk", "t mid ok-t"), "font-size:13px");
+  phase(gp, 1, 2, D7);
+  small(s7, 215, 226, "vague → precise, alternating", "m mid", 11.5);
+
+  /* ---- Slide 8: discovery with an agent card ---- */
+  const s8 = document.getElementById("s8");
+  const D8 = 12;
+  card(s8, 0, 10, 160, 60, "hub", "Router", "client", true);
+  card(s8, 400, 10, 160, 60, "k3", "Change-Risk", "A2A server", true);
+  line(s8, "M160,28 L400,28", "ln-acc arrow-acc");
+  small(s8, 280, 22, "GET /.well-known/agent.json", "m mid mono", 11);
+  line(s8, "M400,56 L160,56", "ln arrow");
+  small(s8, 280, 74, "the card (JSON)", "m mid", 11.5);
+  seqDot(s8, "d3", "M160,28 L400,28", D8, .02, .15, 5);
+  seqDot(s8, "d2", "M400,56 L160,56", D8, .18, .3, 5);
+  frameRect(s8, 120, 100, 320, 130, "frame");
+  head(s8, 136, 120, "agent card");
+  ["name · description", "url · version · capabilities", "skills[ ] · tags · examples", "securitySchemes"].forEach((t, i) => {
+    const g = el("g", {}, s8);
+    chip(g, 136, 130 + i * 24, 288, 20, "k1", t, 11.5);
+    appear(g, .3 + i * .05, D8, .96);
+  });
+  line(s8, "M280,230 L280,262", "ln-acc arrow-acc");
+  small(s8, 298, 252, "router adds a row per card", "m", 11.5);
+  frameRect(s8, 40, 264, 480, 136, "frame-m");
+  head(s8, 56, 284, "routing table");
+  SPEC.forEach((n, i) => {
+    const g = el("g", {}, s8);
+    chip(g, 56, 294 + i * 34, 110, 26, "k3", n, 12);
+    small(g, 180, 311 + i * 34, i === 1 ? "judging one planned change · not live faults" : i ? "answers from KB articles · not live state" : "a service is failing now · not approvals", "m", 11.5);
+    appear(g, .5 + i * .1, D8, .96);
+  });
+
+  /* ---- Slide 9: agent-as-tool against transfer ---- */
+  const s9 = document.getElementById("s9");
+  const D9 = 10;
+  head(s9, 8, 16, "agent-as-tool · the router keeps the conversation", " ");
+  card(s9, 0, 36, 140, 62, "hub", "Router", "owns the answer", true);
+  card(s9, 420, 36, 140, 62, "k3", "Specialist", "own context", true);
+  line(s9, "M140,56 L420,56", "ln-acc arrow-acc");
+  small(s9, 280, 50, "call(request)", "m mid mono", 11.5);
+  line(s9, "M420,82 L140,82", "ln arrow");
+  small(s9, 280, 100, "result (text)", "m mid mono", 11.5);
+  seqDot(s9, "d3", "M140,56 L420,56", D9, .03, .2, 5);
+  seqDot(s9, "d2", "M420,82 L140,82", D9, .22, .4, 5);
+  small(s9, 280, 130, "→ router writes the final answer", "t mid ok-t", 12.5);
+  const sepY = 190;
+  line(s9, `M0,${sepY} L560,${sepY}`, "ln-soft");
+  head(s9, 8, 226, "sub-agent transfer · the specialist takes over", " ");
+  card(s9, 0, 246, 140, 62, "hub", "Router", "hands off", true);
+  card(s9, 420, 246, 140, 62, "k3", "Specialist", "owns the next turns", true);
+  line(s9, "M140,277 L420,277", "ln-acc arrow-acc");
+  small(s9, 280, 270, "transfer", "m mid mono", 11.5);
+  card(s9, 210, 340, 140, 52, "k0", "User", "talks to specialist", true);
+  line(s9, "M490,308 L350,352", "ln arrow");
+  seqDot(s9, "d3", "M140,277 L420,277", D9, .5, .65, 5);
+  seqDot(s9, "d2", "M490,308 L350,352", D9, .7, .85, 5);
+
+  /* ---- Slide 10: A2A sequence ---- */
+  const s10 = document.getElementById("s10");
+  const D10 = 14;
+  const LX = [130, 580, 1030];
+  [["Client agent", "ADK router", "k3"], ["A2A server", "wraps the specialist", "hub"], ["Specialist's tools", "MCP, hidden from the client", "k1"]].forEach(([a, b, cls], i) => {
+    card(s10, LX[i] - 110, 0, 220, 40, cls, a, b, true);
+    line(s10, `M${LX[i]},40 L${LX[i]},250`, "ln-soft");
+  });
+  const MS = [
+    [0, 1, "GET agent card  ·  skills, auth", "ln"],
+    [0, 1, "send message: \"Is CHG-5521 safe on Friday?\"", "ln-acc"],
+    [1, 0, "task: submitted → working", "ln"],
+    [1, 2, "tools/call get_ticket {CHG-5521 ticket}", "ln-acc"],
+    [2, 1, "tool result", "ln"],
+    [1, 0, "task: completed · artifact: risk = medium + reasons", "ln-ok"]
+  ];
+  MS.forEach(([f, t, label, cls], i) => {
+    const y = 66 + i * 34, g = el("g", {}, s10), x1 = LX[f], x2 = LX[t];
+    line(g, `M${x1},${y} L${x2 + (x2 > x1 ? -4 : 4)},${y}`, cls + " arrow" + (cls === "ln-acc" ? "-acc" : ""));
+    small(g, (x1 + x2) / 2, y - 6, label, "m mid mono", 11.5);
+    appear(g, .04 + i * .15, D10, .97);
+    seqDot(s10, i % 2 ? "d3" : "d2", `M${x1},${y} L${x2},${y}`, D10, .04 + i * .15, .04 + i * .15 + .07, 4);
+  });
+
+  /* ---- Slide 11: a coupling spectrum ---- */
+  const s11 = document.getElementById("s11");
+  line(s11, "M20,100 L1140,100", "ln-acc arrow-acc");
+  small(s11, 20, 28, "tight coupling · lowest latency · deploy together", "m", 12);
+  small(s11, 1140, 28, "loose coupling · more latency · deploy apart", "m end", 12);
+  [["Function tool", "plain code", "box2"], ["AgentTool", "same process", "k3"], ["A2A specialist", "own service, same platform", "k3"], ["A2A specialist", "another team or vendor", "k5"]].forEach(([a, b, cls], i) => {
+    const x = 20 + i * 290;
+    card(s11, x, 64, 240, 72, cls, a, b, true);
+  });
+  const g11 = el("g", {}, s11);
+  R(g11, 306, 58, 252, 84, "ring");
+  small(g11, 432, 172, "start here", "t mid ok-t", 13);
+  small(s11, 725, 172, "move right only when ownership, language or release cadence forces it", "m mid", 12);
+  dot(s11, "d3", "M20,100 L1140,100", 9, 0, 6);
+
+  /* ---- Slide 12: routing confusion matrix ---- */
+  const s12 = document.getElementById("s12");
+  const D12 = 12;
+  const RC = ["Diagnostics", "Change-Risk", "Knowledge", "none"];
+  small(s12, 330, 14, "routed to →", "m mid", 12);
+  RC.forEach((n, i) => {
+    sty(T(s12, 160 + i * 100 + 50, 34, n, "m mid"), "font-size:11px");
+    sty(T(s12, 150, 56 + i * 68 + 36, n, "m end"), "font-size:11.5px");
+  });
+  small(s12, 150, 44, "expected ↓", "m end", 12);
+  RC.forEach((_, r) => RC.forEach((__, c) => R(s12, 160 + c * 100, 56 + r * 68, 96, 64, r === c ? "cons" : "box2").setAttribute("rx", 6)));
+  const CASES = [[0, 0], [1, 1], [2, 2], [0, 1], [1, 1], [2, 2], [3, 3], [1, 0], [0, 0], [2, 1], [1, 1], [3, 2], [0, 0], [2, 2]];
+  const used = {};
+  CASES.forEach(([r, c], i) => {
+    const key = r + "," + c, n = used[key] = (used[key] || 0) + 1;
+    const cx = 160 + c * 100 + 18 + ((n - 1) % 4) * 20, cy = 56 + r * 68 + 20 + Math.floor((n - 1) / 4) * 20;
+    const d = el("circle", { cx, cy, r: 7, class: r === c ? "d2" : "badbox" }, s12);
+    if (r !== c) { d.removeAttribute("class"); sty(d, "fill:var(--bad)"); }
+    appear(d, .04 + i * .06, D12, .985);
+  });
+  small(s12, 330, 350, "the shape of the report, not data · your set comes from the lab", "m mid", 11.5);
+  el("circle", { cx: 250, cy: 368, r: 6, class: "d2" }, s12); small(s12, 262, 372, "correct", "m", 11.5);
+  el("circle", { cx: 330, cy: 368, r: 6, style: "fill:var(--bad)" }, s12); small(s12, 342, 372, "confused with a neighbour", "m", 11.5);
+
+  /* ---- Slide 13: prompt budgets, illustrative ---- */
+  const s13 = document.getElementById("s13");
+  head(s13, 0, 14, "Generalist · 1 call", " ");
+  R(s13, 0, 24, 560, 36, "k1"); T(s13, 12, 47, "all 36 tool definitions", "t");
+  R(s13, 560, 24, 120, 36, "k3"); T(s13, 572, 47, "instruction", "t");
+  R(s13, 680, 24, 150, 36, "box2"); T(s13, 692, 47, "history", "t");
+  R(s13, 830, 24, 70, 36, "cons"); T(s13, 842, 47, "answer", "t");
+  head(s13, 0, 96, "Team · router call + specialist call", " ");
+  R(s13, 0, 106, 70, 36, "k0"); T(s13, 10, 129, "3 cards", "t");
+  R(s13, 70, 106, 110, 36, "box2"); T(s13, 80, 129, "history", "t");
+  R(s13, 180, 106, 24, 36, "cons");
+  R(s13, 230, 106, 110, 36, "k1"); T(s13, 240, 129, "3 tools", "t");
+  R(s13, 340, 106, 120, 36, "k3"); T(s13, 350, 129, "instruction", "t");
+  R(s13, 460, 106, 70, 36, "box2"); T(s13, 470, 129, "request", "t");
+  R(s13, 530, 106, 70, 36, "cons"); T(s13, 540, 129, "answer", "t");
+  sty(T(s13, 205, 160, "router", "m mid"), "font-size:11.5px");
+  sty(T(s13, 415, 160, "specialist", "m mid"), "font-size:11.5px");
+  line(s13, "M206,124 L228,124", "ln arrow");
+  small(s13, 0, 196, "illustrative proportions, not measurements", "m", 12);
+  small(s13, 940, 48, "1 call · big prompt", "t ok-t", 13);
+  small(s13, 940, 130, "2+ calls · smaller prompts · one more hop", "t warn-t", 13);
+  const g13 = el("g", {}, s13);
+  R(g13, 920, 156, 240, 42, "thr").setAttribute("rx", 8);
+  small(g13, 1040, 182, "cost = sum of every call", "t mid", 12.5);
+
+  /* ---- Slide 14: serving over A2A (stretch) ---- */
+  const s14 = document.getElementById("s14");
+  const D14 = 12;
+  card(s14, 0, 150, 150, 90, "hub", "ADK router", "RemoteA2aAgent ×2", true);
+  line(s14, "M270,0 L270,408", "frame-m");
+  small(s14, 280, 400, "network boundary", "m", 11);
+  card(s14, 330, 40, 220, 90, "k3", "Change-Risk · ADK", "to_a2a(…, port=8001)", true);
+  card(s14, 330, 250, 220, 90, "k3", "Incident workflow", "LangGraph · A2A server", true);
+  small(s14, 440, 28, "agent card · task protocol", "m mid", 11);
+  small(s14, 440, 360, "agent card · task protocol", "m mid", 11);
+  line(s14, "M150,180 L330,90", "ln-acc arrow-acc");
+  line(s14, "M150,210 L330,290", "ln-acc arrow-acc");
+  seqDot(s14, "d3", "M150,180 L330,90", D14, .05, .3, 5);
+  seqDot(s14, "d2", "M330,100 L150,190", D14, .32, .5, 5);
+  seqDot(s14, "d3", "M150,210 L330,290", D14, .55, .78, 5);
+  seqDot(s14, "d2", "M330,300 L150,220", D14, .8, .96, 5);
+  small(s14, 75, 270, "the router cannot tell", "m mid", 11.5);
+  small(s14, 75, 286, "which framework", "m mid", 11.5);
+  R(s14, 0, 360, 150, 36, "ghost");
+  small(s14, 75, 383, "stretch · optional", "m mid", 11.5);
+
+  /* ---- Slide 15: lab environment ---- */
+  const le = document.getElementById("labenv");
+  frameRect(le, 0, 0, 480, 286, "frame-m");
+  small(le, 12, 18, "your lab VM", "m", 11);
+  card(le, 12, 28, 150, 56, "hub", "Router", "adk web", false);
+  SPEC.forEach((n, i) => {
+    card(le, 200, 28 + i * 50, 130, 42, "k3", n, "scoped toolset", false);
+    line(le, `M162,56 L200,${49 + i * 50}`, "ln arrow");
+  });
+  card(le, 350, 28, 118, 56, "k1", "Service Desk", "MCP (M06)", true);
+  card(le, 350, 94, 118, 56, "k1", "KB index", "Module 03", true);
+  line(le, "M330,49 L350,56", "ln"); line(le, "M330,99 L350,56", "ln"); line(le, "M330,149 L350,122", "ln");
+  card(le, 12, 100, 150, 46, "k3", "Gemini + tuned", "endpoint (M07)", false);
+  line(le, "M87,100 L87,84", "ln-soft");
+  nb(le, 12, 170, 150, 40, "box2", "routing test set", false, 12);
+  nb(le, 200, 170, 130, 40, "box", "report vs generalist", false, 11.5);
+  line(le, "M162,190 L200,190", "ln arrow");
+  card(le, 350, 170, 118, 40, "k0", "Module 01", "generalist", true);
+  line(le, "M350,190 L330,190", "ln arrow");
+  R(le, 12, 232, 456, 40, "ghost");
+  small(le, 240, 256, "stretch · to_a2a server and a LangGraph specialist", "m mid", 11);
+  const DL = 8;
+  seqDot(le, "d3", "M162,56 L200,49", DL, .05, .2, 5);
+  seqDot(le, "d4", "M330,49 L350,56", DL, .2, .35, 4);
+  seqDot(le, "d3", "M162,56 L200,149", DL, .5, .65, 5);
+  seqDot(le, "d4", "M330,149 L350,122", DL, .65, .8, 4);
+
+  /* ---- Quiz ---- */
+  document.querySelectorAll(".q").forEach(q => q.addEventListener("click", () => q.classList.toggle("open")));
+
+  /* ---- Deck navigation ---- */
+  const deck = document.getElementById("deck");
+  const slides = [...document.querySelectorAll(".slide")];
+  const N = slides.length;
+  slides.forEach((s, i) => {
+    const f = document.createElement("div");
+    f.className = "foot";
+    f.innerHTML = `<span><b>Module 08</b> · Specialist Agents</span><span>${String(i + 1).padStart(2, "0")} / ${N}</span>`;
+    s.appendChild(f);
+  });
+  let cur = 0;
+  function fit() {
+    const s = Math.min(window.innerWidth / 1320, window.innerHeight / 750);
+    deck.style.transform = `scale(${s})`;
+  }
+  function motion() {
+    for (let k = 0; k < N; k++) {
+      const on = k === cur;
+      slides[k].querySelectorAll("svg").forEach(svg => {
+        if (!svg.pauseAnimations) return;
+        if (on) svg.unpauseAnimations();
+        else svg.pauseAnimations();
+      });
+    }
+  }
+  function go(i) {
+    cur = Math.max(0, Math.min(N - 1, i));
+    slides.forEach((s, k) => { s.classList.toggle("active", k === cur); s.classList.toggle("before", k < cur); });
+    document.getElementById("counter").textContent = `${cur + 1} / ${N}`;
+    document.getElementById("progress").style.width = ((cur + 1) / N * 100) + "%";
+    const n = slides[cur].querySelector("aside.notes");
+    document.getElementById("notesText").textContent = n ? n.textContent : "";
+    if (location.hash !== "#" + (cur + 1)) history.replaceState(null, "", "#" + (cur + 1));
+    motion();
+  }
+  function toggleTheme() {
+    const r = document.documentElement;
+    const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    r.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("aai-m08-deck-theme", r.dataset.theme); } catch (e) {}
+  }
+  try { const t = localStorage.getItem("aai-m08-deck-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  const toggleNotes = () => document.getElementById("notesPanel").classList.toggle("show");
+  const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+
+  document.getElementById("prev").onclick = () => go(cur - 1);
+  document.getElementById("next").onclick = () => go(cur + 1);
+  document.getElementById("notesBtn").onclick = toggleNotes;
+  document.getElementById("themeBtn").onclick = toggleTheme;
+  document.getElementById("fsBtn").onclick = fullscreen;
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) { e.preventDefault(); go(cur + 1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) { e.preventDefault(); go(cur - 1); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(N - 1);
+    else if (k === "n" || k === "N") toggleNotes();
+    else if (k === "t" || k === "T") toggleTheme();
+    else if (k === "f" || k === "F") fullscreen();
+  });
+  let tx = null;
+  document.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (tx == null) return; const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 50) go(cur + (dx < 0 ? 1 : -1)); tx = null;
+  });
+  window.addEventListener("resize", fit);
+  window.addEventListener("hashchange", () => go((parseInt(location.hash.slice(1), 10) || 1) - 1));
+  document.querySelectorAll(".slide svg").forEach(svg => { if (svg.pauseAnimations) svg.pauseAnimations(); });
+  fit();
+  go((parseInt(location.hash.slice(1), 10) || 1) - 1);
+  document.documentElement.classList.add("deck-ready");
+})();
+</script>
+</body>
+</html>

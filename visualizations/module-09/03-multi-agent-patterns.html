@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-agent patterns</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 9 · Multi-Agent Systems &amp; Human-in-the-Loop</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Multi-agent patterns: sequential, supervisor, hand-off, reflection; when they only add cost</h1>
+  <p class="lede">Every pattern adds model calls. Each one is worth it only when the task needs what the pattern provides. Run the same two tasks through a single agent and four patterns:
+    a one-line status question and a full stakeholder update. Watch the token count and the quality score. On the simple task, find the pattern that buys nothing.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">task</span>
+      <div class="seg" id="task"><button data-v="simple" aria-pressed="false">Simple: “Is INC-2041 still open, and who owns it?”</button><button data-v="complex" aria-pressed="true">Complex: “Draft the stakeholder update for INC-2041”</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">pattern</span>
+      <div class="seg" id="pat"><button data-v="single" aria-pressed="false">Single agent</button><button data-v="seq" aria-pressed="false">Sequential</button><button data-v="sup" aria-pressed="true">Supervisor</button><button data-v="hand" aria-pressed="false">Hand-off</button><button data-v="refl" aria-pressed="false">Reflection</button></div>
+      <button class="primary" id="run">Run ▶</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 320" role="img" aria-label="The selected pattern drawn as agents and arrows; a token follows the control flow"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative numbers for one run of each pattern; real figures depend on your prompts, models and tools, and you measure them in Module 10.
+      “Tokens per quality point” is tokens divided by the quality score.</p>
+  </div>
+
+  <h2>Pattern, what it adds, and when it is wasted</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Pattern</th><th>ADK building block</th><th>Worth it when</th><th>Only adds cost when</th></tr></thead>
+      <tbody>
+        <tr><td>Sequential</td><td><code>SequentialAgent</code></td><td>The steps are fixed and each needs the last one’s output</td><td>The task needs one step, or the order varies</td></tr>
+        <tr><td>Supervisor</td><td>An <code>LlmAgent</code> with specialists as <code>AgentTool</code>s</td><td>The route depends on the request and the results come back for combining</td><td>One specialist could answer directly</td></tr>
+        <tr><td>Hand-off</td><td><code>sub_agents</code> with <code>transfer_to_agent</code></td><td>Control should pass to the expert, who finishes the job</td><td>You need to combine several experts’ results</td></tr>
+        <tr><td>Reflection</td><td><code>LoopAgent</code> (writer and critic) with <code>max_iterations</code></td><td>Quality is a style, tone or rule check a critic can verify</td><td>The draft lacks facts: a critic cannot invent missing evidence</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Production baseline:</b> start with the single agent and the eval set from Module 1. Add a pattern only to fix a measured failure: tool confusion (supervisor or hand-off), a fixed pipeline
+    (sequential), or house-style misses (reflection). Re-measure each time, because every pattern multiplies cost.</div>
+  <div class="callout warn"><b>Common trap:</b> “more agents means better answers.” On the simple task all four patterns score 92 or 93 against the single agent’s 92 for 1.6 to 2.9 times the tokens.
+    On the complex task reflection alone scores 80, below the specialists, because the critic cannot add the diagnosis it never saw.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-reference-architecture.html"><small>← Previous</small>Reference architecture for agentic applications</a>
+    <a class="next" href="04-orchestrating-in-adk.html"><small>Next →</small>Orchestrating specialists in ADK</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. Metrics: [LLM calls, tokens, seconds, quality 0-100].
+const DATA = {
+  nodes: { U: ['You', 60, 160, 'var(--p0)'], A: ['Service Desk Agent', 450, 160, 'var(--p3)'], D: ['Diagnostics', 450, 60, 'var(--p1)'], C: ['Change-Risk', 450, 160, 'var(--p1)'], W: ['Communications', 450, 260, 'var(--p2)'],
+           S: ['Triage supervisor', 230, 160, 'var(--p3)'], T: ['Triage', 230, 160, 'var(--p3)'], R: ['Critic', 700, 260, 'var(--bad)'], O: ['Answer', 840, 160, 'var(--p0)'] },
+  pats: {
+    single: { nodes: ['U', 'A', 'O'], path: ['U', 'A', 'O'], ed: 'A calls its 24 tools in one loop.' },
+    seq: { nodes: ['U', 'D', 'C', 'W', 'O'], path: ['U', 'D', 'C', 'W', 'O'], ed: 'Fixed order: Diagnostics, then Change-Risk, then Communications, each reading the last one’s output.',
+      lay: { D: [200, 160], C: [400, 160], W: [600, 160], O: [800, 160] } },
+    sup: { nodes: ['U', 'S', 'D', 'C', 'W', 'O'], path: ['U', 'S', 'D', 'S', 'C', 'S', 'W', 'S', 'O'], ed: 'The supervisor calls each specialist as a tool and gets the result back before choosing the next.',
+      lay: { D: [450, 50], C: [450, 160], W: [450, 270], S: [230, 160], O: [800, 160] } },
+    hand: { nodes: ['U', 'T', 'D', 'C', 'W', 'O'], path: ['U', 'T', 'D', 'C', 'W', 'O'], ed: 'Each agent decides who gets control next with <code>transfer_to_agent</code>; nobody coordinates from above.',
+      lay: { T: [200, 160], D: [370, 160], C: [540, 160], W: [710, 160], O: [860, 160] } },
+    refl: { nodes: ['U', 'W', 'R', 'O'], path: ['U', 'W', 'R', 'W', 'R', 'W', 'O'], ed: 'A writer drafts, a critic reviews, the writer revises: two rounds, then it stops.',
+      lay: { W: [330, 160], R: [600, 160], O: [820, 160] } }
+  },
+  m: {
+    simple: { single: [1, 1900, 3.1, 92], seq: [3, 5600, 8.9, 92], sup: [3, 3900, 6.8, 92], hand: [2, 3100, 5.2, 92], refl: [3, 4800, 8.0, 93] },
+    complex: { single: [3, 5400, 9.2, 72], seq: [3, 6300, 11.5, 84], sup: [5, 8200, 13.4, 88], hand: [3, 6900, 10.8, 85], refl: [4, 7800, 14.0, 80] }
+  },
+  name: { single: 'Single agent', seq: 'Sequential', sup: 'Supervisor', hand: 'Hand-off', refl: 'Reflection' }
+};
+const S = { task: 'complex', pat: 'sup', busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const P = id => { const p = DATA.pats[S.pat], n = DATA.nodes[id]; return p.lay && p.lay[id] ? p.lay[id] : [n[1], n[2]]; };
+let tok = null;
+
+function render() {
+  svg.innerHTML = '';
+  const p = DATA.pats[S.pat];
+  const seen = new Set();
+  p.path.forEach((id, i) => { if (i === 0) return; const a = p.path[i - 1], k = a < id ? a + id : id + a; if (seen.has(k) || a === id) return; seen.add(k);
+    const [x1, y1] = P(a), [x2, y2] = P(id);
+    el('line', { x1, y1, x2, y2, stroke: S.pat === 'hand' ? 'var(--warn)' : 'var(--border)', 'stroke-width': 2, 'stroke-dasharray': S.pat === 'hand' ? '6 4' : null }, svg); });
+  p.nodes.forEach(id => { const [x, y] = P(id), n = DATA.nodes[id], w = id === 'U' || id === 'O' ? 90 : 128;
+    el('rect', { x: x - w / 2, y: y - 22, width: w, height: 44, rx: 9, fill: 'var(--surface)', stroke: n[3], 'stroke-width': 2 }, svg);
+    el('text', { x, y: y + 5, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, text: n[0] }, svg); });
+  el('text', { x: 450, y: 312, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: p.ed.replace(/<[^>]+>/g, '') }, svg);
+  const [x, y] = P('U'); tok = el('g', {}, svg); el('circle', { r: 8, fill: 'var(--p0)' }, tok); tok.setAttribute('transform', `translate(${x},${y})`);
+  const [c, t, s, q] = DATA.m[S.task][S.pat], base = DATA.m[S.task].single;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${c}</b><span>model calls</span></div><div class="stat"><b>${fmt(t)}</b><span>tokens (${(t / base[1]).toFixed(1)}× single)</span></div>` +
+    `<div class="stat"><b>${s.toFixed(1)} s</b><span>latency</span></div><div class="stat"><b>${q}</b><span>quality score (single ${base[3]})</span></div><div class="stat"><b>${(t / q).toFixed(0)}</b><span>tokens per quality point</span></div>`;
+}
+async function run() {
+  if (S.busy) return; S.busy = true; render();
+  const path = DATA.pats[S.pat].path; logLine(logEl, `${DATA.name[S.pat]}: ${DATA.pats[S.pat].ed}`, true);
+  for (let i = 1; i < path.length; i++) { const [x1, y1] = P(path[i - 1]), [x2, y2] = P(path[i]); await tween(tok, x1, y1, x2, y2, 350);
+    logLine(logEl, `${DATA.nodes[path[i - 1]][0]} → ${DATA.nodes[path[i]][0]}`); }
+  const [c, t, , q] = DATA.m[S.task][S.pat], b = DATA.m[S.task].single;
+  logLine(logEl, `Done: ${c} calls, ${fmt(t)} tokens, quality ${q} (single agent ${b[3]}).` + (q <= b[3] + 1 && t > b[1] ? ' Same quality for more tokens.' : ''), true);
+  S.busy = false;
+}
+segBind('task', v => { S.task = v; render(); logLine(logEl, v === 'simple' ? 'Simple task: one fact lookup.' : 'Complex task: needs diagnosis, change risk and wording.', true); });
+segBind('pat', v => { S.pat = v; render(); });
+document.getElementById('run').onclick = run;
+render(); logLine(logEl, 'Supervisor on the complex task is selected. Press Run, then try the simple task.');
+
+renderQuiz('quiz', [
+  { q: 'On the <b>simple</b> task, which statement about the patterns is correct?',
+    options: ['Sequential scores far higher than the single agent', 'All patterns score 92–93 against the single agent’s 92, for 1.6 to 2.9 times the tokens', 'Reflection is cheapest', 'The supervisor is cheapest'],
+    answer: 1, explain: 'One fact lookup needs one tool call. Sequential uses 5,600 tokens against 1,900 (2.9×), the supervisor 3,900 (2.1×), hand-off 3,100 (1.6×). Quality does not move, so the extra calls are pure cost.' },
+  { q: 'On the <b>complex</b> task, which pattern gives the highest quality, and what does it cost against the single agent?',
+    options: ['Reflection: 90 for 1.4×', 'Supervisor: 88 for about 1.5× the tokens and 1.5× the latency', 'Sequential: 84 for 3×', 'Hand-off: 85 for 2×'],
+    answer: 1, explain: 'The supervisor scores 88 (single: 72) with 8,200 tokens against 5,400 and 13.4 s against 9.2 s. It can combine diagnosis and change risk in any order, which is what this task needs.' },
+  { q: 'Reflection scores 80 on the complex task, below the specialist patterns. Why?',
+    options: ['The critic model is weak', 'A critic can improve wording and rule compliance but cannot supply diagnosis or change-risk facts that the writer never retrieved', 'Reflection always lowers quality', 'It runs too many iterations'],
+    answer: 1, explain: 'Reflection fixes what can be checked in the draft itself. Missing evidence comes from tools and specialists. Use reflection on top of grounded content, for example on the Communications draft (Topic 6).' },
+  { q: 'Misconception: “a supervisor is always better than hand-off.” Which trade-off does the page show?',
+    options: ['None: supervisor dominates', 'Hand-off is cheaper (6,900 vs 8,200 tokens) and faster but scores 85 against 88, because no one combines the results', 'Hand-off is slower', 'Hand-off cannot route'],
+    answer: 1, explain: 'A supervisor receives each result and can reconcile them; hand-off passes control and the last agent finishes. Choose hand-off when the expert can complete the job alone, supervisor when answers must be combined.' },
+  { q: 'Your single agent scores 91 on your real eval set and the team proposes a supervisor “for scalability.” What do you do?',
+    options: ['Adopt it: patterns are always an improvement', 'Run the eval set against the supervisor first; adopt it only if it fixes a measured failure that justifies about 1.5–2× the tokens', 'Add reflection too', 'Skip evaluation'],
+    answer: 1, explain: 'Without a failure to fix you are paying for structure. The page’s simple task is exactly that situation: no quality gain, higher cost.' }
+]);
+</script>
+</body>
+</html>

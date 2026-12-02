@@ -229,7 +229,7 @@ A node is a function from state to a partial update. Edges decide what runs next
 ```python
 # incident_graph.py (excerpt): route and update in one return value
 def propose(state: IncidentState) -> Command[Literal["approve", "report"]]:
-    waiting = [json.loads(e["text"]) for e in state["relevant"]
+    waiting = [json.loads(e["text"]) for e in state["evidence"]
                if e["kind"] == "changes" and "approval" in json.loads(e["text"])["status"]]
     if not waiting or state["priority"] == "P1":
         return Command(goto="report")                # nothing a human needs to decide

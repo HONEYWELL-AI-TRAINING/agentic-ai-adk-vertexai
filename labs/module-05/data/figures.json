@@ -1,0 +1,47 @@
+[
+ {
+  "id": "FIG-01",
+  "file": "payments-api-overnight.png",
+  "service": "payments-api",
+  "title": "payments-api: serving pods and 5xx error rate, 27-28 Nov (UTC)",
+  "caption": "Line chart of payments-api overnight, 21:00 to 07:40 UTC. Serving pods stay at 3 until 00:55, then drop to 2. The 5xx error rate is flat at about 0.2% through the CR-3309 window (22:10-22:35), rises from 00:58, peaks at 6.1% at 01:20 and stays near 4.5%. A marker shows DEP-8812 starting at 00:40.",
+  "facts": [
+   "The 5xx error rate was flat at about 0.2% from 21:00 until 00:55, including the CR-3309 window (22:10-22:35).",
+   "Serving pods dropped from 3 to 2 at 00:55, 15 minutes after DEP-8812 started at 00:40.",
+   "The 5xx error rate started rising at 00:58, peaked at 6.1% at 01:20 and has stayed near 4.5% since."
+  ]
+ },
+ {
+  "id": "FIG-02",
+  "file": "postgres-payments-overnight.png",
+  "service": "postgres-payments",
+  "title": "postgres-payments: replica lag and active connections, 27-28 Nov (UTC)",
+  "caption": "Chart of postgres-payments overnight. Replica lag spikes to 14 s at 22:18 during the CR-3309 patch and is back to 0 s by 22:33. Active connections stay between 110 and 130 all night, with no change after 00:40.",
+  "facts": [
+   "Replica lag peaked at 14 s at 22:18 during the CR-3309 replica patch and was back to 0 s by 22:33.",
+   "Active connections stayed between 110 and 130 all night, with no change after DEP-8812 started at 00:40."
+  ]
+ },
+ {
+  "id": "FIG-03",
+  "file": "payments-api-startup.png",
+  "service": "payments-api",
+  "title": "payments-api pod start-up timeline under DEP-8812",
+  "caption": "Timeline of one payments-api pod starting under DEP-8812: JVM start 0-4 s, cache warm-up 4-39 s (35 s), ledger schema check 39-41 s, ready at 41 s. A red line marks the readiness probe timeout at 30 s.",
+  "facts": [
+   "Pod start-up takes 41 s, and the cache warm-up is 35 s of it (from 4 s to 39 s).",
+   "The readiness probe times out at 30 s, 11 s before the pod is ready at 41 s."
+  ]
+ },
+ {
+  "id": "FIG-04",
+  "file": "payments-api-dependencies.png",
+  "service": "payments-api",
+  "title": "payments-api dependency map",
+  "caption": "Architecture diagram: orders-api and the settlement scheduler call payments-api. payments-api calls postgres-payments (primary), ledger-api and identity-svc. At start-up the cache warm-up reads the merchant routing cache from the postgres-payments replica.",
+  "facts": [
+   "At start-up the cache warm-up reads the merchant routing cache from the postgres-payments replica.",
+   "orders-api and the settlement scheduler call payments-api, which calls postgres-payments, ledger-api and identity-svc."
+  ]
+ }
+]

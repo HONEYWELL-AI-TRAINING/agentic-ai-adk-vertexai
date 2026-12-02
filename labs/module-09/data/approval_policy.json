@@ -1,0 +1,23 @@
+{
+  "send_update": {
+    "responders": {
+      "approvals": 0,
+      "why": "inside the response team"
+    },
+    "stakeholders": {
+      "approvals": 1,
+      "why": "leaves the response team (POL-007)",
+      "expires_minutes": 30,
+      "escalate_to": "dir-001"
+    },
+    "customers": {
+      "approvals": 2,
+      "why": "customer-facing: two distinct approvers, one the duty director (POL-007)",
+      "expires_minutes": 20,
+      "required": [
+        "dir-001"
+      ],
+      "escalate_to": "dir-001"
+    }
+  }
+}

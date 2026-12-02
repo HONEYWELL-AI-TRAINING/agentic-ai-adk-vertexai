@@ -1,0 +1,58 @@
+{
+  "payments-api": {
+    "deployment": "DEP-8812",
+    "pipeline": "Rollout of DEP-8812 is stalled at 0/3 ready pods: the readiness probe times out after 30 s, and container start-up takes 41 s.",
+    "config": "readinessProbe timeoutSeconds=30 and initialDelaySeconds=0; DEP-8812 added a cache warm-up of about 35 s to start-up.",
+    "dependencies": "All dependencies are healthy: postgres-payments, ledger-api and identity-svc respond within SLO.",
+    "health": "degraded"
+  },
+  "orders-api": {
+    "deployment": "DEP-8807",
+    "pipeline": "DEP-8807 is healthy: build, contract tests and canary passed, and it serves 100% of traffic.",
+    "config": "No drift from the last known-good configuration.",
+    "dependencies": "payments-api is degraded (DEP-8812 pods not ready); orders-api retries are absorbing the errors.",
+    "health": "healthy"
+  },
+  "identity-svc": {
+    "deployment": "DEP-8815",
+    "pipeline": "DEP-8815 deployed successfully, but pods restarted twice in the first three minutes.",
+    "config": "livenessProbe calls /healthz with initialDelaySeconds=5, and /healthz waits for the signing-key fetch, which takes about 90 s when cold.",
+    "dependencies": "The signing-key endpoint has a p95 latency of 1.8 s during cold start; it is healthy once warm.",
+    "health": "degraded"
+  },
+  "checkout-web": {
+    "deployment": "DEP-8820",
+    "pipeline": "DEP-8820 is healthy and serves 100% of traffic.",
+    "config": "No drift from the last known-good configuration.",
+    "dependencies": "orders-api is healthy; identity-svc logins return 503 for about two minutes after each deploy.",
+    "health": "healthy"
+  },
+  "postgres-payments": {
+    "deployment": "CR-3309",
+    "pipeline": "The replica patch CR-3309 completed; replication lag is under 1 s.",
+    "config": "max_connections=400; payments-api uses a pool of 40 per replica (INC-1964).",
+    "dependencies": "Storage and network are healthy.",
+    "health": "healthy"
+  },
+  "ledger-api": {
+    "deployment": "DEP-8801",
+    "pipeline": "DEP-8801 is healthy and serves 100% of traffic.",
+    "config": "No drift from the last known-good configuration.",
+    "dependencies": "postgres-payments responds within SLO; month-end batch window starts on the 30th.",
+    "health": "healthy"
+  },
+  "inventory-api": {
+    "deployment": "DEP-8796",
+    "pipeline": "DEP-8796 is healthy and serves 100% of traffic.",
+    "config": "No drift from the last known-good configuration.",
+    "dependencies": "No upstream dependencies.",
+    "health": "healthy"
+  },
+  "signing-key-svc": {
+    "deployment": "DEP-8777",
+    "pipeline": "DEP-8777 is healthy; key cache holds 2 active keys.",
+    "config": "Key rotation is manual; the last rotation was 83 days ago.",
+    "dependencies": "No upstream dependencies; every identity-svc pod fetches keys at start-up.",
+    "health": "healthy"
+  }
+}

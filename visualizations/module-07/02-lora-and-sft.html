@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRA and supervised fine-tuning on Vertex AI</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #code { max-height: 420px; }
+  #state b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 7 · Fine-Tuning LLMs on Vertex AI</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>Parameter-efficient fine-tuning: LoRA intuition; supervised fine-tuning of Gemini on Vertex AI</h1>
+  <p class="lede">Training every weight of a large model for one narrow task is slow, costly and hard to store. LoRA freezes the weights and trains two thin
+    matrices that are added to them. Vertex AI wraps that idea in a managed supervised tuning job with three knobs. On the left, pick an adapter size and
+    see how few weights you actually train. On the right, step through a job from the JSONL file to a callable endpoint, and watch the code change with your choices.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">adapter size</span>
+        <div class="seg" role="group" aria-label="Adapter size" id="rSeg"><button data-v="1" aria-pressed="false">1</button><button data-v="2" aria-pressed="false">2</button><button data-v="4" aria-pressed="true">4</button><button data-v="8" aria-pressed="false">8</button><button data-v="16" aria-pressed="false">16</button></div>
+        <button id="lastBtn" aria-pressed="false">Export last checkpoint only</button></div>
+      <div class="ctlrow"><span class="ctl-label">tuning job</span><button id="prevBtn">◀ Previous</button><button class="primary" id="nextBtn">Next step ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 340" role="img" aria-label="Left: a frozen weight matrix W plus two thin trainable LoRA matrices B and A. Right: six stages of a supervised tuning job, from the JSONL file to evaluation"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="state"></div>
+    <div class="panel-title">Python (google-genai) for this job</div>
+    <pre class="code" id="code"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. The 4,096 × 4,096 matrix is a toy: Google does not publish Gemini’s layer shapes, and Vertex AI does not let you choose which layers get an adapter.
+      Read “adapter size” as the knob that sets how large the adapter is, here as the rank <i>r</i>. The dataset size (1,244 examples, about 205 tokens each) and the 4 epochs are illustrative; the call, the job states, the
+      <code>tuned_model</code> fields and the billing rule follow the Vertex AI tuning docs and <code>google-genai</code> 2.34, and the $3 per 1M training tokens is the Gemini 3.5 Flash-Lite list rate read on 2 December 2026. Nothing here calls Vertex AI.</p>
+  </div>
+
+  <h2>What you control, and what Vertex AI manages</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Setting</th><th>Where it lives</th><th>What the docs say</th></tr></thead>
+      <tbody>
+        <tr><td>Base model</td><td><code>base_model=</code></td><td>Supported at the time of writing: Gemini 3.8 Flash, 3.5 Flash-Lite, 3.5 Flash, 3.1 Flash-Lite, 2.5 Pro, 2.5 Flash-Lite and 2.5 Flash. Check the current list before you plan.</td></tr>
+        <tr><td>Adapter size</td><td><code>adapter_size</code> (<code>ADAPTER_SIZE_FOUR</code>)</td><td>1, 2, 4, 8 and 16 for the Flash and Flash-Lite models; 1, 2, 4 and 8 for 2.5 Pro. A larger adapter can learn more complex tasks, but needs a larger dataset and longer training.</td></tr>
+        <tr><td>Epochs</td><td><code>epoch_count</code></td><td>Left unset, Vertex AI picks a value adjusted to your dataset size.</td></tr>
+        <tr><td>Learning-rate multiplier</td><td><code>learning_rate_multiplier</code></td><td>Default 1. Increase it to converge faster, decrease it to avoid overfitting.</td></tr>
+        <tr><td>Data</td><td><code>TuningDataset(gcs_uri=…)</code></td><td>JSONL in Cloud Storage. For best results, at least 100 to 500 examples; quality matters far more than quantity. A validation set is strongly recommended.</td></tr>
+        <tr><td>Checkpoints</td><td><code>export_last_checkpoint_only</code></td><td>True keeps only the last checkpoint. Otherwise intermediate checkpoints are exported, each with an <code>epoch</code>, a <code>step</code> and its own <code>endpoint</code>.</td></tr>
+        <tr><td>Billing</td><td>training tokens</td><td>Tokens in your dataset × epochs, at $0.003 per 1,000 for Gemini 3.5 Flash-Lite and $0.01 for Gemini 3.5 Flash (price list, 2 December 2026). Inference on the tuned model is billed too: the base model’s price on a global endpoint, 1.5 times it in non-global regions.</td></tr>
+        <tr><td>Region</td><td><code>GOOGLE_CLOUD_LOCATION</code></td><td>Gemini 3 and later: the <code>us</code> or <code>eu</code> multi-region endpoint. Gemini 2.5 and earlier: a regional endpoint such as <code>us-central1</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> treat a tuning job like a build. Pin its inputs (dataset version, taxonomy version, hyperparameters), put them in the display name and
+    <code>labels</code>, and evaluate the output before anyone depends on it. The docs recommend submitting your first job without changing the hyperparameters, so change one thing at a time after that (Topic 4).</div>
+  <div class="callout warn"><b>Common trap:</b> assuming <code>tune()</code> hands back a model. It returns a <code>TuningJob</code> straight away; the model and its endpoint exist only when the state reaches
+    <code>JOB_STATE_SUCCEEDED</code>. Poll with <code>tunings.get(name=job.name)</code>, and while it runs, evaluate the pre-tuned reference model the lab gives you.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-when-to-fine-tune.html"><small>← Previous</small>When to fine-tune: prompting vs RAG vs fine-tuning vs distillation; what tuning fixes and what it does not</a>
+    <a class="next" href="03-tuning-dataset.html"><small>Next →</small>Building a tuning dataset from historical tickets: JSONL, quality, train/validation split, leakage and PII checks</a>
+  </div>
+</div>
+
+<script>
+// Toy matrix and an illustrative job. Field names, states and the billing rule follow the Vertex AI tuning docs and google-genai 2.34.
+const D = 4096, EX = 1244, TOK_EX = 205, EP = 4, SIZES = { 1: 'ONE', 2: 'TWO', 4: 'FOUR', 8: 'EIGHT', 16: 'SIXTEEN' };
+const DATA = { steps: [
+  { n: 'Training JSONL in Cloud Storage', s: 'train.jsonl + validation.jsonl', text: 'Each line is one example: a <b>systemInstruction</b>, a user turn (the ticket) and a model turn (the category code). The docs’ limits: 131,072 tokens per example and a 1 GB JSONL file. Topic 3 builds the file.' },
+  { n: 'client.tunings.tune(…)', s: 'returns a TuningJob', text: '<b>tune()</b> returns a <b>TuningJob</b> straight away, not a model. Its <code>state</code> is <code>JOB_STATE_PENDING</code>. You choose the base model, the data and the three knobs; Vertex AI does the rest.' },
+  { n: 'JOB_STATE_RUNNING', s: 'loss is logged each step', text: `Training runs on a frozen base with the adapter trainable. Training and validation loss are recorded as it goes (Topic 4). Tokens billed = dataset tokens × epochs = ${fmt(EX * TOK_EX)} × ${EP} = <b>${fmt(EX * TOK_EX * EP)}</b>, about $${(EX * TOK_EX * EP * 3 / 1e6).toFixed(2)} at the Flash-Lite list rate of $3 per 1M.` },
+  { n: 'JOB_STATE_SUCCEEDED', s: 'tuned_model.model + .endpoint', text: '' },
+  { n: 'generate_content(model=endpoint)', s: 'call it like any Gemini model', text: 'Pass the endpoint resource name as <code>model</code>. Send the <b>same system instruction</b> you trained with: the docs say production inputs should match the dataset’s format and instructions.' },
+  { n: 'Evaluate on held-out tickets', s: 'before anyone depends on it', text: 'Score the tuned model and the prompted baseline on the same held-out tickets: accuracy, rare categories, format, latency and cost (Topic 5). Until then it is a candidate.' }] };
+const S = { r: 4, last: false, step: 0 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const share = r => 100 * 2 * r / D;
+const train = r => 2 * D * r;
+const ckpts = () => S.last ? [EP] : [1, 2, 3, 4];
+const nodeY = i => 18 + i * 52;
+function code() {
+  const ad = 'ADAPTER_SIZE_' + SIZES[S.r];
+  const L = [
+    [null, '<span class="kw">from</span> google <span class="kw">import</span> genai'],
+    [null, '<span class="kw">from</span> google.genai.types <span class="kw">import</span> (CreateTuningJobConfig, HttpOptions, TuningDataset, TuningValidationDataset)'],
+    [null, ''],
+    [null, '<span class="cm"># GOOGLE_GENAI_USE_ENTERPRISE=True, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION=us  (Gemini 3 and later)</span>'],
+    [1, 'client = genai.Client(http_options=HttpOptions(api_version=<span class="st">"v1beta1"</span>))'],
+    [1, 'job = client.tunings.tune('],
+    [1, '    base_model=<span class="st">"gemini-3.5-flash-lite"</span>,'],
+    [1, '    training_dataset=TuningDataset(gcs_uri=<span class="st">"gs://eoc-demo-tuning/train.jsonl"</span>),'],
+    [1, '    config=CreateTuningJobConfig('],
+    [1, '        tuned_model_display_name=<span class="st">"ticket-classifier-tax3-20261105"</span>,'],
+    [1, '        validation_dataset=TuningValidationDataset(gcs_uri=<span class="st">"gs://eoc-demo-tuning/validation.jsonl"</span>),'],
+    [1, `        epoch_count=${EP},`],
+    [1, `        adapter_size=<span class="st">"${ad}"</span>,`],
+    [1, '        learning_rate_multiplier=1.0,'],
+    [1, `        export_last_checkpoint_only=${S.last ? 'True' : 'False'},`],
+    [1, '        labels={<span class="st">"taxonomy"</span>: <span class="st">"v3"</span>, <span class="st">"dataset"</span>: <span class="st">"2026-11-05"</span>},'],
+    [1, '    ),'],
+    [1, ')'],
+    [1, 'print(job.name, job.state)   <span class="cm"># projects/…/tuningJobs/…  JOB_STATE_PENDING</span>'],
+    [null, ''],
+    [2, '<span class="kw">while</span> job.state <span class="kw">in</span> (<span class="st">"JOB_STATE_PENDING"</span>, <span class="st">"JOB_STATE_RUNNING"</span>):'],
+    [2, '    time.sleep(60); job = client.tunings.get(name=job.name)'],
+    [null, ''],
+    [3, 'model = job.tuned_model.model        <span class="cm"># projects/…/models/…@1</span>'],
+    [3, 'endpoint = job.tuned_model.endpoint  <span class="cm"># projects/…/endpoints/…</span>'],
+    [3, '<span class="kw">for</span> c <span class="kw">in</span> job.tuned_model.checkpoints <span class="kw">or</span> []:'],
+    [3, '    print(c.checkpoint_id, c.epoch, c.step, c.endpoint)'],
+    [null, ''],
+    [4, 'reply = client.models.generate_content(model=endpoint, contents=ticket_prompt(ticket))']];
+  return L.map(([s, t]) => s === S.step ? `<span class="on">${t || ' '}</span>` : (s === null || s < S.step ? t : `<span class="off">${t}</span>`)).join('\n');
+}
+function render() {
+  svg.innerHTML = '';
+  const wr = 8 + S.r * 3.5, ax = 205 + wr + 28;
+  el('text', { x: 16, y: 22, 'font-size': 12.5, 'font-weight': 700, text: 'One weight matrix, toy size' }, svg);
+  el('rect', { x: 24, y: 40, width: 150, height: 150, rx: 6, fill: 'var(--surface)', stroke: 'var(--p3)', 'stroke-width': 2 }, svg);
+  el('text', { x: 99, y: 108, 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 700, fill: 'var(--p3)', text: 'W' }, svg);
+  el('text', { x: 99, y: 128, 'text-anchor': 'middle', 'font-size': 10.5, text: 'frozen' }, svg);
+  el('text', { x: 99, y: 144, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: '4,096 × 4,096' }, svg);
+  el('text', { x: 99, y: 160, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: fmt(D * D) + ' weights' }, svg);
+  el('text', { x: 188, y: 120, 'text-anchor': 'middle', 'font-size': 20, text: '+' }, svg);
+  el('rect', { x: 205, y: 40, width: wr, height: 150, rx: 3, fill: 'var(--p1)' }, svg);
+  el('text', { x: 205 + wr / 2, y: 32, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--p1)', text: 'B' }, svg);
+  el('text', { x: 205 + wr / 2, y: 206, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: `4,096 × ${S.r}` }, svg);
+  el('text', { x: 205 + wr + 14, y: 120, 'text-anchor': 'middle', 'font-size': 18, text: '·' }, svg);
+  el('rect', { x: ax, y: 115 - wr / 2, width: 150, height: wr, rx: 3, fill: 'var(--p1)' }, svg);
+  el('text', { x: ax + 75, y: 102 - wr / 2, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--p1)', text: 'A' }, svg);
+  el('text', { x: ax + 75, y: 131 + wr / 2, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: `${S.r} × 4,096` }, svg);
+  el('text', { x: 24, y: 236, 'font-size': 12, 'font-family': 'var(--mono)', text: 'y = W·x + (α / r) · B·(A·x)' }, svg);
+  el('text', { x: 24, y: 258, 'font-size': 11.5, text: `trainable: 2 × 4,096 × ${S.r} = ${fmt(train(S.r))} weights` }, svg);
+  el('text', { x: 24, y: 276, 'font-size': 11.5, text: `that is ${share(S.r).toFixed(3)}% of W; the rest is not updated` }, svg);
+  el('text', { x: 24, y: 294, 'font-size': 11.5, 'font-family': 'var(--mono)', fill: 'var(--p1)', text: `adapter_size="ADAPTER_SIZE_${SIZES[S.r]}"` }, svg);
+  el('text', { x: 24, y: 318, 'font-size': 10, class: 'muted', text: 'Toy dimensions: the point is the ratio, not the numbers.' }, svg);
+  el('text', { x: 476, y: 12, 'font-size': 12.5, 'font-weight': 700, text: 'A supervised tuning job' }, svg);
+  DATA.steps.forEach((st, i) => {
+    const y = nodeY(i) + 8, on = i === S.step, done = i < S.step, g = el('g', {}, svg);
+    if (i) el('line', { x1: 500, y1: y - 12, x2: 500, y2: y, stroke: 'var(--border)', 'stroke-width': 2 }, g);
+    el('rect', { x: 476, y, width: 408, height: 40, rx: 8, fill: on ? 'var(--accent-soft)' : done ? 'var(--ok-soft)' : 'var(--surface)', stroke: on ? 'var(--accent)' : done ? 'var(--ok)' : 'var(--border)', 'stroke-width': on ? 2.5 : 1.2 }, g);
+    el('text', { x: 510, y: y + 17, 'font-size': 12, 'font-weight': 700, 'font-family': i === 0 ? undefined : 'var(--mono)', text: `${i + 1}  ${st.n}` }, g);
+    el('text', { x: 510, y: y + 32, 'font-size': 10.5, class: 'muted', text: st.s }, g);
+    svgButton(g, `Go to step ${i + 1}: ${st.n}`, () => go(i));
+  });
+  const dot = el('circle', { cx: 0, cy: 0, r: 7, fill: 'var(--p1)' }, svg);
+  dot.setAttribute('transform', `translate(488,${nodeY(S.step) + 28})`);
+  return dot;
+}
+function show() {
+  const dot = render();
+  document.querySelectorAll('#rSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(S.r)));
+  document.getElementById('lastBtn').setAttribute('aria-pressed', S.last);
+  document.getElementById('prevBtn').disabled = S.step === 0;
+  document.getElementById('nextBtn').disabled = S.step === DATA.steps.length - 1;
+  const st = DATA.steps[S.step], c = ckpts();
+  const text = S.step === 3 ? `The job is done. <code>tuned_model.model</code> is a versioned model resource (it ends in <code>@1</code>) and <code>tuned_model.endpoint</code> is what you call. ${S.last ? 'With <code>export_last_checkpoint_only=True</code> only the final checkpoint (epoch 4) is kept.' : 'Intermediate checkpoints are on, so <code>tuned_model.checkpoints</code> lists one per epoch (' + c.join(', ') + '), each with its own endpoint. If validation loss turns up late (Topic 4), you can serve an earlier epoch.'}` : st.text;
+  document.getElementById('state').innerHTML = `<b>Step ${S.step + 1} of 6: ${esc(st.n)}.</b> ${text}`;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${fmt(train(S.r))}</b><span>trainable weights in this matrix</span></div><div class="stat"><b>${share(S.r).toFixed(3)}%</b><span>of W</span></div>` +
+    `<div class="stat"><b>${fmt(EX * TOK_EX * EP)}</b><span>training tokens billed (${fmt(EX * TOK_EX)} × ${EP} epochs)</span></div><div class="stat"><b>$${(EX * TOK_EX * EP * 3 / 1e6).toFixed(2)}</b><span>at $3 per 1M (Flash-Lite list rate)</span></div><div class="stat"><b>${c.length}</b><span>checkpoint${c.length === 1 ? '' : 's'} exported</span></div>`;
+  document.getElementById('code').innerHTML = code();
+  return dot;
+}
+async function go(i) {
+  if (i === S.step) return;
+  const from = nodeY(S.step) + 28, to = nodeY(i) + 28; S.step = i;
+  const dot = show(); logLine(logEl, `Step ${i + 1}: <b>${esc(DATA.steps[i].n)}</b>`, i === 3);
+  await tween(dot, 488, from, 488, to, 450);
+}
+segBind('rSeg', v => { S.r = +v; show(); logLine(logEl, `Adapter size ${S.r}: trainable weights = 2 × 4,096 × ${S.r} = ${fmt(train(S.r))} (${share(S.r).toFixed(3)}% of W).`); });
+document.getElementById('lastBtn').onclick = () => { S.last = !S.last; show(); logLine(logEl, `export_last_checkpoint_only=${S.last ? 'True' : 'False'}: ${ckpts().length} checkpoint${ckpts().length === 1 ? '' : 's'} exported.`); };
+document.getElementById('nextBtn').onclick = () => go(Math.min(5, S.step + 1));
+document.getElementById('prevBtn').onclick = () => go(Math.max(0, S.step - 1));
+document.getElementById('resetBtn').onclick = () => { Object.assign(S, { r: 4, last: false, step: 0 }); show(); logLine(logEl, 'Reset: adapter size 4, step 1.'); };
+show();
+logLine(logEl, 'Move the adapter size, then press Next step to walk the job from the JSONL file to evaluation.');
+
+renderQuiz('quiz', [
+  { q: 'What does LoRA train?',
+    options: [
+      'Two thin matrices (<code>B</code> and <code>A</code>) whose product is added to each frozen weight matrix; the original weights are not updated',
+      'Every weight in the model, but on a small dataset',
+      'Only the prompt, which is stored as a soft prefix',
+      'A separate small model that is called before the base model'],
+    answer: 0,
+    explain: 'The update to a weight matrix is approximated as a low-rank product, <code>(α / r) · B·A</code>. Because only <code>B</code> and <code>A</code> are trained and stored, the job is cheaper and the result is small. On Vertex AI you steer its size with the adapter size.' },
+  { q: 'In the toy matrix, adapter size (rank) 8 on a 4,096 × 4,096 matrix trains how many weights?',
+    options: [
+      '16,777,216: all of <code>W</code>',
+      '32,768: 4,096 × 8, about 0.20% (this forgets the second matrix)',
+      '8,192: 2 × 4,096',
+      '65,536: 2 × 4,096 × 8, about 0.39% of <code>W</code>'],
+    answer: 3,
+    explain: '<code>B</code> is 4,096 × 8 and <code>A</code> is 8 × 4,096, so there are two matrices of 32,768 weights. Doubling the rank doubles the trainable weights, which is why a bigger adapter needs more data and more training to be worth it.' },
+  { q: 'Your dataset is about 255,000 tokens and you run 4 epochs, which bills about 1.02 million training tokens. You change <code>epoch_count</code> to 8. What happens to the training tokens billed?',
+    options: [
+      'Nothing: the dataset is the same size',
+      'They stay the same, because adapters train for free',
+      'They double to about 2.04 million: tokens billed = dataset tokens × epochs',
+      'They square'],
+    answer: 2,
+    explain: 'The docs state the rule directly: the number of training tokens is the tokens in your dataset multiplied by the number of epochs. Step 3 of the job shows the same sum.' },
+  { q: 'A colleague says “bigger adapter size is always better, so use 16”. What is the right reply?',
+    options: [
+      'Agreed: more trainable weights always means higher accuracy',
+      'A larger adapter can learn more complex tasks, but it needs a larger dataset and longer training. For a classifier with about 1,200 examples, start with the defaults and change one setting at a time',
+      'Adapter size has no effect on the result',
+      'Larger adapters are rejected by Vertex AI'],
+    answer: 1,
+    explain: 'That is close to the docs’ wording. The docs also recommend submitting the first job without changing hyperparameters. Topic 4 shows a bigger adapter overfitting sooner on a small dataset.' },
+  { q: 'You call <code>client.tunings.tune(…)</code> and it returns. What do you hold, and what next?',
+    options: [
+      'A tuned model you can call at once',
+      'A stream of loss values',
+      'A Cloud Storage URI of the weights',
+      'A <code>TuningJob</code> in <code>JOB_STATE_PENDING</code>. Poll <code>tunings.get(name=job.name)</code> until it succeeds, then call <code>tuned_model.endpoint</code>'],
+    answer: 3,
+    explain: 'Tuning is a long-running job. The model and endpoint exist only after the state reaches <code>JOB_STATE_SUCCEEDED</code>. Use the waiting time to evaluate the pre-tuned reference model against the prompted baseline, as the lab suggests.' }
+]);
+</script>
+</body>
+</html>

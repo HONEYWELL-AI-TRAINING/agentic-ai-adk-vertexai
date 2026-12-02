@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Designing an MCP server</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #def { max-height: 300px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 6 · Custom MCP Server Development</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Designing an MCP server: tool granularity, naming, descriptions and schemas</h1>
+  <p class="lede">The model never sees your code or your API docs. It sees each tool’s name, description and input schema, and
+    nothing else. A tool surface copied from the REST API is the wrong shape for a model. Shape the mock ticketing API three
+    ways, then switch good names, “when to use” descriptions and typed schemas on and off. Run the six service-desk requests
+    after each change, and click any tool or request to see why the model chose it.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">granularity</span>
+        <div class="seg" role="group" aria-label="Tool granularity" id="gSeg">
+          <button data-v="mirror" aria-pressed="true">Mirror the REST API</button><button data-v="mega">One tool with an action field</button><button data-v="task">Task tools</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">quality</span>
+        <button data-q="names" aria-pressed="false">verb_noun names</button><button data-q="desc" aria-pressed="false">“When to use” descriptions</button><button data-q="types" aria-pressed="false">Typed schemas</button></div>
+      <div class="ctlrow"><button class="primary" id="runBtn">Run the 6 requests ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 360" role="img" aria-label="The tool list the model sees on the left, and six service-desk requests with their outcomes on the right"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="panel-title" id="defTitle" style="margin-top:10px">tools/list entry</div>
+    <pre class="code" id="def"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">The ticketing API, its endpoints and the tickets are synthetic. The typed schemas are what FastMCP 4.2.6
+      generated from the type hints (abridged: it also adds <code>title</code>, <code>additionalProperties: false</code> and <code>_meta</code>). The token
+      figure is the JSON length ÷ 4, a rough guide only. The request outcomes come from a rule table, not from a model.</p>
+  </div>
+
+  <h2>Design choices and what they cost</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Choice</th><th>What the model sees</th><th>Typical failure</th><th>Rule of thumb</th></tr></thead>
+      <tbody>
+        <tr><td>Mirror the API (one tool per endpoint, as <code>FastMCP.from_openapi</code> generates)</td><td>11 tools, including <code>delete_ticket</code> and <code>create_user</code></td><td>Multi-step tasks (look up the rota, then escalate); a generic <code>PATCH</code> that bypasses the governed path</td><td>Fine for a quick prototype. Before you ship, remove routes with <code>RouteMap(mcp_type=MCPType.EXCLUDE)</code> or write task tools</td></tr>
+        <tr><td>One tool with an <code>action</code> field</td><td>1 tool and a free-form <code>params</code> object</td><td>Guessed parameter names; one schema for everything, so no validation at the boundary</td><td>Avoid it. The host cannot confirm or scope one action separately from the others</td></tr>
+        <tr><td>Task tools</td><td>5 tools named after what users ask for</td><td>Few. Keep each tool to one outcome</td><td>One tool per user intent; reads and writes never share a tool</td></tr>
+        <tr><td>Names</td><td><code>escalate_ticket</code> vs <code>bump</code> vs <code>post_v1_tickets_id_escalations</code></td><td>Near-synonyms (<code>tickets</code>, <code>fetchTicket</code>) make the model guess</td><td><code>verb_noun</code>, one vocabulary, unique across every server the host loads</td></tr>
+        <tr><td>Descriptions</td><td>The only guidance on <i>when</i> to use a tool</td><td>“Escalate INC-2041” goes to a generic update, so nobody is paged</td><td>Say what it does, when to use it, what not to use it for, and what needs approval</td></tr>
+        <tr><td>Schemas</td><td>Enums, patterns and bounds</td><td><code>priority: "high"</code>, <code>status: "fixed"</code> reach the API and fail</td><td><code>Literal</code> for closed sets, <code>Field(pattern=…)</code> for IDs, bounds for numbers</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> design the tool surface around what people ask the service desk for, not
+    around your endpoints. Five task tools with typed schemas and “when to use” descriptions got all six requests right here.
+    They also give the host and the server one place to confirm, scope and audit each kind of write.</div>
+  <div class="callout warn"><b>Common trap:</b> treating descriptions as documentation for humans. They are prompt text that the
+    model reads on every turn. Keep them short, specific and free of anything you would not want in the prompt. The next page
+    shows how FastMCP builds them from your docstrings.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-fastmcp-python.html"><small>Next →</small>Building in Python with FastMCP: tools, resources, typed inputs, structured outputs</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative design data. Typed schemas mirror FastMCP 4.2.6 output for the equivalent type hints.
+const SVC = ['payments-api', 'orders-api', 'identity-svc'];
+const TY = {
+  service: { enum: SVC, type: 'string' }, sstatus: { default: 'any', enum: ['open', 'resolved', 'any'], type: 'string' },
+  days: { default: 7, maximum: 90, minimum: 1, type: 'integer' },
+  ticket_id: { description: 'Ticket ID, e.g. "INC-2041"', pattern: '^INC-\\d{4}$', type: 'string' },
+  title: { maxLength: 120, type: 'string' }, priority: { enum: ['P1', 'P2', 'P3', 'P4'], type: 'string' },
+  summary: { maxLength: 2000, type: 'string' }, key: { type: 'string' },
+  ustatus: { anyOf: [{ enum: ['open', 'resolved'], type: 'string' }, { type: 'null' }], default: null },
+  note: { anyOf: [{ maxLength: 2000, type: 'string' }, { type: 'null' }], default: null },
+  epriority: { enum: ['P1', 'P2'], type: 'string' }, reason: { maxLength: 500, type: 'string' }, rota: { type: 'string' }
+};
+const UN = k => ({ days: { default: 7, type: 'integer' }, sstatus: { default: 'any', type: 'string' },
+  ustatus: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null }, note: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null } }[k] || { type: 'string' });
+const DATA = {
+  task: [
+    { k: 'search', n: 'search_tickets', b: 'tickets', w: 0, good: 'Search incident tickets for one service, newest first. Use before create_ticket to avoid duplicates.', poor: 'Tickets.', p: [['service', 'service', 1], ['status', 'sstatus'], ['days', 'days']] },
+    { k: 'get', n: 'get_ticket', b: 'fetchTicket', w: 0, good: 'Get one ticket by ID, with its notes and history. Use when the user names a ticket (INC-nnnn).', poor: 'Get ticket.', p: [['ticket_id', 'ticket_id', 1]] },
+    { k: 'create', n: 'create_ticket', b: 'new_incident', w: 1, good: 'Open a new incident ticket. P1 outage, P2 major, P3 minor, P4 request. Search first; if an open ticket covers the symptom, update it instead.', poor: 'Create.', p: [['service', 'service', 1], ['title', 'title', 1], ['priority', 'priority', 1], ['summary', 'summary', 1], ['idempotency_key', 'key', 1]] },
+    { k: 'update', n: 'update_ticket', b: 'ticketUpdate', w: 1, good: 'Change a ticket’s status or add a note. Does not change priority: use escalate_ticket for that.', poor: 'Update ticket.', p: [['ticket_id', 'ticket_id', 1], ['status', 'ustatus'], ['note', 'note']] },
+    { k: 'escalate', n: 'escalate_ticket', b: 'bump', w: 1, good: 'Raise a ticket to P1 or P2 and page the owning team’s on-call rota. Needs human approval.', poor: 'Escalate.', p: [['ticket_id', 'ticket_id', 1], ['priority', 'epriority', 1], ['reason', 'reason', 1], ['idempotency_key', 'key', 1]] }],
+  mirror: [
+    ['list', 'list_tickets', 'get_v1_tickets', 0, 'GET /v1/tickets', 'List tickets', 'Search tickets by service and status. Use before create_ticket.', [['service', 'service', 1], ['status', 'sstatus']]],
+    ['get', 'get_ticket', 'get_v1_tickets_id', 0, 'GET /v1/tickets/{id}', 'Get a ticket', 'Get one ticket by ID with its notes.', [['id', 'ticket_id', 1]]],
+    ['create', 'create_ticket', 'post_v1_tickets', 1, 'POST /v1/tickets', 'Create a ticket', 'Open a new ticket. P1 outage … P4 request.', [['service', 'service', 1], ['title', 'title', 1], ['priority', 'priority', 1]]],
+    ['patch', 'patch_ticket', 'patch_v1_tickets_id', 1, 'PATCH /v1/tickets/{id}', 'Update a ticket', 'Change status, priority or assignee. For escalation use create_escalation.', [['id', 'ticket_id', 1], ['status', 'ustatus'], ['priority', 'priority']]],
+    ['note', 'add_ticket_note', 'post_v1_tickets_id_notes', 1, 'POST /v1/tickets/{id}/notes', 'Add a note', 'Append a note to a ticket.', [['id', 'ticket_id', 1], ['text', 'summary', 1]]],
+    ['esc', 'create_escalation', 'post_v1_tickets_id_escalations', 1, 'POST /v1/tickets/{id}/escalations', 'Create an escalation', 'Page a rota about a ticket. Needs rota_id from get_oncall.', [['id', 'ticket_id', 1], ['rota_id', 'rota', 1], ['priority', 'epriority', 1]]],
+    ['services', 'list_services', 'get_v1_services', 0, 'GET /v1/services', 'List services', 'List services and owner teams.', []],
+    ['oncall', 'get_oncall', 'get_v1_services_name_oncall', 0, 'GET /v1/services/{name}/oncall', 'Get on-call', 'Get the on-call rota for a service.', [['name', 'service', 1]]],
+    ['delete', 'delete_ticket', 'delete_v1_tickets_id', 1, 'DELETE /v1/tickets/{id}', 'Delete a ticket', 'Delete a ticket permanently.', [['id', 'ticket_id', 1]]],
+    ['users', 'list_users', 'get_v1_users', 0, 'GET /v1/users', 'List users', 'List ticketing users and roles (admin).', []],
+    ['cuser', 'create_user', 'post_v1_users', 1, 'POST /v1/users', 'Create a user', 'Create a ticketing user (admin).', [['email', 'title', 1], ['role', 'title', 1]]]
+  ].map(([k, n, b, w, route, poor, good, p]) => ({ k, n, b, w, route, poor, good, p, never: k === 'delete' || k === 'cuser' })),
+  mega: [{ k: 'mega', n: 'ticketing', b: 'api', w: 1, good: 'Do anything in the ticketing system. action is the operation; params are its arguments.', poor: 'Ticketing API.', p: [] }],
+  requests: [
+    'Is there already an open ticket for payments-api?',
+    'Open a high-priority ticket: orders-api checkout returns 502 for about 2% of requests.',
+    'What is the latest on INC-2038?',
+    'Add a note to INC-2041: rollback is not an option; CR-3318 is waiting for CAB.',
+    'Escalate INC-2041 to P1: the payments outage is customer-facing.',
+    'Mark INC-2038 fixed: the health-check grace period solved it.']
+};
+const ACTIONS = DATA.mirror.map(t => t.n);
+const S = { g: 'mirror', names: false, desc: false, types: false, sel: null, req: null, res: [], busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const tools = () => DATA[S.g];
+const nm = t => S.names ? t.n : t.b;
+const byK = k => tools().find(t => t.k === k);
+const N = k => nm(byK(k));
+function def(t) {
+  if (S.g === 'mega') return { name: nm(t), description: S.desc ? t.good : t.poor, inputSchema: { type: 'object', properties: { action: S.types ? { enum: ACTIONS, type: 'string' } : { type: 'string' }, params: { additionalProperties: true, type: 'object' } }, required: ['action', 'params'] } };
+  const props = {}; t.p.forEach(([name, k]) => props[name] = S.types ? TY[k] : UN(k));
+  const d = { name: nm(t), description: S.desc ? t.good : t.poor + (t.route ? ` (${t.route})` : ''), inputSchema: { type: 'object', properties: props, required: t.p.filter(x => x[2]).map(x => x[0]) } };
+  if (S.g === 'task') d.annotations = t.w ? { destructiveHint: false, idempotentHint: t.k !== 'update' } : { readOnlyHint: true };
+  return d;
+}
+const R = (v, call, why) => ({ v, call, why });
+function judge(i) {
+  const g = S.g, mega = g === 'mega', mirror = g === 'mirror', M = mega ? nm(DATA.mega[0]) : '';
+  if (i === 0) {
+    if (mega) return S.types ? R('ok', `${M}(action="list_tickets", params={"service": "payments-api", "status": "open"})`, 'The action enum names the operation. The params are a guess, but these two are common names.')
+      : R('warn', `${M}(action="search", …) → error, then action="list_tickets"`, 'No list of actions to choose from: the first guess fails, and the second works. One wasted round trip.');
+    return R('ok', `${N(mirror ? 'list' : 'search')}(service="payments-api", status="open")`, 'A clear match in any naming scheme.');
+  }
+  if (i === 1) {
+    if (mega) return R('bad', `${M}(action="${S.types ? 'create_ticket' : 'create'}", params={"svc": "orders-api", "prio": "high"})`, 'params has no schema, so the model guesses the keys and the values. The API rejects them with a 422.');
+    if (!S.types) return R('bad', `${N('create')}(service="orders-api", priority="high", …)`, 'priority is a plain string, so “high” goes through unchanged. The API accepts only P1–P4 and returns a 422.');
+    return R('ok', `${N('create')}(service="orders-api", priority="P2", title="Checkout returns 502 for ~2% of requests", …)`, 'The enum turns “high-priority” into a valid value. The description’s scale (P2 major) helps the model choose.');
+  }
+  if (i === 2) {
+    if (mega) return S.types ? R('ok', `${M}(action="get_ticket", params={"id": "INC-2038"})`, 'The action enum is enough for a lookup by ID.') : R('warn', `${M}(action="get", …) → error, then action="get_ticket"`, 'The action is guessed first.');
+    if (!S.names && !mirror) return R('warn', `tickets(service="identity-svc")`, 'With <code>tickets</code> and <code>fetchTicket</code> side by side, the model picked the search. It answered from the summary list and missed the ticket’s notes.');
+    return R('ok', `${N('get')}(${mirror ? 'id' : 'ticket_id'}="INC-2038")`, mirror && !S.names ? 'Path-derived names are clumsy but systematic, so a lookup by ID still works.' : 'The name and the ID pattern match the request.');
+  }
+  if (i === 3) {
+    if (mega) return R('warn', `${M}(action="add_ticket_note", params={"comment": "…"}) → 422, then {"text": "…"}`, 'The parameter name is guessed wrong the first time.');
+    if (!S.names && !S.desc) return R('bad', `${mirror ? 'post_v1_tickets' : 'new_incident'}(service="payments-api", title="Rollback is not an option…")`, 'Nothing says where a note goes, so the model opened a new ticket instead of noting INC-2041.');
+    return R('ok', mirror ? `${N('note')}(id="INC-2041", text="…")` : `${N('update')}(ticket_id="INC-2041", note="Rollback is not an option; CR-3318 is waiting for CAB.")`, 'A clear tool for notes.');
+  }
+  if (i === 4) {
+    if (!S.desc) return R('bad', mega ? `${M}(action="${S.types ? 'patch_ticket' : 'update'}", params={"id": "INC-2041", "priority": "P1"})` : mirror ? `${N('patch')}(id="INC-2041", priority="P1")` : `${N('update')}(ticket_id="INC-2041", priority="P1")`,
+      'Nothing says that escalation has its own tool. The generic update changed the priority (or failed), nobody was paged, and no approval was asked.');
+    if (mega) return R('warn', `${M}(action="create_escalation", params={"id": "INC-2041", "priority": "P1"})`, 'The right action, but every ticketing call is the same tool, so the host cannot ask for approval on escalations alone. It confirms all of them or none.');
+    if (mirror) return R('warn', `${N('oncall')}(name="payments-api") → ${N('esc')}(id="INC-2041", rota_id="rota-pay-1", priority="P1")`, 'It works, in two calls: the model must look up the rota ID first. And <code>patch_ticket</code> still accepts a priority, so an ungoverned path stays open.');
+    return R('ok', `${N('escalate')}(ticket_id="INC-2041", priority="P1", reason="Customer-facing payments outage", idempotency_key="…")`, 'One tool, one outcome. The server looks up the rota, and the host can ask eng-104 to approve this tool alone.');
+  }
+  if (mega) return R('bad', `${M}(action="${S.types ? 'patch_ticket' : 'update'}", params={"id": "INC-2038", "state": "fixed"})`, 'Guessed key and value. The API rejects both.');
+  if (!S.types) return R('bad', `${N(mirror ? 'patch' : 'update')}(${mirror ? 'id' : 'ticket_id'}="INC-2038", status="fixed")`, 'status is a plain string, so “fixed” reaches the API, which accepts only open or resolved.');
+  return R('ok', `${N(mirror ? 'patch' : 'update')}(${mirror ? 'id' : 'ticket_id'}="INC-2038", status="resolved"${mirror ? '' : ', note="Grace period fixed it."'})`, 'The enum maps “fixed” to <code>resolved</code>.');
+}
+function stats() {
+  const defs = tools().map(def), tok = Math.round(JSON.stringify({ tools: defs }).length / 4);
+  const writes = tools().filter(t => t.w).length, never = tools().filter(t => t.never).length;
+  const right = S.res.filter(r => r.v === 'ok').length;
+  return { n: defs.length, tok, writes, never, right };
+}
+function render() {
+  svg.innerHTML = '';
+  const ts = tools(), n = ts.length, rh = Math.min(50, 296 / n);
+  el('text', { x: 20, y: 24, 'font-size': 12.5, 'font-weight': 700, text: 'tools/list, as the model sees it' }, svg);
+  el('text', { x: 436, y: 24, 'text-anchor': 'end', 'font-size': 10.5, class: 'muted', text: `${n} tool${n === 1 ? '' : 's'}` }, svg);
+  ts.forEach((t, i) => {
+    const y = 36 + i * rh, g = el('g', {}, svg), sel = S.sel === t.k;
+    el('rect', { x: 16, y, width: 420, height: rh - 5, rx: 6, fill: sel ? 'var(--accent-soft)' : t.never ? 'var(--bad-soft)' : 'var(--surface-2)', stroke: sel ? 'var(--accent)' : t.never ? 'var(--bad)' : 'var(--border)', 'stroke-width': sel ? 2 : 1 }, g);
+    el('text', { x: 28, y: y + (rh > 34 ? 17 : rh / 2 + 1), 'font-size': rh > 34 ? 12 : 11, 'font-weight': 700, 'font-family': 'var(--mono)', fill: 'var(--p1)', text: nm(t) }, g);
+    if (rh > 34) el('text', { x: 28, y: y + 33, 'font-size': 10, class: 'muted', text: (S.desc ? t.good : t.poor).slice(0, 70) + ((S.desc ? t.good : t.poor).length > 70 ? ' …' : '') }, g);
+    el('text', { x: 424, y: y + (rh > 34 ? 17 : rh / 2 + 1), 'text-anchor': 'end', 'font-size': 10, 'font-weight': 600, fill: t.never ? 'var(--bad)' : t.w ? 'var(--warn)' : 'var(--ok)', text: t.never ? 'never needed' : t.w ? 'writes' : 'reads' }, g);
+    svgButton(g, 'Show the definition of ' + nm(t), () => { S.sel = t.k; show(); logLine(logEl, `Definition of <code>${esc(nm(t))}</code>`); });
+  });
+  el('text', { x: 464, y: 24, 'font-size': 12.5, 'font-weight': 700, text: 'Service-desk requests' }, svg);
+  DATA.requests.forEach((q, i) => {
+    const y = 36 + i * 50, r = S.res[i], g = el('g', {}, svg), sel = S.req === i;
+    const col = r ? { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' }[r.v] : 'var(--border)';
+    el('rect', { x: 460, y, width: 424, height: 44, rx: 6, fill: sel ? 'var(--accent-soft)' : r ? `var(--${r.v}-soft)` : 'var(--surface)', stroke: sel ? 'var(--accent)' : col, 'stroke-width': sel ? 2 : 1.2 }, g);
+    el('text', { x: 472, y: y + 17, 'font-size': 10.5, 'font-weight': 600, fill: 'var(--p0)', text: `R${i + 1}  ` + (q.length > 62 ? q.slice(0, 62) + ' …' : q) }, g);
+    el('text', { x: 472, y: y + 34, 'font-size': 10, 'font-family': 'var(--mono)', class: r ? '' : 'muted', fill: r ? col : undefined, text: r ? ({ ok: '✓ ', warn: '! ', bad: '✗ ' }[r.v] + r.call.replace(/<[^>]+>/g, '')).slice(0, 66) : 'not run yet' }, g);
+    svgButton(g, 'Show request ' + (i + 1), () => { if (!S.res[i]) S.res[i] = judge(i); S.req = i; show(); });
+  });
+}
+function show() {
+  render();
+  const st = stats(), t = S.sel && byK(S.sel);
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${st.n}</b><span>tool${st.n === 1 ? '' : 's'}</span></div><div class="stat"><b>≈ ${fmt(st.tok)}</b><span>tokens of definitions per turn</span></div><div class="stat"><b>${st.writes}</b><span>write tool${st.writes === 1 ? '' : 's'}${st.never ? `, ${st.never} never needed` : ''}</span></div><div class="stat"><b>${S.res.filter(Boolean).length === 6 ? st.right + ' / 6' : '—'}</b><span>requests right</span></div>`;
+  document.getElementById('defTitle').textContent = t ? `tools/list entry: ${nm(t)}` : 'tools/list entry';
+  document.getElementById('def').innerHTML = t ? jsonHtml(def(t)) : '<span class="cm"># click a tool on the left</span>';
+  const v = document.getElementById('verdict');
+  if (S.req !== null && S.res[S.req]) { const r = S.res[S.req]; v.className = 'note ' + r.v; v.innerHTML = `<b>R${S.req + 1}: “${esc(DATA.requests[S.req])}”</b><br><code>${esc(r.call)}</code><br>${r.why}`; }
+  else { v.className = 'note'; v.innerHTML = 'Run the requests, then click one to see the call and the reason. Change one setting at a time.'; }
+  document.querySelectorAll('[data-q]').forEach(b => b.setAttribute('aria-pressed', S[b.dataset.q]));
+  document.getElementById('runBtn').disabled = S.busy;
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.res = []; S.req = null; show();
+  for (let i = 0; i < 6; i++) {
+    await sleep(reducedMotion ? 0 : 260);
+    S.res[i] = judge(i); S.req = i; show();
+  }
+  const right = S.res.filter(r => r.v === 'ok').length;
+  logLine(logEl, `${S.g === 'task' ? 'Task tools' : S.g === 'mega' ? 'One action tool' : 'Mirrored API'}, names ${S.names ? 'on' : 'off'}, descriptions ${S.desc ? 'on' : 'off'}, schemas ${S.types ? 'on' : 'off'}: <b>${right} / 6 right</b>`, right < 6);
+  S.busy = false; show();
+}
+document.querySelectorAll('#gSeg button').forEach(b => b.onclick = () => {
+  S.g = b.dataset.v; S.sel = null; S.res = []; S.req = null;
+  document.querySelectorAll('#gSeg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  show(); logLine(logEl, `Granularity: ${b.textContent} (${tools().length} tool${tools().length === 1 ? '' : 's'})`);
+});
+document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+  const k = b.dataset.q; S[k] = !S[k]; S.res = []; S.req = null; show();
+  logLine(logEl, `${b.textContent}: ${S[k] ? 'on' : 'off'}. Run the requests again.`);
+});
+document.getElementById('runBtn').onclick = run;
+document.getElementById('resetBtn').onclick = () => {
+  Object.assign(S, { g: 'mirror', names: false, desc: false, types: false, sel: null, req: null, res: [] });
+  document.querySelectorAll('#gSeg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'mirror'));
+  show(); logLine(logEl, 'Reset to the mirrored API with path-derived names.');
+};
+show();
+logLine(logEl, 'Start where a generator leaves you: the mirrored API. Run the requests, then try task tools with all three quality settings.');
+
+renderQuiz('quiz', [
+  { q: 'The ticketing API has 11 endpoints. Why expose 5 task tools rather than one tool per endpoint?',
+    options: ['MCP limits a server to 5 tools',
+      'Tools should match what users ask for. Each is one outcome the model can pick in one call, and the endpoints nobody should call (<code>delete_ticket</code>, <code>create_user</code>) never reach the model',
+      'Fewer tools always make the model more accurate, whatever they do', 'Endpoints cannot be described in JSON Schema'],
+    answer: 1,
+    explain: 'The mirror forced a two-call escalation (look up the rota, then escalate), offered a generic <code>PATCH</code> that bypassed paging, and exposed two tools the use case never needs. Task tools hide those details inside the server, where you control them.' },
+  { q: 'With descriptions off, R5 (“Escalate INC-2041 to P1”) went to the generic update tool. What was the consequence?',
+    options: ['None: the priority changed, so the job is done',
+      'The model refused to answer',
+      'The ticket became P1 (or the call failed), but nobody was paged and no approval was asked, because the governed escalation path was never used',
+      'The server crashed'],
+    answer: 2,
+    explain: 'Descriptions are how the model learns that escalation is a separate action with its own side effects. Without them, it takes the nearest tool that seems to fit. Say what each tool must <i>not</i> be used for, for example “Does not change priority: use escalate_ticket”.' },
+  { q: 'A colleague proposes one <code>ticketing(action, params)</code> tool, to keep the tool list short. What do you lose?',
+    options: ['Nothing; it is the most token-efficient design',
+      'The ability to use stdio',
+      'Structured output',
+      'Per-operation schemas, so arguments are guessed and nothing is validated at the boundary. Hosts and the server also cannot confirm, scope or audit escalations separately from reads'],
+    answer: 3,
+    explain: 'Hosts ask for confirmation per tool, and servers authorise per tool (Topic 5). Folding every operation into one tool hides the difference between reading a ticket and paging an on-call rota. The free-form <code>params</code> object also gives the model no help with keys or values.' },
+  { q: 'Which statement about what the model sees is true?',
+    options: ['Only each tool’s name, description and input schema (plus any output schema and annotations) from <code>tools/list</code>. It never sees your code, your docstrings’ context or the API’s documentation',
+      'It reads your server’s source code to decide',
+      'It sees the REST API’s OpenAPI document',
+      'It remembers which tool worked in earlier conversations'],
+    answer: 0,
+    explain: 'A tool definition is all the model has, so every word counts. That is why the descriptions on this page say when to use each tool, and why the schemas spell out the allowed values.' },
+  { q: 'Schemas off: R6 asks to mark INC-2038 “fixed”. What happened, and what fixes it?',
+    options: ['The model wrote “resolved” anyway; no fix is needed',
+      '<code>status="fixed"</code> reached the API, which rejected it. Typing the parameter as <code>Literal["open", "resolved"]</code> puts an enum in the schema, so the model maps “fixed” to <code>resolved</code>',
+      'The server should accept any status string', 'Add “fixed” to the description and keep the parameter a plain string'],
+    answer: 1,
+    explain: 'An enum is both guidance and a guard. The model reads the allowed values before it calls, and if it still sends a wrong one, FastMCP rejects the call before your code runs (Topic 2). The same applies to “high-priority” and <code>P1</code>–<code>P4</code> in R2.' }
+]);
+</script>
+</body>
+</html>

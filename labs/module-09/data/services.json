@@ -1,0 +1,18 @@
+{
+  "payments-api": {"owner_team": "payments-platform", "tier": "tier-1", "latest_deployment": "DEP-8812", "runtime": "GKE, 3 replicas",
+                    "depends_on": ["postgres-payments", "ledger-api", "identity-svc"]},
+  "orders-api": {"owner_team": "commerce-core", "tier": "tier-1", "latest_deployment": "DEP-8807", "runtime": "GKE, 4 replicas",
+                  "depends_on": ["payments-api", "inventory-api"]},
+  "identity-svc": {"owner_team": "identity-platform", "tier": "tier-0", "latest_deployment": "DEP-8815", "runtime": "GKE, 3 replicas",
+                    "depends_on": ["signing-key-svc"]},
+  "checkout-web": {"owner_team": "commerce-core", "tier": "tier-1", "latest_deployment": "DEP-8820", "runtime": "GKE, 6 replicas",
+                    "depends_on": ["orders-api", "identity-svc"]},
+  "postgres-payments": {"owner_team": "data-platform", "tier": "tier-1", "latest_deployment": "CR-3309", "runtime": "Cloud SQL, 1 primary + 2 replicas",
+                         "depends_on": []},
+  "ledger-api": {"owner_team": "ledger-team", "tier": "tier-1", "latest_deployment": "DEP-8801", "runtime": "GKE, 3 replicas",
+                  "depends_on": ["postgres-payments"]},
+  "inventory-api": {"owner_team": "commerce-core", "tier": "tier-2", "latest_deployment": "DEP-8796", "runtime": "GKE, 2 replicas",
+                     "depends_on": []},
+  "signing-key-svc": {"owner_team": "identity-platform", "tier": "tier-0", "latest_deployment": "DEP-8777", "runtime": "GKE, 3 replicas",
+                       "depends_on": []}
+}

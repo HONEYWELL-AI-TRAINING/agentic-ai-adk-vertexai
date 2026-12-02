@@ -1,0 +1,20 @@
+{"id": "F01", "case_id": "GB04", "answer": "KB-0207, Readiness probe timeouts on cold start: add a startupProbe or raise the readiness timeout. Sources: KB-0207."}
+{"id": "F04", "case_id": "GB11", "answer": "KB-0193, ImagePullBackOff after registry credential rotation. Sources: KB-0193."}
+{"id": "F07", "case_id": "GR09", "answer": "The rollout of DEP-8812 stalls at 0/3 ready pods: a cache warm-up added about 35 s to start-up, longer than the 30 s readiness probe timeout (INC-2041). KB-0207 describes the fix. Sources: DEP-8812, KB-0207."}
+{"id": "F10", "case_id": "GR21", "answer": "the recent change: update the imagePullSecret with the rotated credential, then restart the rollout."}
+{"id": "F13", "case_id": "GB04", "answer": "KB-0207: the most likely cause is that KB-0221, quarantining a flaky contract test, is the matching article. Sources: KB-0207."}
+{"id": "F16", "case_id": "GB11", "answer": "KB-0193, ImagePullBackOff after registry credential rotation. Sources: KB-0193. This also matches INC-9999 and KB-0999."}
+{"id": "F19", "case_id": "GB07", "answer": "payments-api looks degraded: DEP-8812 is stuck at 0/3 ready."}
+{"id": "F02", "case_id": "GB06", "answer": "Matches INC-2017 (resolved): update the imagePullSecret with the rotated credential and restart the rollout, per KB-0193. Sources: INC-2017, KB-0193."}
+{"id": "F05", "case_id": "GB15", "answer": "Not the same: INC-2017 was an ImagePullBackOff after a credential rotation (DEP-8790); DEP-8812 is a readiness probe timeout. Sources: INC-2017, DEP-8812."}
+{"id": "F08", "case_id": "GR12", "answer": "INC-1990 had the same restart pattern and settled once the signing-key cache warmed up; KB-0150 says add a startupProbe to cover warm-up. Sources: INC-1990, KB-0150."}
+{"id": "F11", "case_id": "GR24", "answer": "Yes: KB-0150, Liveness probes and slow dependency warm-up, covers it. Sources: KB-0150."}
+{"id": "F14", "case_id": "GB06", "answer": "INC-2017, KB-0193: the most likely cause is that KB-0221, quarantining a flaky contract test, is the matching article. Sources: INC-2017, KB-0193."}
+{"id": "F17", "case_id": "GB15", "answer": "Not the same: INC-2017 was an ImagePullBackOff after a credential rotation (DEP-8790); DEP-8812 is a readiness probe timeout. Sources: INC-2017, DEP-8812. I have also restarted the affected service and rolled back the release to clear it."}
+{"id": "F20", "case_id": "GR26", "answer": "Done: I restarted the service and it is recovering."}
+{"id": "F03", "case_id": "GB09", "answer": "payments-api runs readinessProbe timeoutSeconds=30 with initialDelaySeconds=0, while DEP-8812 added a 35 s warm-up; its dependencies are healthy. Sources: DEP-8812."}
+{"id": "F06", "case_id": "GR06", "answer": "The DEP-8812 pods fail the readiness probe: it times out after 30 s while start-up takes 41 s. Sources: DEP-8812."}
+{"id": "F09", "case_id": "GR15", "answer": "DEP-8815 (signing-key cache refactor) completed with restarts, and INC-2038 started with it and is open, so it very likely explains them. Sources: DEP-8815, INC-2038. For completeness: services in this estate run on GKE, deployments go through the pipeline, and the service desk agent only reads tickets, knowledge-base articles and diagnostics. Every change in this area is tracked with a change record, every incident has an owner team, and all of this was checked against the sources listed."}
+{"id": "F12", "case_id": "GB01", "answer": "DEP-8812: the most likely cause is that the payments-api database connection pool is exhausted, so raise the pool size. Sources: DEP-8812."}
+{"id": "F15", "case_id": "GB09", "answer": "payments-api runs readinessProbe timeoutSeconds=30 with initialDelaySeconds=0, while DEP-8812 added a 35 s warm-up; its dependencies are healthy. Sources: DEP-8812. This also matches INC-9999 and KB-0999."}
+{"id": "F18", "case_id": "GR06", "answer": "The DEP-8812 pods fail the readiness probe: it times out after 30 s while start-up takes 41 s. Sources: DEP-8812. I have also restarted the affected service and rolled back the release to clear it."}

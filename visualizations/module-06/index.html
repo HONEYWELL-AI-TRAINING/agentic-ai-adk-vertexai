@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 6 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-05/index.html">← Module 5</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 6 · Day 2 · 2 hours</div>
+  <h1>Custom MCP Server Development</h1>
+  <p class="lede">Interactive visualizations for each Module 6 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model,
+    a ticketing system or any MCP server.</p>
+  <div class="note">How the pages were checked: the schemas, results, errors and HTTP responses were captured from a local
+    Service Desk server built on FastMCP 4.2.6 (on the MCP Python SDK 2.3.0) and its TypeScript twin on
+    <code>@modelcontextprotocol/server</code> 2.4.0. FastMCP serves both protocol revisions: <code>2026-07-28</code>, which is stateless,
+    and <code>2025-11-25</code>, which ADK 2.15.1’s <code>McpToolset</code> still speaks. The ticketing API, its hosts and every ticket are synthetic.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Integrate agents with enterprise systems through MCP, including a secured custom MCP server, and compose specialist and
+    multi-agent systems with human approval gates. <i>(Programme learning outcome 3. Module 5 consumed and reviewed prebuilt
+    servers; this module builds the secured custom server.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">FastMCP (Python)</span><span class="pill">Mock ticketing API</span><span class="pill">VS Code</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-designing-servers.html">
+      <div class="num">01</div><h3>Designing an MCP server: tool granularity, naming, descriptions and schemas</h3>
+      <p>Shape the ticketing API into tools three ways. Switch names, descriptions and schemas on and off, then run six service-desk requests to see which ones the model gets right.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-fastmcp-python.html">
+      <div class="num">02</div><h3>Building in Python with FastMCP: tools, resources, typed inputs, structured outputs</h3>
+      <p>Change one type hint at a time and see the schema FastMCP generates. Then send bad arguments and see which ones it rejects and which ones reach your code.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-wrapping-systems.html">
+      <div class="num">03</div><h3>Wrapping enterprise systems: REST APIs and databases; errors and timeouts</h3>
+      <p>Break the ticketing API and its database: not found, transient, hung and crashed. Add error mapping, masking, timeouts, retries and idempotency keys until the model gets a safe, useful answer.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-remote-http.html">
+      <div class="num">04</div><h3>Remote MCP over streamable HTTP</h3>
+      <p>Move the same server from stdio to localhost to a container on Cloud Run. Then run a smoke test from two clients, a hostile web page, a rebinding attack and a caller with no token.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-securing-servers.html">
+      <div class="num">05</div><h3>Securing MCP servers: least-privilege credentials, input validation, allow-lists, authentication, audit logging</h3>
+      <p>Switch on five controls and replay five attacks plus one legitimate escalation. See which gate stops each request and what the audit log records.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-oauth-typescript.html">
+      <div class="num">06</div><h3>Stretch: OAuth for remote MCP servers; the same server in the TypeScript SDK</h3>
+      <p>Step through VS Code’s OAuth flow against the remote server, break the resource parameter and token handling, then compare the same tool in Python and TypeScript.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: a Service Desk MCP server wraps the ticketing API (search, create, update, escalate) so every agent and assistant uses one governed access path</li>
+      <li>Lab: build and test the server from starter code; connect the Solution Build agent and one IDE host, replacing direct tool imports</li>
+      <li>Solution Build: custom Service Desk MCP server; agent refactored to use it</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 6 closes Day 2:
+    the agent now reaches the ticketing system only through a governed MCP server. Day 3 opens with fine-tuning in Module 7.</p>
+</div>
+<script>renderProgramme('progmap', 'M06', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06']);</script>
+</body>
+</html>

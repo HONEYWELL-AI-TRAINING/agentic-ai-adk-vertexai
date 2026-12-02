@@ -76,19 +76,23 @@ async def grade_and_number(tool: BaseTool, args: dict[str, Any], tool_context: T
     if not isinstance(tool_response, dict) or tool_response.get("status") != "success":
         return None
     key = GRADED.get(tool.name)
-    # TODO (Lab 03 Part 1): the grading step, then a bounded re-query.
-    #   1. If key is set and tool_response[key] is not empty:
-    #        question = the user's words: tool_context.user_content.parts[0].text (or "" without user_content)
-    #        keep = await grade(question, tool.name, args, tool_response[key])     # a set of item IDs
-    #      If grade() raises, fail open: leave the items and set
-    #        tool_response["grading"] = f"skipped ({type(exc).__name__})".
-    #      Otherwise keep only the items whose "id" is in keep (same order) and set
-    #        tool_response["grading"] = {"kept": <number kept>, "dropped": <number dropped>}.
-    #   2. If key is set and tool_response[key] is now empty: add 1 to
-    #        tool_context.state[f"temp:requeries:{tool.name}"] (missing means 0), then set tool_response["next_step"] to
-    #        "Nothing relevant. Rewrite the search once: other keywords, a wider window or another source."
-    #      while that count is <= MAX_REQUERIES, and otherwise to
-    #        "Still nothing relevant. Do not search this source again; say what you could not find."
+    if key and tool_response[key]:
+        question = tool_context.user_content.parts[0].text if tool_context.user_content else ""
+        try:
+            keep = await grade(question, tool.name, args, tool_response[key])
+        except Exception as exc:                                  # fail open: ungraded beats nothing
+            tool_response["grading"] = f"skipped ({type(exc).__name__})"
+        else:
+            kept = [item for item in tool_response[key] if item["id"] in keep]
+            tool_response["grading"] = {"kept": len(kept), "dropped": len(tool_response[key]) - len(kept)}
+            tool_response[key] = kept
+    if key and not tool_response[key]:
+        tries = tool_context.state.get(f"temp:requeries:{tool.name}", 0) + 1
+        tool_context.state[f"temp:requeries:{tool.name}"] = tries
+        tool_response["next_step"] = (
+            "Nothing relevant. Rewrite the search once: other keywords, a wider window or another source."
+            if tries <= MAX_REQUERIES else
+            "Still nothing relevant. Do not search this source again; say what you could not find.")
 
     ledger = list(tool_context.state.get("temp:evidence", []))
     now = lab_now().isoformat(timespec="seconds")

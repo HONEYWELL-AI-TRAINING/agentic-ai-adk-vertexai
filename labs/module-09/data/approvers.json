@@ -1,0 +1,43 @@
+{
+  "eng-104": {
+    "role": "on-call engineer",
+    "can_approve": [
+      "responders"
+    ]
+  },
+  "eng-221": {
+    "role": "incident commander",
+    "can_approve": [
+      "responders",
+      "stakeholders"
+    ]
+  },
+  "comms-07": {
+    "role": "communications lead",
+    "can_approve": [
+      "responders",
+      "stakeholders",
+      "customers"
+    ]
+  },
+  "dir-001": {
+    "role": "duty director",
+    "can_approve": [
+      "responders",
+      "stakeholders",
+      "customers"
+    ]
+  },
+  "cab-310": {
+    "role": "CAB member",
+    "can_approve": [
+      "change"
+    ]
+  },
+  "cab-311": {
+    "role": "CAB chair",
+    "can_approve": [
+      "change"
+    ]
+  }
+}

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRA, QLoRA and distillation</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 7 · Fine-Tuning LLMs on Vertex AI</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: LoRA / QLoRA on an open model at overview level; distillation</h1>
+  <p class="lede">Vertex AI tunes Gemini for you. Two other routes lead to a small, specialised model: tune an open-weights model yourself with LoRA or QLoRA, or distil a large model into a small one.
+    On the left, size the GPU memory for each method. On the right, build a distillation set from a teacher’s labels and see what filtering them does: it raises label accuracy and can starve exactly the rare categories you wanted to fix.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">open model, billions of parameters</span>
+        <div class="seg" role="group" aria-label="Model size" id="szSeg"><button data-v="2" aria-pressed="false">2B</button><button data-v="8" aria-pressed="true">8B</button><button data-v="30" aria-pressed="false">30B</button><button data-v="70" aria-pressed="false">70B</button></div>
+        <span class="ctl-label">method</span>
+        <div class="seg" role="group" aria-label="Fine-tuning method" id="mSeg"><button data-v="full" aria-pressed="false">Full fine-tune</button><button data-v="lora" aria-pressed="true">LoRA</button><button data-v="qlora" aria-pressed="false">QLoRA</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">teacher labels, kept when</span>
+        <div class="seg" role="group" aria-label="Teacher label filter" id="fSeg"><button data-v="all" aria-pressed="false">Keep every label</button><button data-v="two" aria-pressed="true">2 of 3 votes agree</button><button data-v="three" aria-pressed="false">3 of 3 agree</button></div>
+        <button id="humanBtn" aria-pressed="false">Add 120 human-labelled rare tickets</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 350" role="img" aria-label="Left: GPU memory for full fine-tuning, LoRA and QLoRA of an open model on a log scale with 24 GB and 80 GB card sizes. Right: the effect of the teacher-label filter on a distillation set and on the student"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative, at overview level. Memory is a floor from rules of thumb: weights, gradients and optimiser state only (full fine-tuning at 16 bytes per parameter: 2 for bf16 weights, 2 for gradients, 8 for Adam’s two fp32 states, 4 for an fp32 master copy;
+      LoRA at 2 bytes per frozen weight plus an adapter of about 0.5% of the parameters at 16 bytes; QLoRA at about 0.5 bytes per frozen weight, 4-bit, plus the same adapter). Activations, the KV cache and batch size add more. The distillation figures are canned to show the shape of the effect:
+      5,000 unlabelled tickets, 150 of them in rare categories, a prompted Gemini 3.5 Flash teacher that labels each ticket three times, and the Topic 5 student (tuned Flash-Lite).</p>
+  </div>
+
+  <h2>Where the memory goes, per parameter</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Method</th><th>Frozen weights</th><th>Trainable part</th><th>Gradients and optimiser</th><th>8B model, floor</th></tr></thead>
+      <tbody>
+        <tr><td>Full fine-tune</td><td>none: all weights train</td><td>2 bytes (bf16) + 4 bytes (fp32 master copy)</td><td>2 bytes (gradients) + 8 bytes (Adam’s two fp32 states)</td><td>16 bytes × 8B = 128 GB</td></tr>
+        <tr><td>LoRA</td><td>2 bytes (bf16)</td><td>an adapter of about 0.5% of the parameters</td><td>16 bytes for each adapter weight</td><td>16 GB + 0.6 GB = 16.6 GB</td></tr>
+        <tr><td>QLoRA</td><td>about 0.5 bytes (4-bit)</td><td>the same adapter, in higher precision</td><td>the same 16 bytes per adapter weight</td><td>4 GB + 0.6 GB = 4.6 GB</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>A distillation set, step by step</h2>
+  <div class="card">
+    <ol class="steps">
+      <li><span class="n">1</span><span><b>Collect unlabelled tickets</b> that look like production traffic (5,000 here), redacted as in Topic 3.</span></li>
+      <li><span class="n">2</span><span><b>Label each three times</b> with the teacher, at a temperature above zero, so that disagreement shows where it is unsure.</span></li>
+      <li><span class="n">3</span><span><b>Filter by agreement</b>, then <b>count what the filter removed</b>, especially the rare categories.</span></li>
+      <li><span class="n">4</span><span><b>Add human labels</b> where the teacher is weak (120 rare tickets here), and keep a held-out set that no teacher label touched.</span></li>
+      <li><span class="n">5</span><span><b>Tune the student</b> as in Topics 2 to 4 and gate it against the teacher as in Topic 5.</span></li>
+    </ol>
+  </div>
+
+  <h2>Three routes to a small, specialised model</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Route</th><th>You manage</th><th>Data</th><th>You end up with</th><th>Choose it when</th></tr></thead>
+      <tbody>
+        <tr><td>Managed SFT on Gemini (Topics 2 to 5)</td><td>The dataset and three settings</td><td>Labelled tickets</td><td>A tuned Gemini endpoint</td><td>The default for this course: no GPUs, the same SDK, billing by training tokens</td></tr>
+        <tr><td>LoRA / QLoRA on an open model</td><td>GPUs, the training loop, serving, patching and the model licence</td><td>Labelled tickets</td><td>Adapter weights you host</td><td>The weights must stay in your environment, you need an open licence, or you run on-device, and you accept the operations load</td></tr>
+        <tr><td>Distillation</td><td>Teacher labelling, filtering and a student tuning job</td><td>Unlabelled inputs plus a trusted teacher</td><td>A small student</td><td>A large model gets it right but is too slow or costly, and you have plenty of unlabelled data</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:13px;color:var(--muted);margin:8px 0 0">LoRA is from Hu et al. (2021); QLoRA, which keeps the frozen base in 4-bit precision while training LoRA adapters in higher precision, is from Dettmers et al. (2023). <code>google-genai</code> 2.34 lists a <code>DISTILLATION</code> tuning method and teacher-model fields on its job configuration; this page shows the manual pattern (teacher labels, then supervised tuning), which works with any job type. Check the current docs for the managed option.</p>
+  <div class="callout"><b>Engineering takeaway:</b> at overview level, know the trade, not the recipe. QLoRA is what lets one 24 GB card tune an 8B open model; managed SFT is what lets a team skip that work. Choose self-managed tuning for control of the weights, not to save money, and count the people who will patch and serve it.</div>
+  <div class="callout warn"><b>Common trap:</b> filtering teacher labels only for accuracy. Keeping the tickets where the teacher agrees with itself gives a cleaner set, but the rare categories are exactly where it disagrees, so they vanish. Measure the rare-category coverage after every filter, and spend a little human labelling there.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-evaluate-and-serve.html"><small>← Previous</small>Evaluating the tuned model against the prompted baseline; serving and versioning the tuned endpoint</a>
+    <a class="next" href="../module-08/index.html"><small>Next module →</small>Specialist Agents</a>
+  </div>
+</div>
+
+<script>
+// Canned figures. Memory: GB for weights + gradients + optimiser state only. Distillation: 5,000 unlabelled tickets, 150 in rare categories.
+const DATA = {
+  sizes: [2, 8, 30, 70], gpus: [[24, '24 GB card'], [80, '80 GB card']], adapterShare: 0.005,
+  methods: { full: ['Full fine-tune', P => P * 16, 'every weight is trained, so gradients and Adam states are kept for all of them'],
+    lora: ['LoRA', P => P * 2 + P * 0.005 * 16, 'bf16 frozen weights plus a small adapter and its optimiser state'],
+    qlora: ['QLoRA', P => P * 0.5 + P * 0.005 * 16, 'the frozen base held in 4-bit, plus the same adapter'] },
+  teacher: { all: 92.0, rare: 65.0 }, total: 5000, rare: 150,
+  filters: { all: ['Keep every label', 'no filter'], two: ['2 of 3 votes agree', 'two of three samples agree'], three: ['3 of 3 agree', 'all three samples agree'] },
+  // [kept, label accuracy %, rare tickets kept, rare label accuracy %, student accuracy %, student rare accuracy %]
+  out: { all: { 0: [5000, 92.0, 150, 65, 91.0, 58], 1: [5000, 92.0, 270, 80, 91.6, 72] },
+         two: { 0: [4700, 93.4, 120, 74, 91.8, 63], 1: [4700, 93.4, 240, 86, 92.4, 78] },
+         three: { 0: [3900, 96.8, 54, 90, 91.5, 49], 1: [3900, 96.8, 174, 96, 92.3, 76] } }
+};
+const S = { size: 8, method: 'lora', filter: 'two', human: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const gb = (m, P) => DATA.methods[m][1](P);
+const lg = Math.log10, sx = g => 20 + (lg(g) - lg(0.5)) / (lg(2000) - lg(0.5)) * 400;
+const fmtGB = g => g >= 100 ? fmt(g) + ' GB' : g.toFixed(1) + ' GB';
+function render() {
+  svg.innerHTML = '';
+  el('text', { x: 16, y: 20, 'font-size': 12.5, 'font-weight': 700, text: `Memory to tune a ${S.size}B open model (weights, gradients, optimiser)` }, svg);
+  DATA.gpus.forEach(([g, n], i) => { el('line', { x1: sx(g), y1: 34, x2: sx(g), y2: 248, stroke: 'var(--muted)', 'stroke-dasharray': '4 4' }, svg); el('text', { x: sx(g) + (i ? 4 : -4), y: 262, 'text-anchor': i ? 'start' : 'end', 'font-size': 10.5, class: 'muted', text: n }, svg); });
+  [1, 10, 100, 1000].forEach(g => { el('text', { x: sx(g), y: 278, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: g + ' GB' }, svg); });
+  el('text', { x: 220, y: 296, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: 'log scale' }, svg);
+  Object.keys(DATA.methods).forEach((m, i) => { const y = 44 + i * 70, g = gb(m, S.size), on = S.method === m, col = ['var(--p4)', 'var(--p0)', 'var(--p2)'][i], grp = el('g', {}, svg);
+    el('text', { x: 16, y: y + 12, 'font-size': 12, 'font-weight': on ? 700 : 500, text: DATA.methods[m][0] }, grp);
+    el('rect', { x: 20, y: y + 20, width: sx(g) - 20, height: 22, rx: 4, fill: col, opacity: on ? 1 : .4, stroke: on ? 'var(--text)' : 'none', 'stroke-width': 2 }, grp);
+    el('text', { x: sx(g) + 8, y: y + 36, 'font-size': 12, 'font-weight': 700, text: fmtGB(g) }, grp);
+    el('text', { x: 20, y: y + 58, 'font-size': 10.5, class: 'muted', text: g <= 24 ? 'fits a 24 GB card (before activations)' : g <= 80 ? 'fits an 80 GB card, not a 24 GB one' : 'needs several GPUs' }, grp);
+    svgButton(grp, `${DATA.methods[m][0]}: ${fmtGB(g)}`, () => pickMethod(m)); });
+  const o = DATA.out[S.filter][S.human ? 1 : 0], t = DATA.teacher, X = 480;
+  el('text', { x: X, y: 20, 'font-size': 12.5, 'font-weight': 700, text: `Distillation set, filter: ${DATA.filters[S.filter][0]}` }, svg);
+  const rows = [['Tickets kept', o[0] / DATA.total * 100, `${fmt(o[0])} of ${fmt(DATA.total)}`, null], ['Label accuracy of the kept tickets', o[1], o[1].toFixed(1) + '%', t.all], ['Rare tickets in the set', o[2] / (S.human ? DATA.rare + 120 : DATA.rare) * 100, S.human ? `${o[2]}: ${o[2] - 120} teacher + 120 human` : `${o[2]} of ${DATA.rare}`, null],
+    ['Student accuracy, all tickets', o[4], o[4].toFixed(1) + '%', t.all], ['Student accuracy, rare categories', o[5], o[5] + '%', t.rare]];
+  rows.forEach(([n, v, txt, ref], i) => { const y = 44 + i * 54;
+    el('text', { x: X, y: y + 12, 'font-size': 11.5, 'font-weight': 600, text: n }, svg);
+    el('rect', { x: X, y: y + 20, width: 300 * Math.min(v, 100) / 100, height: 16, rx: 4, fill: i < 3 ? 'var(--p0)' : 'var(--p2)' }, svg);
+    if (ref) { el('line', { x1: X + 300 * ref / 100, y1: y + 16, x2: X + 300 * ref / 100, y2: y + 40, stroke: 'var(--text)', 'stroke-width': 2 }, svg); }
+    el('text', { x: X + 308, y: y + 33, 'font-size': 11.5, 'font-weight': 700, text: txt }, svg); });
+  el('text', { x: X, y: 322, 'font-size': 10.5, class: 'muted', text: 'Black tick: the teacher (92.0% overall, 65.0% on rare categories).' }, svg);
+}
+function show() {
+  render(); const o = DATA.out[S.filter][S.human ? 1 : 0], g = gb(S.method, S.size);
+  document.querySelectorAll('#szSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(S.size)));
+  document.querySelectorAll('#mSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.method));
+  document.querySelectorAll('#fSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.filter));
+  document.getElementById('humanBtn').setAttribute('aria-pressed', S.human);
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${fmtGB(g)}</b><span>${DATA.methods[S.method][0]}, ${S.size}B</span></div><div class="stat"><b>${S.method === 'full' ? 'baseline' : (gb('full', S.size) / g).toFixed(0) + '×'}</b><span>${S.method === 'full' ? 'every weight trained' : 'less than a full fine-tune'}</span></div>` +
+    `<div class="stat"><b>${o[1].toFixed(1)}%</b><span>label accuracy, kept tickets</span></div><div class="stat"><b>${o[2]}</b><span>rare tickets in the set (of ${DATA.rare} unlabelled${S.human ? ', plus 120 human' : ''})</span></div><div class="stat"><b>${o[5]}%</b><span>student, rare (teacher ${DATA.teacher.rare}%)</span></div>`;
+  const v = document.getElementById('verdict'), base = DATA.out.all[0];
+  if (S.filter === 'three' && !S.human) { v.className = 'note bad'; v.innerHTML = `<b>Cleaner labels, weaker student on the cases that matter.</b> Label accuracy rose to ${o[1].toFixed(1)}%, but only ${o[2]} of the ${DATA.rare} rare tickets survived the filter (the teacher disagrees with itself there), so the student’s rare accuracy fell to ${o[5]}%, against ${base[5]}% with no filter.`; }
+  else if (S.human) { v.className = 'note ok'; v.innerHTML = `<b>Human labels where the teacher is weak.</b> 120 reviewed rare tickets lift the rare-category accuracy of the student to ${o[5]}%, above the teacher’s ${DATA.teacher.rare}%: the student can only beat its teacher where the labels were fixed.`; }
+  else { v.className = 'note'; v.innerHTML = `<b>${DATA.filters[S.filter][0]}:</b> ${fmt(o[0])} tickets, ${o[1].toFixed(1)}% label accuracy, ${o[2]} rare tickets, student rare accuracy ${o[5]}%. Try the 3 of 3 filter, then add the human-labelled rare tickets.`; }
+}
+function pickMethod(m) { S.method = m; show(); logLine(logEl, `${DATA.methods[m][0]} on a ${S.size}B model: <b>${fmtGB(gb(m, S.size))}</b> (${DATA.methods[m][2]}).`); }
+segBind('szSeg', v => { S.size = +v; show(); logLine(logEl, `${S.size}B model: full ${fmtGB(gb('full', S.size))}, LoRA ${fmtGB(gb('lora', S.size))}, QLoRA ${fmtGB(gb('qlora', S.size))}.`); });
+segBind('mSeg', pickMethod);
+segBind('fSeg', v => { S.filter = v; show(); const o = DATA.out[v][S.human ? 1 : 0]; logLine(logEl, `${DATA.filters[v][0]}: ${fmt(o[0])} kept, label accuracy ${o[1].toFixed(1)}%, ${o[2]} rare tickets, student rare ${o[5]}%.`, v === 'three'); });
+document.getElementById('humanBtn').onclick = () => { S.human = !S.human; show(); const o = DATA.out[S.filter][S.human ? 1 : 0]; logLine(logEl, `${S.human ? 'Added' : 'Removed'} 120 human-labelled rare tickets: ${o[2]} rare tickets, student rare ${o[5]}%.`, S.human); };
+document.getElementById('resetBtn').onclick = () => { Object.assign(S, { size: 8, method: 'lora', filter: 'two', human: false }); show(); logLine(logEl, 'Reset.'); };
+show();
+logLine(logEl, 'Pick a model size and compare the three methods, then change the teacher-label filter.');
+
+renderQuiz('quiz', [
+  { q: 'What does QLoRA change compared with LoRA?',
+    options: [
+      'It trains every weight, but in 4-bit',
+      'It keeps the frozen base model in 4-bit precision and trains LoRA adapters on top, so the memory for the weights drops to about a quarter',
+      'It replaces the adapter with a prompt',
+      'It needs no GPU'],
+    answer: 1,
+    explain: 'On the 8B model, LoRA needs about 16.6 GB (2 bytes per frozen weight plus the adapter) and QLoRA about 4.6 GB (about half a byte per frozen weight plus the same adapter). The adapter and its optimiser state are the same in both.' },
+  { q: 'You want to tune a 70B open model on one 80 GB GPU. Which method can fit, before counting activations?',
+    options: [
+      'Only QLoRA, about 41 GB',
+      'Full fine-tuning, about 1,120 GB',
+      'LoRA, about 146 GB',
+      'None of them: 70B models cannot be tuned'],
+    answer: 0,
+    explain: 'Weights alone are 140 GB in bf16, which already exceeds the card, so LoRA does not fit. QLoRA holds them in about 35 GB and adds a few GB of adapter. Activations and the KV cache come on top, so 41 GB is a floor.' },
+  { q: 'With the 3 of 3 filter, label accuracy rises from 92.0% to 96.8% but the student’s rare-category accuracy falls from 58% to 49%. Why, and what do you do?',
+    options: [
+      'The student is overfitting; train for fewer epochs',
+      'The teacher got worse',
+      'Rare categories do not matter to the average',
+      'Rare tickets are where the teacher disagrees with itself, so the filter keeps only 54 of 150. Keep a looser filter (2 of 3) and add human-labelled rare tickets'],
+    answer: 3,
+    explain: 'Filtering trades coverage for accuracy, and the lost coverage is concentrated in the hard cases. 2 of 3 with 120 human-labelled rare tickets gives 78% on rare categories, above the teacher’s own 65%.' },
+  { q: 'Which statement about distillation is correct?',
+    options: [
+      'It copies the teacher’s weights into a smaller file',
+      'It makes the teacher cheaper to run',
+      'It trains a small student on the teacher’s outputs for many unlabelled inputs, so the student inherits the teacher’s errors unless the labels are fixed',
+      'It needs no tuning job'],
+    answer: 2,
+    explain: 'The student learns from labels, not weights. That is why distilling gives a cheap, fast copy of a large model on one narrow task, and why the quality of the teacher’s labels, especially on the hard categories, sets its ceiling.' },
+  { q: 'When would you choose self-managed LoRA or QLoRA on an open model over managed supervised tuning on Vertex AI?',
+    options: [
+      'When the weights must live in your own environment, you need an open licence or on-device use, and you accept running GPUs, a training loop, serving and patching',
+      'Always: it is cheaper and simpler',
+      'When you have fewer than 100 examples',
+      'When you want Gemini’s reasoning'],
+    answer: 0,
+    explain: 'Managed SFT is the default for this course because the operations load is Google’s. The open-model route buys control of the weights at the price of everything in the “You manage” column of the table.' }
+]);
+</script>
+</body>
+</html>

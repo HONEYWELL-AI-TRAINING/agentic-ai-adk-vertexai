@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remote MCP over streamable HTTP</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #srv, #cli, #wire { max-height: 380px; }
+  #wire { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 6 · Custom MCP Server Development</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Remote MCP over streamable HTTP</h1>
+  <p class="lede">The same <code>FastMCP</code> object runs over stdio on your laptop and over HTTP for the whole organisation. Only a remote
+    server gives every agent and assistant one governed access path: one credential to the ticketing API, one audit log, one
+    place to revoke access. It also opens a network edge, where web pages, load balancers and strangers can reach it. Move the
+    server through the three stages, change its settings, and run the smoke test after each change. Click a probe to see its
+    HTTP exchange.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">stage</span>
+        <div class="seg" role="group" aria-label="Deployment stage" id="stSeg"><button data-v="stdio" aria-pressed="true">stdio on your laptop</button><button data-v="local" aria-pressed="false">HTTP on localhost</button><button data-v="remote" aria-pressed="false">Remote: Cloud Run</button></div></div>
+      <div class="ctlrow" id="optRow"><span class="ctl-label">settings</span>
+        <button data-o="stateless" aria-pressed="false">stateless_http=True</button><button data-o="json" aria-pressed="false">json_response=True</button>
+        <button data-o="guard" aria-pressed="false">host_origin_protection</button><button data-o="auth" aria-pressed="false">auth=JWT verifier</button>
+        <span class="ctl-label" id="repLabel">instances</span><div class="seg" role="group" aria-label="Instances" id="repSeg"><button data-v="1" aria-pressed="true">1</button><button data-v="3" aria-pressed="false">3</button></div></div>
+      <div class="ctlrow"><button class="primary" id="runBtn">Run the smoke test ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="Four probes on the left, the network edge in the middle, the server instances and the ticketing API on the right"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title">service_desk_server.py and how it runs</div><pre class="code" id="srv"></pre></div>
+      <div><div class="panel-title">Clients: ADK and .vscode/mcp.json</div><pre class="code" id="cli"></pre></div>
+    </div>
+    <div class="panel-title" id="wireTitle" style="margin-top:10px">HTTP exchange</div>
+    <pre class="code" id="wire"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Status codes, headers and bodies were captured from FastMCP 4.2.6’s HTTP app; the 404 for an unknown
+      session is the 2025-11-25 transport rule. FastMCP’s defaults are <code>host="127.0.0.1"</code>, <code>port=8000</code>, path <code>/mcp</code>,
+      <code>stateless_http=False</code>, <code>json_response=False</code> and <code>host_origin_protection=False</code>. Hosts, tokens and the deploy command are illustrative.</p>
+  </div>
+
+  <h2>Settings that matter once the server is remote</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Setting</th><th>What it does</th><th>Choose it when</th></tr></thead>
+      <tbody>
+        <tr><td><code>stateless_http=True</code></td><td>No <code>Mcp-Session-Id</code> for 2025-11-25 clients; any instance can answer any request</td><td>Always behind a load balancer or autoscaler. 2026-07-28 clients are stateless anyway</td></tr>
+        <tr><td><code>json_response=True</code></td><td>One <code>application/json</code> body per request instead of an SSE stream</td><td>Proxies and gateways that buffer SSE badly. The cost: no progress notifications before the result</td></tr>
+        <tr><td><code>host_origin_protection</code> with <code>allowed_hosts</code> / <code>allowed_origins</code></td><td>Rejects unknown <code>Host</code> (421) and <code>Origin</code> (403) headers</td><td>Always for localhost servers (<code>"auto"</code> covers them), and for remote ones. It stops browsers, not scripts</td></tr>
+        <tr><td><code>auth=</code> (for example <code>JWTVerifier</code>)</td><td>Bearer-token check on every request; 401 with <code>resource_metadata</code> when it fails</td><td>Any server reachable by more than you. On Cloud Run, either this (with <code>--allow-unauthenticated</code> at the platform) or IAM invoker tokens, not neither</td></tr>
+        <tr><td><code>host="0.0.0.0"</code>, <code>port=$PORT</code></td><td>Listens on every interface, on the port the platform assigns (Cloud Run sets <code>PORT</code>, 8080 by default)</td><td>Containers only. On a laptop keep <code>127.0.0.1</code></td></tr>
+        <tr><td><code>mcp.http_app(path="/mcp", …)</code></td><td>An ASGI app you serve with uvicorn or mount in Starlette or FastAPI</td><td>When the platform, not your script, starts the server</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Production baseline:</b> one container image, <code>stateless_http=True</code>, a bearer-token check, a Host and
+    Origin allow-list, the ticketing API token mounted from Secret Manager, and two or more instances. Every client, ADK agents and VS Code alike, then
+    reaches the ticketing API through the same server, the same credential and the same audit trail (Topic 5).</div>
+  <div class="callout warn"><b>Common trap:</b> trusting the <code>Origin</code> check as access control. It exists to stop a web page from
+    driving a server through your browser (DNS rebinding). Any script can send any <code>Origin</code>, or none at all. Authentication is what
+    keeps strangers out.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-wrapping-systems.html"><small>← Previous</small>Wrapping enterprise systems: REST APIs and databases; errors and timeouts</a>
+    <a class="next" href="05-securing-servers.html"><small>Next →</small>Securing MCP servers: least-privilege credentials, input validation, allow-lists, authentication, audit logging</a>
+  </div>
+</div>
+
+<script>
+// Responses captured from FastMCP 4.2.6; hosts, tokens and IDs are illustrative.
+const URLS = { local: 'http://127.0.0.1:8000/mcp', remote: 'https://tickets-mcp.ops.example/mcp' };
+const META = '"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{…},"io.modelcontextprotocol/clientCapabilities":{}}';
+const RESULT = '{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\\"tickets\\":[{\\"id\\":\\"INC-2041\\",…}],\\"total\\":1}"}],"structuredContent":{"tickets":[{"id":"INC-2041",…}],"total":1},"isError":false,"resultType":"complete"}}';
+const DATA = {
+  probes: [
+    ['adk', 'ADK agent', 'McpToolset · 2025-11-25'],
+    ['modern', '2026-07-28 client', 'MCP Python SDK 2.3.0'],
+    ['web', 'Hostile web page', 'rebinding / foreign Origin'],
+    ['anon', 'curl, no token', 'anyone who can reach it']]
+};
+const S = { st: 'stdio', o: { stateless: false, json: false, guard: false, auth: false }, rep: 1, res: null, sel: 0, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const host = () => S.st === 'remote' ? 'tickets-mcp.ops.example' : '127.0.0.1:8000';
+function body(resp) { return S.o.json ? `content-type: application/json\n\n${resp}` : `content-type: text/event-stream\n\nevent: message\ndata: ${resp}`; }
+function probe(i) {
+  const o = S.o, st = S.st, auth = o.auth ? 'Authorization: Bearer eyJhbGciOiJSUzI1NiIs…\n' : '';
+  const www = `HTTP/1.1 401 Unauthorized\nwww-authenticate: Bearer scope="tickets:read", resource_metadata="${st === 'remote' ? 'https://tickets-mcp.ops.example' : 'http://127.0.0.1:8000'}/.well-known/oauth-protected-resource/mcp"`;
+  const R = (k, short, why, wire) => ({ k, short, why, wire });
+  if (st === 'stdio') {
+    if (i === 0) return R('ok', 'child process', 'ADK started <code>python service_desk_server.py</code> as a child process and spoke JSON-RPC over its stdin and stdout.', '$ python service_desk_server.py        # started by ADK; one copy per agent process\n→ {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25",…}}\n← {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{…},"serverInfo":{"name":"service-desk",…}}}\n→ {"jsonrpc":"2.0","method":"notifications/initialized"}\n→ {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_tickets",…}}\n← {"jsonrpc":"2.0","id":2,"result":{…,"isError":false}}');
+    if (i === 1) return R('ok', 'child process', 'This client started its own copy of the server, with its own copy of the ticketing token.', '$ python service_desk_server.py        # a second copy, started by this client\n→ {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_tickets","arguments":{…},' + META + '}}\n← {"jsonrpc":"2.0","id":1,"result":{…,"resultType":"complete"}}');
+    return R('ok', 'nothing listens', 'Nothing listens on the network. Only the process that started the server can talk to it.', `${i === 2 ? 'GET' : 'POST'} http://127.0.0.1:8000/mcp\n→ connection refused: no HTTP listener in stdio mode`);
+  }
+  if (i === 0) {
+    const sticky = !o.stateless && st === 'remote' && S.rep > 1;
+    const init = `POST /mcp HTTP/1.1\nHost: ${host()}\nContent-Type: application/json\nAccept: application/json, text/event-stream\n${auth}\n{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{…}}}\n\nHTTP/1.1 200 OK${o.stateless ? '' : '\nmcp-session-id: 6f1c0e…'}\n${body('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25",…,"serverInfo":{"name":"service-desk","version":"4.2.6"}}}')}`;
+    if (sticky) return R('bad', '404 on r2', 'The <code>initialize</code> landed on instance r1, which created session <code>6f1c0e…</code> in its memory. The next request went to r2, which has never heard of it: 404. The client must start again, and it may hit r3 next time. Set <code>stateless_http=True</code>.', init + `\n\nPOST /mcp HTTP/1.1          → routed to r2\nMCP-Protocol-Version: 2025-11-25\nMcp-Session-Id: 6f1c0e…\n\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n\nHTTP/1.1 404 Not Found       ← unknown session: re-initialize`);
+    return R('ok', o.stateless ? 'no session needed' : 'session on 1 instance', o.stateless ? 'With <code>stateless_http=True</code> no session ID is issued, so any instance can answer every request.' : 'One instance holds the session, so every request finds it. That holds only while there is one instance.', init + `\n\nPOST /mcp HTTP/1.1\nMCP-Protocol-Version: 2025-11-25${o.stateless ? '' : '\nMcp-Session-Id: 6f1c0e…'}\n\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n\nHTTP/1.1 200 OK`);
+  }
+  if (i === 1) return R('ok', '200', 'Every 2026-07-28 request carries its protocol version, the method and the tool name, so any instance can serve it with no session.', `POST /mcp HTTP/1.1\nHost: ${host()}\nContent-Type: application/json\nAccept: application/json, text/event-stream\nMCP-Protocol-Version: 2026-07-28\nMcp-Method: tools/call\nMcp-Name: search_tickets\n${auth}\n{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"search_tickets","arguments":{"service":"payments-api","status":"open"},${META}}}\n\nHTTP/1.1 200 OK\n${body(RESULT)}`);
+  if (i === 2) {
+    const req = st === 'local' ? `POST /mcp HTTP/1.1\nHost: attacker.example:8000        ← the page re-resolved its own name to 127.0.0.1\nOrigin: http://attacker.example:8000\nContent-Type: application/json\n\n{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_ticket",…}}`
+      : `POST /mcp HTTP/1.1\nHost: tickets-mcp.ops.example\nOrigin: https://evil.example\nContent-Type: application/json\n\n{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_ticket",…}}`;
+    if (o.guard) return R('ok', st === 'local' ? '421' : '403', st === 'local' ? 'The Host header is not localhost, so the guard refused it before MCP saw the request.' : 'The Origin is not on <code>allowed_origins</code>, so the guard refused it. A script would simply leave the header out: only authentication stops that.', req + (st === 'local' ? '\n\nHTTP/1.1 421 Misdirected Request' : '\n\nHTTP/1.1 403 Forbidden\n\nForbidden Origin'));
+    if (o.auth) return R('ok', '401', 'No guard, but the page has no token, so authentication refused it. Add the guard anyway: on localhost it is often the only defence.', req + '\n\n' + www);
+    return R('bad', '200: ticket created', st === 'local' ? 'A web page you visited created a ticket through the server on your laptop. With FastMCP’s default, <code>host_origin_protection=False</code>, nothing checks Host or Origin.' : 'A page on another site drove the server through a user’s browser. Nothing checked the Origin, and nothing asked for a token.', req + '\n\nHTTP/1.1 200 OK\n' + body('{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\\"id\\":\\"INC-2042\\",…}"}],"isError":false,…}}'));
+  }
+  const req = `POST /mcp HTTP/1.1\nHost: ${host()}\nContent-Type: application/json\nMCP-Protocol-Version: 2026-07-28\nMcp-Method: tools/call\nMcp-Name: create_ticket\n\n{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_ticket",…}}`;
+  if (o.auth) return R('ok', '401', 'Refused. The <code>WWW-Authenticate</code> header points the client at the protected-resource metadata, which is where OAuth discovery starts (Topic 6).', req + '\n\n' + www);
+  return st === 'local' ? R('warn', '200', 'Any process or user on this machine can call it. Acceptable for a personal dev server; not for anything shared.', req + '\n\nHTTP/1.1 200 OK\n' + body('{"jsonrpc":"2.0","id":1,"result":{…,"isError":false}}'))
+    : R('bad', '200: ticket created', 'Anyone who can reach the URL can create, update and escalate tickets with the server’s credential, and the audit log cannot say who did it.', req + '\n\nHTTP/1.1 200 OK\n' + body('{"jsonrpc":"2.0","id":1,"result":{…,"isError":false}}'));
+}
+function overall() {
+  if (!S.res) return ['', S.st === 'stdio' ? 'Run the smoke test. Then move to localhost, and to Cloud Run.' : 'Run the smoke test after each change.'];
+  const bad = S.res.filter(r => r && r.k === 'bad').length, warn = S.res.filter(r => r && r.k === 'warn').length;
+  if (S.st === 'stdio') return ['warn', '<b>Works, but it is not one access path.</b> Every host starts its own copy, and each copy holds its own ticketing token. Nobody sees all the calls, and revoking one engineer’s access means finding every copy. Good for development; the use case needs a shared server.'];
+  if (bad) return ['bad', `<b>${bad} probe${bad === 1 ? '' : 's'} got through or failed.</b> Click ${bad === 1 ? 'it' : 'them'} to see the exchange, then change one setting.`];
+  if (S.st === 'local') return [warn ? 'warn' : 'ok', warn ? '<b>Fine for your laptop.</b> The page cannot drive it; other local processes still can. Move to Cloud Run for the shared server.' : '<b>Locked down locally.</b> Now deploy it.'];
+  return ['ok', `<b>One governed access path.</b> ${S.rep} instance${S.rep === 1 ? '' : 's'}, ${S.o.stateless ? 'stateless, ' : ''}${S.o.guard ? 'Host and Origin checks, ' : ''}and a token on every request. This is the server the Solution Build agent and VS Code connect to.${S.rep === 1 ? ' Run 3 instances to check that it scales.' : ''}${S.o.guard ? '' : ' Add the Host and Origin guard as well: it is cheap protection against browsers.'}`];
+}
+function render(active) {
+  svg.innerHTML = '';
+  const st = S.st, reps = st === 'remote' ? S.rep : st === 'stdio' ? 2 : 1;
+  DATA.probes.forEach(([id, t, sub], i) => {
+    const y = 22 + i * 68, g = el('g', {}, svg), r = S.res && S.res[i], sel = S.sel === i;
+    const col = r ? `var(--${r.k})` : 'var(--border)';
+    el('rect', { x: 14, y, width: 230, height: 54, rx: 8, fill: sel ? 'var(--accent-soft)' : r ? `var(--${r.k}-soft)` : 'var(--surface-2)', stroke: sel ? 'var(--accent)' : col, 'stroke-width': sel ? 2.2 : 1.3 }, g);
+    el('text', { x: 26, y: y + 21, 'font-size': 12, 'font-weight': 700, fill: i < 2 ? 'var(--p0)' : 'var(--bad)', text: t }, g);
+    el('text', { x: 26, y: y + 39, 'font-size': 10, class: 'muted', text: sub }, g);
+    if (r) el('text', { x: 236, y: y + 21, 'text-anchor': 'end', 'font-size': 10, 'font-weight': 700, fill: col, text: r.short }, g);
+    svgButton(g, `Probe: ${t}`, () => { S.sel = i; show(); });
+  });
+  const edge = { stdio: ['stdin / stdout', 'no network listener'], local: ['127.0.0.1:8000', 'loopback only'], remote: ['HTTPS · Cloud Run', 'load balancer'] }[st];
+  el('rect', { x: 300, y: 22, width: 150, height: 258, rx: 10, fill: 'var(--surface)', stroke: 'var(--p4)', 'stroke-width': 1.4, 'stroke-dasharray': st === 'stdio' ? '5 4' : null }, svg);
+  el('text', { x: 375, y: 140, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: edge[0] }, svg);
+  el('text', { x: 375, y: 158, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: edge[1] }, svg);
+  if (st !== 'stdio' && S.o.guard) el('text', { x: 375, y: 182, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--ok)', text: 'Host / Origin guard' }, svg);
+  if (st !== 'stdio' && S.o.auth) el('text', { x: 375, y: 198, 'text-anchor': 'middle', 'font-size': 10, fill: 'var(--ok)', text: 'bearer-token check' }, svg);
+  const h = Math.min(70, (258 - (reps - 1) * 10) / reps);
+  for (let k = 0; k < reps; k++) {
+    const y = 22 + k * (h + 10) + (258 - reps * h - (reps - 1) * 10) / 2;
+    el('rect', { x: 500, y, width: 200, height: h, rx: 8, fill: 'var(--surface-2)', stroke: 'var(--p1)', 'stroke-width': 1.5 }, svg);
+    el('text', { x: 600, y: y + h / 2 - 2, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, text: st === 'stdio' ? `service-desk copy ${k + 1}` : st === 'remote' ? `service-desk r${k + 1}` : 'service-desk' }, svg);
+    el('text', { x: 600, y: y + h / 2 + 13, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: st === 'stdio' ? 'own TICKETS_API_TOKEN' : S.o.stateless ? 'stateless' : 'sessions in memory' }, svg);
+    el('line', { x1: 700, y1: y + h / 2, x2: 760, y2: 150, stroke: 'var(--border)', 'stroke-width': 1.4 }, svg);
+  }
+  el('rect', { x: 760, y: 112, width: 126, height: 76, rx: 8, fill: 'var(--surface-2)', stroke: 'var(--p4)', 'stroke-width': 1.5 }, svg);
+  el('text', { x: 823, y: 146, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, text: 'Ticketing API' }, svg);
+  el('text', { x: 823, y: 162, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: st === 'stdio' ? `${reps} tokens in use` : '1 token: the server’s' }, svg);
+  if (active !== undefined) S.dot = el('circle', { cx: 0, cy: 0, r: 6, fill: 'var(--accent)' }, svg);
+}
+function code() {
+  const o = S.o, st = S.st, O = (c, s) => c ? `<span class="on">${s}</span>` : s;
+  let srv, cli;
+  if (st === 'stdio') {
+    srv = 'mcp = FastMCP(<span class="st">"service-desk"</span>)\n<span class="cm"># … tools from Topics 2 and 3 …</span>\n\n<span class="kw">if</span> __name__ == <span class="st">"__main__"</span>:\n    mcp.run()   <span class="cm"># stdio: JSON-RPC on stdin/stdout, logs on stderr only</span>';
+    cli = '<span class="cm"># ADK: the agent starts its own copy of the server</span>\nservice_desk = McpToolset(\n    connection_params=StdioConnectionParams(\n        server_params=StdioServerParameters(\n            command=<span class="st">"python"</span>, args=[<span class="st">"service_desk_server.py"</span>],\n            env={<span class="st">"TICKETS_API_TOKEN"</span>: os.environ[<span class="st">"TICKETS_API_TOKEN"</span>]}),\n        timeout=30))\n\n<span class="cm">// .vscode/mcp.json: VS Code starts another copy</span>\n{ <span class="st">"servers"</span>: { <span class="st">"service-desk"</span>: {\n    <span class="st">"type"</span>: <span class="st">"stdio"</span>, <span class="st">"command"</span>: <span class="st">"python"</span>, <span class="st">"args"</span>: [<span class="st">"service_desk_server.py"</span>],\n    <span class="st">"env"</span>: { <span class="st">"TICKETS_API_TOKEN"</span>: <span class="st">"${input:tickets-token}"</span> } } },\n  <span class="st">"inputs"</span>: [ { <span class="st">"type"</span>: <span class="st">"promptString"</span>, <span class="st">"id"</span>: <span class="st">"tickets-token"</span>,\n                <span class="st">"description"</span>: <span class="st">"Ticketing API token"</span>, <span class="st">"password"</span>: <span class="kw">true</span> } ] }';
+  } else if (st === 'local') {
+    srv = `mcp = FastMCP(<span class="st">"service-desk"</span>${o.auth ? O(1, ', auth=verifier') : ''})\n\n<span class="kw">if</span> __name__ == <span class="st">"__main__"</span>:\n    mcp.run(transport=<span class="st">"http"</span>, host=<span class="st">"127.0.0.1"</span>, port=8000${o.stateless ? ',\n' + O(1, '            stateless_http=<span class="kw">True</span>') : ''}${o.json ? ',\n' + O(1, '            json_response=<span class="kw">True</span>') : ''}${o.guard ? ',\n' + O(1, '            host_origin_protection=<span class="st">"auto"</span>   <span class="cm"># checks Host/Origin on loopback</span>') : ''})`;
+    cli = `<span class="cm"># ADK</span>\nservice_desk = McpToolset(\n    connection_params=StreamableHTTPConnectionParams(\n        url=<span class="st">"${URLS.local}"</span>${o.auth ? ',\n' + O(1, '        headers={<span class="st">"Authorization"</span>: f<span class="st">"Bearer {token}"</span>}') : ''}))\n\n<span class="cm">// .vscode/mcp.json</span>\n{ <span class="st">"servers"</span>: { <span class="st">"service-desk"</span>: { <span class="st">"type"</span>: <span class="st">"http"</span>, <span class="st">"url"</span>: <span class="st">"${URLS.local}"</span> } } }`;
+  } else {
+    srv = `mcp = FastMCP(<span class="st">"service-desk"</span>${o.auth ? O(1, ', auth=verifier') : ''})\napp = mcp.http_app(path=<span class="st">"/mcp"</span>${o.stateless ? ', ' + O(1, 'stateless_http=<span class="kw">True</span>') : ''}${o.json ? ', ' + O(1, 'json_response=<span class="kw">True</span>') : ''}${o.guard ? ',\n' + O(1, '                   host_origin_protection=<span class="kw">True</span>,') + '\n' + O(1, '                   allowed_hosts=[<span class="st">"tickets-mcp.ops.example"</span>],') + '\n' + O(1, '                   allowed_origins=[<span class="st">"https://ops.example"</span>]') : ''})\n\n<span class="cm"># Dockerfile: CMD uvicorn service_desk_server:app --host 0.0.0.0 --port $PORT</span>\n<span class="cm">$ gcloud run deploy service-desk-mcp --source . --region $REGION \\</span>\n<span class="cm">    --set-secrets TICKETS_API_TOKEN=tickets-api-token:latest \\</span>\n<span class="cm">    --min-instances ${S.rep} --allow-unauthenticated${o.auth ? '   # the app checks tokens' : '   # and nothing else does!'}</span>`;
+    cli = `<span class="cm"># ADK: the Solution Build agent, with no direct tool imports</span>\nconn = StreamableHTTPConnectionParams(\n    url=<span class="st">"${URLS.remote}"</span>${o.auth ? ',\n' + O(1, '    headers={<span class="st">"Authorization"</span>: f<span class="st">"Bearer {token}"</span>}') : ''})\nservice_desk = McpToolset(connection_params=conn,\n    tool_filter=[<span class="st">"search_tickets"</span>, <span class="st">"get_ticket"</span>, <span class="st">"create_ticket"</span>, <span class="st">"update_ticket"</span>])\nescalation = McpToolset(connection_params=conn, tool_filter=[<span class="st">"escalate_ticket"</span>],\n    require_confirmation=<span class="kw">True</span>)   <span class="cm"># eng-104 approves each escalation</span>\n\n<span class="cm">// .vscode/mcp.json: VS Code runs the OAuth flow after the 401 (Topic 6)</span>\n{ <span class="st">"servers"</span>: { <span class="st">"service-desk"</span>: { <span class="st">"type"</span>: <span class="st">"http"</span>, <span class="st">"url"</span>: <span class="st">"${URLS.remote}"</span> } } }`;
+  }
+  return [srv, cli];
+}
+function show() {
+  render();
+  const [srv, cli] = code();
+  document.getElementById('srv').innerHTML = srv; document.getElementById('cli').innerHTML = cli;
+  const r = S.res && S.res[S.sel];
+  document.getElementById('wireTitle').textContent = `HTTP exchange: ${DATA.probes[S.sel][1]}${S.st === 'stdio' ? ' (stdio)' : ''}`;
+  document.getElementById('wire').textContent = r ? r.wire : 'Run the smoke test, then click a probe.';
+  const passed = S.res ? S.res.filter(x => x && x.k === 'ok').length : null;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${passed === null ? '—' : passed + ' / 4'}</b><span>probes as intended</span></div><div class="stat"><b>${S.st === 'stdio' ? '1 per host' : '1'}</b><span>copies of the ticketing token</span></div><div class="stat"><b>${S.st === 'remote' ? S.rep : S.st === 'stdio' ? 'per host' : 1}</b><span>server instances</span></div><div class="stat"><b>${S.st === 'stdio' ? 'none' : S.st === 'local' ? 'localhost' : 'HTTPS'}</b><span>network exposure</span></div>`;
+  const [k, html] = overall(), v = document.getElementById('verdict');
+  v.className = 'note ' + k; v.innerHTML = html + (r ? `<br><b>${esc(DATA.probes[S.sel][1])}:</b> ${r.why}` : '');
+  document.querySelectorAll('#stSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.st));
+  document.querySelectorAll('[data-o]').forEach(b => { b.setAttribute('aria-pressed', S.o[b.dataset.o]); b.disabled = S.st === 'stdio'; });
+  document.querySelectorAll('#repSeg button').forEach(b => { b.setAttribute('aria-pressed', +b.dataset.v === S.rep); b.disabled = S.st !== 'remote'; });
+  document.getElementById('runBtn').disabled = S.busy;
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.res = [];
+  for (let i = 0; i < 4; i++) {
+    S.sel = i; S.res[i] = undefined; show(); render(i);
+    const r = probe(i), y = 22 + i * 68 + 27, blocked = r.k !== 'bad' && i >= 2;
+    const tx = S.st === 'stdio' && i >= 2 ? 300 : blocked ? 370 : 600;
+    await tween(S.dot, 244, y, tx, S.st === 'remote' && i === 0 && !S.o.stateless && S.rep > 1 ? 60 : 150, 380);
+    S.res[i] = r; show();
+    logLine(logEl, `${DATA.probes[i][1]}: <b>${r.short}</b>`, r.k === 'bad');
+    await sleep(reducedMotion ? 0 : 120);
+  }
+  S.busy = false; S.sel = S.res.findIndex(x => x.k === 'bad'); if (S.sel < 0) S.sel = 0; show();
+}
+document.querySelectorAll('#stSeg button').forEach(b => b.onclick = () => { S.st = b.dataset.v; S.res = null; show(); logLine(logEl, `Stage: ${b.textContent}`); });
+document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { const k = b.dataset.o; S.o[k] = !S.o[k]; S.res = null; show(); logLine(logEl, `${b.textContent}: ${S.o[k] ? 'on' : 'off'}`); });
+document.querySelectorAll('#repSeg button').forEach(b => b.onclick = () => { S.rep = +b.dataset.v; S.res = null; show(); logLine(logEl, `${S.rep} instance${S.rep === 1 ? '' : 's'}`); });
+document.getElementById('runBtn').onclick = run;
+document.getElementById('resetBtn').onclick = () => { Object.assign(S, { st: 'stdio', rep: 1, res: null, sel: 0 }); S.o = { stateless: false, json: false, guard: false, auth: false }; show(); logLine(logEl, 'Reset to stdio.'); };
+show();
+logLine(logEl, 'Run the smoke test on stdio, then on localhost with the defaults, then on Cloud Run with 3 instances.');
+
+renderQuiz('quiz', [
+  { q: 'Why does the use case (“every agent and assistant uses one governed access path”) need a remote server rather than stdio?',
+    options: ['stdio cannot carry tool calls',
+      'Over stdio each host starts its own copy of the server with its own ticketing token, so there is no shared audit log and no single place to revoke access. A remote server holds the one credential and sees every call',
+      'Remote servers are faster', 'VS Code supports only HTTP'],
+    answer: 1,
+    explain: 'stdio is ideal for development and for tools that act on your own machine. A shared enterprise system needs one choke point: one credential, one audit trail and one policy, which only a shared server gives you.' },
+  { q: 'Cloud Run, 3 instances, <code>stateless_http</code> left at its default. The ADK agent (2025-11-25) fails intermittently with 404s. Why?',
+    options: ['The token expired', 'Cloud Run blocks POST',
+      'The server keeps each session in one instance’s memory. Requests that carry that <code>Mcp-Session-Id</code> but land on another instance get 404, so the client must start again',
+      'ADK does not support HTTP'],
+    answer: 2,
+    explain: 'With <code>stateless_http=True</code> no session is created and any instance can answer. 2026-07-28 clients avoid the problem by design, because every request carries its version, method and name. Session affinity on the load balancer is a weaker fix, since it is best-effort.' },
+  { q: 'Which configuration fits the shared server on Cloud Run?',
+    options: ['<code>mcp.http_app(path="/mcp", stateless_http=True)</code> with a token verifier and a Host/Origin allow-list, served on <code>0.0.0.0:$PORT</code>, the API token from Secret Manager, two or more instances',
+      '<code>mcp.run()</code> with stdio inside the container', '<code>mcp.run(transport="http")</code> with the defaults', 'Any of these, as long as it uses HTTPS'],
+    answer: 0,
+    explain: 'The defaults bind to <code>127.0.0.1:8000</code>, which a container’s port mapping cannot reach, keep sessions in memory, and check neither tokens nor Host and Origin. Each production setting fixes one of those.' },
+  { q: 'A colleague says: “We enabled <code>host_origin_protection</code>, so only our web app can call the remote server.” What is wrong?',
+    options: ['Nothing', 'The check only works on localhost',
+      'It also blocks VS Code',
+      'Origin and Host checks stop browsers from being used against the server (DNS rebinding, foreign pages). A script can send any Origin or none, so only authentication restricts who calls it'],
+    answer: 3,
+    explain: 'In the probe, the request with <code>Origin: https://evil.example</code> got 403, but the same request without an Origin header would pass the guard. Treat the guard as browser hygiene and the token check as access control.' },
+  { q: 'What do you give up with <code>json_response=True</code>?',
+    options: ['Structured output', 'Authentication',
+      'Messages the server would send before the result, such as progress notifications: each request gets exactly one JSON body',
+      'Compatibility with 2025-11-25 clients'],
+    answer: 2,
+    explain: 'In JSON mode the server answers each POST with a single <code>application/json</code> response, which proxies and gateways handle well. With SSE, a long call can stream progress before its result. Choose per deployment; the tools do not change.' }
+]);
+</script>
+</body>
+</html>

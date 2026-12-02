@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building in Python with FastMCP</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #code, #wire { max-height: 420px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 6 · Custom MCP Server Development</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>Building in Python with FastMCP: tools, resources, typed inputs, structured outputs</h1>
+  <p class="lede">In FastMCP your type hints are the schema. It reads the hints, defaults, docstring and return type of
+    <code>search_tickets</code>, writes the JSON Schema the model sees, and checks every call against it before your code runs. Loosen a
+    hint and the model’s mistakes reach your code, and sometimes come back as a confident wrong answer. Change one hint at a time,
+    then send the five argument sets and read the resource. Click any box in the diagram to see what that step does.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">service</span>
+        <div class="seg" role="group" aria-label="service type hint" id="svcSeg"><button data-v="str" aria-pressed="false">str</button><button data-v="lit" aria-pressed="true">Literal[…]</button></div>
+        <span class="ctl-label">days</span>
+        <div class="seg" role="group" aria-label="days type hint" id="daySeg"><button data-v="int" aria-pressed="false">int</button><button data-v="field" aria-pressed="true">Annotated[int, Field(ge=1, le=90)]</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">returns</span>
+        <div class="seg" role="group" aria-label="Return type" id="retSeg"><button data-v="dict" aria-pressed="false">dict</button><button data-v="model" aria-pressed="true">SearchResult (Pydantic)</button></div>
+        <button id="strictBtn" aria-pressed="false">strict_input_validation=True</button></div>
+      <div class="ctlrow"><span class="ctl-label">send</span>
+        <button data-c="ok">valid</button><button data-c="enum">service="payments"</button><button data-c="range">days=365</button>
+        <button data-c="str">days="30"</button><button data-c="extra">extra key limit=5</button><button data-c="res">read ticket://INC-2041</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="From a Python function to tools/list, then a tools/call through validation and your code to the result; and a resource template"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title">service_desk_server.py</div><pre class="code" id="code"></pre></div>
+      <div><div class="panel-title" id="wireTitle">On the wire</div><pre class="code" id="wire"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Schemas, results and error texts were captured from FastMCP 4.2.6 (Pydantic 2.14) for this exact
+      function. <code>_meta</code> keys are omitted from results for space. The tickets are synthetic; <code>tickets_api</code> stands for the mock ticketing
+      client, which Topic 3 builds.</p>
+  </div>
+
+  <h2>What each Python construct becomes</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>You write</th><th>FastMCP generates</th><th>Effect at call time</th></tr></thead>
+      <tbody>
+        <tr><td>The docstring</td><td><code>description</code></td><td>Prompt text the model reads on every turn (Topic 1)</td></tr>
+        <tr><td><code>service: str</code></td><td><code>{"type": "string"}</code></td><td>Any string reaches your code</td></tr>
+        <tr><td><code>Literal["payments-api", …]</code></td><td><code>enum</code></td><td>Other values are rejected with <code>literal_error</code></td></tr>
+        <tr><td><code>Annotated[int, Field(ge=1, le=90)] = 7</code></td><td><code>minimum</code>, <code>maximum</code>, <code>default</code></td><td>365 is rejected; the parameter is optional</td></tr>
+        <tr><td><code>Annotated[str, Field(pattern=r"^INC-\d{4}$")]</code></td><td><code>pattern</code></td><td>Malformed IDs never reach the API (Topic 5)</td></tr>
+        <tr><td><code>note: str | None = None</code></td><td><code>anyOf</code> with <code>null</code>, <code>default: null</code></td><td>Optional; leaving it out is valid</td></tr>
+        <tr><td>An argument the function does not declare</td><td><code>additionalProperties: false</code></td><td>Rejected as <code>unexpected_keyword_argument</code></td></tr>
+        <tr><td><code>-&gt; SearchResult</code> (Pydantic model)</td><td>A full <code>outputSchema</code></td><td><code>structuredContent</code> clients can validate, plus the same JSON as text</td></tr>
+        <tr><td><code>-&gt; dict</code></td><td><code>{"additionalProperties": true, "type": "object"}</code></td><td>Structured, but the client learns nothing about its shape</td></tr>
+        <tr><td><code>@mcp.resource("ticket://{ticket_id}")</code></td><td>A resource template</td><td>The host reads it with <code>resources/read</code>; the model does not call it</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> types are your first validation layer, and they cost nothing at run time. Use
+    <code>Literal</code> for closed sets, <code>Field</code> bounds and patterns for numbers and IDs, and a Pydantic return model for anything a
+    program will parse. A rejected call comes back as a tool result with <code>isError: true</code> and the validation message, so the model
+    can correct itself and retry.</div>
+  <div class="callout warn"><b>Common trap:</b> <code>service: str</code> for a closed set. <code>"payments"</code> passes, your query matches nothing, and
+    the result is a valid, empty list. The model then tells the on-call engineer that payments has no open tickets. That is a wrong
+    answer with no error anywhere.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-designing-servers.html"><small>← Previous</small>Designing an MCP server: tool granularity, naming, descriptions and schemas</a>
+    <a class="next" href="03-wrapping-systems.html"><small>Next →</small>Wrapping enterprise systems: REST APIs and databases; errors and timeouts</a>
+  </div>
+</div>
+
+<script>
+// Captured from FastMCP 4.2.6 for this function (illustrative tickets).
+const DESC = 'Search incident tickets for one service, newest first. Use before creating a ticket to avoid duplicates.';
+const T2041 = { id: 'INC-2041', service: 'payments-api', title: 'DEP-8812 rollout stuck: pods never become ready', status: 'open', priority: 'P2' };
+const T2017 = { id: 'INC-2017', service: 'payments-api', title: 'ImagePullBackOff after registry credential rotation', status: 'resolved', priority: 'P3' };
+const T1964 = { id: 'INC-1964', service: 'payments-api', title: 'Connection pool exhaustion under month-end load', status: 'resolved', priority: 'P3' };
+const PYD = (field, msg, type, input, itype) => `1 validation error for call[search_tickets]\n${field}\n  ${msg} [type=${type}, input_value=${input}, input_type=${itype}]\n    For further information visit https://errors.pydantic.dev/2.14/v/${type}`;
+const DATA = {
+  outModel: { properties: { tickets: { items: { properties: { id: { type: 'string' }, service: { type: 'string' }, title: { type: 'string' }, status: { enum: ['open', 'resolved'], type: 'string' }, priority: { enum: ['P1', 'P2', 'P3', 'P4'], type: 'string' } }, required: ['id', 'service', 'title', 'status', 'priority'], type: 'object' }, type: 'array' }, total: { type: 'integer' } }, required: ['tickets', 'total'], type: 'object' },
+  outDict: { additionalProperties: true, type: 'object' },
+  calls: {
+    ok: { args: { service: 'payments-api', status: 'open' } },
+    enum: { args: { service: 'payments' } },
+    range: { args: { service: 'payments-api', days: 365 } },
+    str: { args: { service: 'payments-api', days: '30' } },
+    extra: { args: { service: 'payments-api', limit: 5 } }
+  },
+  resource: { contents: [{ uri: 'ticket://INC-2041', mimeType: 'application/json', text: JSON.stringify({ ...T2041, opened: '2026-11-28' }) }] }
+};
+const NODES = [
+  ['fn', 0, 0, 'def search_tickets(…)', 'hints · docstring · return type'],
+  ['dec', 1, 0, '@mcp.tool', 'builds the Tool'],
+  ['list', 2, 0, 'tools/list', 'name · description · schemas'],
+  ['model', 3, 0, 'host + model', 'reads the definitions'],
+  ['call', 0, 1, 'tools/call', 'arguments from the model'],
+  ['val', 1, 1, 'validate arguments', ''],
+  ['code', 2, 1, 'your code', 'tickets_api.search(…)'],
+  ['res', 3, 1, 'CallToolResult', ''],
+  ['rdec', 0, 2, '@mcp.resource', 'ticket://{ticket_id}'],
+  ['rlist', 1, 2, 'resources/templates/list', 'uriTemplate · mimeType'],
+  ['rread', 2, 2, 'resources/read', 'ticket://INC-2041'],
+  ['host', 3, 2, 'host', 'attaches it as context']
+];
+const EXPLAIN = {
+  fn: 'The function is the specification. Type hints become the input schema, defaults make parameters optional, the docstring becomes the description, and the return annotation becomes the output schema. You write no JSON Schema by hand.',
+  dec: '<code>@mcp.tool</code> registers the function under its own name (override it with <code>name=</code>). <code>annotations</code> are hints for hosts, such as <code>readOnlyHint</code>; they enforce nothing. Synchronous functions run in a worker thread (<code>run_in_thread=True</code>), so a blocking client does not stall the server.',
+  list: 'This is everything the model learns about the tool. FastMCP also derives a <code>title</code> (“Search Tickets”) and adds <code>additionalProperties: false</code>, so undeclared arguments are refused.',
+  model: 'The host passes the definitions to the model with every request. The model picks a tool and writes arguments as JSON, which may be wrong.',
+  call: 'The client sends the model’s arguments unchanged. Nothing has checked them yet.',
+  val: 'FastMCP validates the arguments against your hints before your code runs. By default it is lax, like Pydantic: <code>"30"</code> becomes <code>30</code>. <code>strict_input_validation=True</code> rejects anything that does not match exactly. A failure becomes a result with <code>isError: true</code>, not a protocol error.',
+  code: 'Your code only sees arguments that passed. Anything the hints leave open, such as a plain <code>str</code>, is now your code’s job to check.',
+  res: 'The result carries the JSON twice: as text in <code>content</code>, for every client, and as <code>structuredContent</code>, which must match <code>outputSchema</code>. ADK 2.15.1’s <code>McpTool</code> hands the model <code>{content, isError, structuredContent}</code>.',
+  rdec: 'A resource is data that the application reads, not an action that the model calls. A URI with <code>{placeholders}</code> becomes a resource template.',
+  rlist: 'Hosts discover templates with <code>resources/templates/list</code>, and concrete resources with <code>resources/list</code>.',
+  rread: '<code>resources/read</code> returns <code>contents</code>: the URI, the MIME type and the text, here the ticket as JSON.',
+  host: 'The host decides what to do with a resource, for example attaching INC-2041 to the prompt when the engineer mentions it. In VS Code you add resources to the chat yourself.'
+};
+const S = { svc: 'lit', day: 'field', ret: 'model', strict: false, sel: 'fn', last: null, out: null, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const pos = (c, r) => ({ x: 16 + c * 222, y: 26 + r * 96, w: 200, h: 58 });
+function inSchema() {
+  return { type: 'object', additionalProperties: false, properties: {
+    service: S.svc === 'lit' ? { enum: ['payments-api', 'orders-api', 'identity-svc'], type: 'string' } : { type: 'string' },
+    status: { default: 'any', enum: ['open', 'resolved', 'any'], type: 'string' },
+    days: S.day === 'field' ? { default: 7, maximum: 90, minimum: 1, type: 'integer' } : { default: 7, type: 'integer' } }, required: ['service'] };
+}
+function toolDef() {
+  return { name: 'search_tickets', title: 'Search Tickets', description: DESC, inputSchema: inSchema(), outputSchema: S.ret === 'model' ? DATA.outModel : DATA.outDict,
+    annotations: { readOnlyHint: true, openWorldHint: false }, _meta: { fastmcp: { tags: [] } } };
+}
+const ok = (tickets) => { const sc = { tickets, total: tickets.length }; return { content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc, isError: false, resultType: 'complete' }; };
+const err = text => ({ content: [{ type: 'text', text }], isError: true, resultType: 'complete' });
+function outcome(c) {
+  if (c === 'ok') return ['ok', 'code', ok([T2041]), 'Valid. Your code ran, and the result carries the same JSON as text and as <code>structuredContent</code>.'];
+  if (c === 'enum') return S.svc === 'lit'
+    ? ['ok', 'val', err(PYD('service', "Input should be 'payments-api', 'orders-api' or 'identity-svc'", 'literal_error', "'payments'", 'str')), 'Rejected before your code ran. The message lists the allowed values, so the model can retry with <code>payments-api</code>.']
+    : ['bad', 'code', ok([]), '<b>A confident wrong answer.</b> <code>"payments"</code> passed a plain <code>str</code>, the query matched nothing, and the model was told there are no tickets. <code>isError</code> is false, so nothing flags it.'];
+  if (c === 'range') return S.day === 'field'
+    ? ['ok', 'val', err(PYD('days', 'Input should be less than or equal to 90', 'less_than_equal', '365', 'int')), 'Rejected: the bound in the schema protects the ticketing API from a year-wide scan.']
+    : ['warn', 'code', ok([T2041, T2017, T1964]), 'It reached your code and the API scanned a year of tickets: slower, and more tokens back to the model. Nothing in the schema told the model that 365 was too much.'];
+  if (c === 'str') return S.strict
+    ? ['warn', 'val', err(PYD('days', 'Input should be a valid integer', 'int_type', "'30'", 'str')), 'Strict mode refuses the string <code>"30"</code>. That is safer for IDs and money, but it costs a retry for a harmless mistake.']
+    : ['ok', 'code', ok([T2041]), 'Lax mode, the default, coerced <code>"30"</code> to <code>30</code>, as Pydantic does, so the call succeeded.'];
+  if (c === 'extra') return ['ok', 'val', err('1 validation error for call[search_tickets]\nlimit\n  Unexpected keyword argument [type=unexpected_keyword_argument, input_value=5, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.14/v/unexpected_keyword_argument'), 'Rejected in both modes: <code>additionalProperties: false</code>. The model learns that <code>limit</code> does not exist instead of assuming it worked.'];
+  return ['ok', 'rread', DATA.resource, 'The host read the resource. Nothing was validated against your hints: <code>ticket_id</code> is a plain <code>str</code> in the template, so check it in the function.'];
+}
+function render() {
+  svg.innerHTML = '';
+  const last = S.out;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const a = pos(c, r), b = pos(c + 1, r);
+    el('line', { x1: a.x + a.w, y1: a.y + a.h / 2, x2: b.x - 4, y2: b.y + b.h / 2, stroke: 'var(--border)', 'stroke-width': 2, 'marker-end': 'url(#ah)' }, svg);
+  }
+  const m = pos(3, 0), k = pos(0, 1);
+  el('path', { d: `M${m.x + m.w / 2},${m.y + m.h} C${m.x + m.w / 2},${m.y + 84} ${k.x + k.w / 2},${k.y - 28} ${k.x + k.w / 2},${k.y - 4}`, fill: 'none', stroke: 'var(--border)', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'marker-end': 'url(#ah)' }, svg);
+  const defs = el('defs', {}, svg), mk = el('marker', { id: 'ah', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' }, defs);
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--muted)' }, mk);
+  NODES.forEach(([id, c, r, title, sub]) => {
+    const p = pos(c, r), g = el('g', {}, svg), sel = S.sel === id;
+    let fill = 'var(--surface-2)', stroke = 'var(--border)';
+    if (last && last.stop === id) { fill = `var(--${last.k === 'ok' ? 'ok' : last.k}-soft)`; stroke = `var(--${last.k})`; }
+    if (sel) { stroke = 'var(--accent)'; }
+    const colour = { fn: 'var(--p3)', dec: 'var(--p3)', list: 'var(--p1)', model: 'var(--p0)', call: 'var(--p1)', val: 'var(--warn)', code: 'var(--p3)', res: 'var(--p2)', rdec: 'var(--p4)', rlist: 'var(--p4)', rread: 'var(--p4)', host: 'var(--p0)' }[id];
+    el('rect', { x: p.x, y: p.y, width: p.w, height: p.h, rx: 8, fill, stroke, 'stroke-width': sel ? 2.4 : 1.4 }, g);
+    el('rect', { x: p.x, y: p.y, width: 5, height: p.h, rx: 2, fill: colour }, g);
+    el('text', { x: p.x + 14, y: p.y + 23, 'font-size': 12, 'font-weight': 700, 'font-family': id === 'fn' || id === 'dec' || id === 'rdec' ? 'var(--mono)' : undefined, text: title }, g);
+    let s = sub;
+    if (id === 'val') s = S.strict ? 'strict: exact types only' : 'lax (default): coerces';
+    if (id === 'res') s = last && last.stop !== 'rread' ? (last.result.isError ? 'isError: true' : `structuredContent · total ${last.result.structuredContent.total}`) : 'content + structuredContent';
+    el('text', { x: p.x + 14, y: p.y + 42, 'font-size': 10, class: 'muted', text: s }, g);
+    svgButton(g, title + ': explain', () => { S.sel = id; show(); });
+  });
+  el('text', { x: 16, y: 16, 'font-size': 10.5, class: 'muted', text: 'Definition (once, at list time)' }, svg);
+  el('text', { x: 16, y: 112, 'font-size': 10.5, class: 'muted', text: 'Every call' }, svg);
+  el('text', { x: 16, y: 208, 'font-size': 10.5, class: 'muted', text: 'Resources (read by the application)' }, svg);
+  S.dot = el('circle', { cx: 0, cy: 0, r: 7, fill: 'var(--p1)', opacity: 0 }, svg);
+}
+function pyCode() {
+  const L = [], hi = (t, on) => L.push(on ? `<span class="on">${t}</span>` : t);
+  L.push('<span class="kw">from</span> typing <span class="kw">import</span> Annotated, Literal');
+  L.push('<span class="kw">from</span> pydantic <span class="kw">import</span> BaseModel, Field');
+  L.push('<span class="kw">from</span> fastmcp <span class="kw">import</span> FastMCP', '');
+  hi(`mcp = FastMCP(<span class="st">"service-desk"</span>${S.strict ? ', strict_input_validation=<span class="kw">True</span>' : ''})`, S.last === 'strict');
+  L.push('');
+  if (S.ret === 'model') {
+    hi('<span class="kw">class</span> TicketSummary(BaseModel):\n    id: str\n    service: str\n    title: str\n    status: Literal["open", "resolved"]\n    priority: Literal["P1", "P2", "P3", "P4"]\n\n<span class="kw">class</span> SearchResult(BaseModel):\n    tickets: list[TicketSummary]\n    total: int', S.last === 'ret');
+    L.push('');
+  }
+  L.push('@mcp.tool(annotations={<span class="st">"readOnlyHint"</span>: <span class="kw">True</span>, <span class="st">"openWorldHint"</span>: <span class="kw">False</span>})');
+  hi(`<span class="kw">def</span> search_tickets(service: ${S.svc === 'lit' ? 'Literal[<span class="st">"payments-api"</span>, <span class="st">"orders-api"</span>, <span class="st">"identity-svc"</span>]' : 'str'},`, S.last === 'svc');
+  L.push('                   status: Literal[<span class="st">"open"</span>, <span class="st">"resolved"</span>, <span class="st">"any"</span>] = <span class="st">"any"</span>,');
+  hi(`                   days: ${S.day === 'field' ? 'Annotated[int, Field(ge=1, le=90)]' : 'int'} = 7) -&gt; ${S.ret === 'model' ? 'SearchResult' : 'dict'}:`, S.last === 'day' || S.last === 'ret');
+  L.push(`    <span class="st">"""${esc(DESC)}"""</span>`);
+  L.push('    rows = tickets_api.search(service=service, status=status, days=days)');
+  hi(S.ret === 'model' ? '    <span class="kw">return</span> SearchResult(tickets=rows, total=len(rows))' : '    <span class="kw">return</span> {<span class="st">"tickets"</span>: rows, <span class="st">"total"</span>: len(rows)}', S.last === 'ret');
+  L.push('', '@mcp.resource(<span class="st">"ticket://{ticket_id}"</span>, mime_type=<span class="st">"application/json"</span>)');
+  L.push('<span class="kw">def</span> ticket(ticket_id: str) -&gt; dict:', '    <span class="st">"""One ticket as JSON."""</span>', '    <span class="kw">return</span> tickets_api.get(ticket_id)', '');
+  L.push('<span class="kw">if</span> __name__ == <span class="st">"__main__"</span>:', '    mcp.run()   <span class="cm"># stdio by default; Topic 4 serves it over HTTP</span>');
+  return L.join('\n');
+}
+function show() {
+  render();
+  document.getElementById('code').innerHTML = pyCode();
+  const w = document.getElementById('wire');
+  if (S.out) { document.getElementById('wireTitle').textContent = S.out.title; w.innerHTML = jsonHtml(S.out.result); }
+  else { document.getElementById('wireTitle').textContent = 'tools/list entry'; w.innerHTML = jsonHtml(toolDef()); }
+  const v = document.getElementById('verdict');
+  v.className = 'note' + (S.out && S.sel === S.out.stop ? ' ' + S.out.k : '');
+  v.innerHTML = `<b>${esc(NODES.find(n => n[0] === S.sel)[3])}.</b> ${EXPLAIN[S.sel]}` + (S.out ? `<br><b>Last call:</b> ${S.out.why}` : '');
+  [['svcSeg', 'svc'], ['daySeg', 'day'], ['retSeg', 'ret']].forEach(([id, k]) => document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S[k])));
+  document.getElementById('strictBtn').setAttribute('aria-pressed', S.strict);
+  document.querySelectorAll('[data-c]').forEach(b => b.disabled = S.busy);
+}
+const centre = id => { const n = NODES.find(x => x[0] === id), p = pos(n[1], n[2]); return [p.x + p.w / 2, p.y + p.h / 2]; };
+async function send(c) {
+  if (S.busy) return; S.busy = true; S.out = null; show();
+  const [k, stop, result, why] = outcome(c);
+  const path = c === 'res' ? ['host', 'rread'] : ['model', 'call', 'val', ...(stop === 'val' ? [] : ['code', 'res'])];
+  S.dot.setAttribute('opacity', '1');
+  for (let i = 1; i < path.length; i++) { const [x1, y1] = centre(path[i - 1]), [x2, y2] = centre(path[i]); await tween(S.dot, x1, y1, x2, y2, 300); }
+  const args = c === 'res' ? null : DATA.calls[c].args;
+  S.out = { k, stop: stop === 'code' ? 'res' : stop, result, why, title: c === 'res' ? 'resources/read result' : `tools/call ${JSON.stringify(args)} → result` };
+  S.sel = S.out.stop; S.busy = false; show();
+  logLine(logEl, c === 'res' ? 'Read <code>ticket://INC-2041</code>' : `<code>${esc(JSON.stringify(args))}</code> → ${result.isError ? '<b>isError: true</b> (rejected at validation)' : stop === 'code' && k === 'bad' ? '<b>wrong answer</b>: an empty list' : 'result'}`, k === 'bad');
+}
+function seg(id, key, msg) {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    S[key] = b.dataset.v; S.last = key; S.out = null; S.sel = key === 'ret' ? 'res' : 'list'; show();
+    logLine(logEl, msg(b.dataset.v));
+  });
+}
+seg('svcSeg', 'svc', v => v === 'lit' ? 'service: Literal → an enum of three services' : 'service: str → any string accepted');
+seg('daySeg', 'day', v => v === 'field' ? 'days: bounded 1–90' : 'days: any integer');
+seg('retSeg', 'ret', v => v === 'model' ? 'Returns SearchResult → a full outputSchema' : 'Returns dict → outputSchema is any object');
+document.getElementById('strictBtn').onclick = () => { S.strict = !S.strict; S.last = 'strict'; S.out = null; S.sel = 'val'; show(); logLine(logEl, `strict_input_validation ${S.strict ? 'on: exact types only' : 'off: lax coercion'}`); };
+document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => send(b.dataset.c));
+show();
+logLine(logEl, 'Send service="payments" with Literal, then with str. Compare the two results.');
+
+renderQuiz('quiz', [
+  { q: 'Where does the <code>description</code> in <code>search_tickets</code>’s tool definition come from?',
+    options: ['From the function’s docstring', 'From a separate JSON file you maintain', 'FastMCP generates it with a model', 'From the parameter names'],
+    answer: 0,
+    explain: 'FastMCP uses the docstring unless you pass <code>description=</code> to <code>@mcp.tool</code>. The docstring is prompt text, so write it for the model: what the tool does and when to use it.' },
+  { q: 'With <code>service: str</code>, the model sends <code>service="payments"</code>. What happens?',
+    options: ['FastMCP rejects it', 'The call passes validation, the query matches nothing, and an empty list comes back with <code>isError: false</code>. The model reports that there are no tickets',
+      'The server crashes', 'The host corrects it to <code>payments-api</code>'],
+    answer: 1,
+    explain: 'A plain <code>str</code> accepts anything, so the mistake reaches your code and becomes a valid, empty result. With <code>Literal[…]</code>, the same call is rejected with the list of allowed values, and the model retries correctly.' },
+  { q: 'An internal dashboard will parse <code>search_tickets</code> results with code. What should the function return?',
+    options: ['A formatted string', '<code>dict</code>, because it is flexible',
+      'A Pydantic model such as <code>SearchResult</code>: FastMCP publishes a full <code>outputSchema</code> and returns <code>structuredContent</code> that matches it', 'Nothing; let the client call the API directly'],
+    answer: 2,
+    explain: 'With <code>-&gt; dict</code> the output schema is just “any object”. A Pydantic return type documents the shape, and clients can validate <code>structuredContent</code> against it. The text copy in <code>content</code> still serves clients that ignore structured output.' },
+  { q: 'A teammate says: “If the model sends bad arguments, the server throws and the agent run fails.” What actually happens in FastMCP?',
+    options: ['The server process exits', 'The client receives a JSON-RPC protocol error and drops the tool', 'The bad arguments are silently fixed',
+      'The call returns a normal tool result with <code>isError: true</code> and the validation message, which the model reads and can act on'],
+    answer: 3,
+    explain: 'Validation failures are reported as tool execution errors, inside the result. That is deliberate: the model can read “Input should be less than or equal to 90” and send <code>days=90</code>. Topic 3 uses the same channel for API errors.' },
+  { q: '<code>days</code> is typed <code>int</code> and the model sends <code>"30"</code>. When does the call succeed?',
+    options: ['Never: JSON strings are never converted', 'Only with <code>strict_input_validation=True</code>',
+      'With the default, lax validation, which coerces <code>"30"</code> to <code>30</code>; strict validation rejects it with <code>int_type</code>', 'Only if <code>days</code> has a default'],
+    answer: 2,
+    explain: 'FastMCP validates the way Pydantic does by default, so numeric strings are coerced. <code>strict_input_validation=True</code> on the server rejects them. Strict is a choice, not a fix-all: it refuses harmless mistakes too, which costs a retry.' }
+]);
+</script>
+</body>
+</html>

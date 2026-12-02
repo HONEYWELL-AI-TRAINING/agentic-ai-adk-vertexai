@@ -39,12 +39,14 @@ PACKAGES = [  # (import name, distribution, expected version from requirements.t
     ("langgraph.checkpoint.sqlite", "langgraph-checkpoint-sqlite", "3.1.3"),
     ("mcp", "mcp", "2.3.0"),                                      # Module 5: the MCP Python SDK
     ("fastmcp", "fastmcp", "4.2.6"),                              # Module 5: review script, lab servers
+    ("numpy", "numpy", "2.5.5"),                                  # Module 7: the local adapter and stand-ins
+    ("a2a", "a2a-sdk", "1.4.0"),                                  # Module 8: the A2A protocol SDK (google-adk[a2a])
 ]
 # Packages a later module adds: a per-module uv environment (labs/module-01) may not have them yet.
 LATER_MODULE = {"google-cloud-agentplatform": "Module 2", "psycopg": "Module 3", "pgvector": "Module 3",
                 "google-cloud-discoveryengine": "Module 3", "pillow": "Module 3",
                 "langgraph-checkpoint-postgres": "Module 4", "langgraph-checkpoint-sqlite": "Module 4",
-                "mcp": "Module 5", "fastmcp": "Module 5"}
+                "mcp": "Module 5", "fastmcp": "Module 5", "numpy": "Module 7", "a2a-sdk": "Module 8"}
 OK, WARN, FAIL = "✅", "⚠️ ", "❌"
 
 

@@ -1,0 +1,1385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Fine-Tuning Deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens (shared by every module deck — never edit) ---------- */
+:root {
+  --bg: #e9ecf1; --slide: #fbfbfd; --surface: #ffffff; --surface-2: #eef1f5; --border: #d8dde5;
+  --text: #1b2330; --muted: #5b6678; --accent: #2f6fdb; --accent-soft: #dce8fb;
+  --ok: #1f8a4c; --ok-soft: #dcf2e4; --bad: #c43b3b; --bad-soft: #f9e0e0; --warn: #b7791f; --warn-soft: #fbefd8;
+  --p0: #2f6fdb; --p1: #d0682a; --p2: #2a9d6f; --p3: #8a4fd1; --p4: #c2417b; --p5: #3a8fa8;
+  --grid: rgba(27, 35, 48, .045);
+  --shadow: 0 1px 2px rgba(20,30,50,.06), 0 6px 20px rgba(20,30,50,.06);
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+    --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+    --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+    --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+    --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a0d12; --slide: #11151c; --surface: #1a1f28; --surface-2: #232a35; --border: #333c4a;
+  --text: #e6eaf0; --muted: #9aa5b5; --accent: #6b9cf0; --accent-soft: #22324f;
+  --ok: #4cc27e; --ok-soft: #1d3527; --bad: #ef7070; --bad-soft: #3d2222; --warn: #e0a84a; --warn-soft: #3a2f1c;
+  --p0: #6b9cf0; --p1: #ec8d52; --p2: #4cc29a; --p3: #ad84ec; --p4: #e8729f; --p5: #5dbbd4;
+  --grid: rgba(230, 234, 240, .035); --shadow: none; color-scheme: dark;
+}
+
+/* ---------- Stage & slides ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); overflow: hidden; }
+code, .mono { font-family: var(--mono); }
+.viewport { position: fixed; inset: 0; display: grid; place-items: center; }
+.deck { position: relative; width: 1280px; height: 720px; transform-origin: center center; flex: none; }
+.slide {
+  position: absolute; inset: 0; padding: 44px 64px 60px; display: flex; flex-direction: column;
+  background: var(--slide); border-radius: 18px; box-shadow: var(--shadow); overflow: hidden;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  opacity: 0; visibility: hidden; transform: translateX(24px); transition: opacity .35s ease, transform .35s ease, visibility 0s .35s;
+}
+.slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .35s ease, transform .35s ease; }
+.slide.before { transform: translateX(-24px); }
+.slide::before { /* accent rail */
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+  background: linear-gradient(var(--p0), var(--p3), var(--p1));
+}
+.foot {
+  position: absolute; left: 64px; right: 64px; bottom: 20px; display: flex; justify-content: space-between;
+  font-size: 13px; color: var(--muted); letter-spacing: .02em;
+}
+.foot b { color: var(--text); font-weight: 600; }
+
+.kicker { text-transform: uppercase; letter-spacing: .12em; font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+h1, h2 { margin: 0; letter-spacing: -.02em; }
+h2 { font-size: 38px; line-height: 1.12; font-weight: 800; }
+h2 .hl { color: var(--accent); }
+.sub { color: var(--muted); font-size: 18px; margin: 8px 0 0; max-width: 980px; line-height: 1.45; }
+.body { flex: 1; min-height: 0; margin-top: 22px; }
+.row { display: flex; gap: 20px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
+}
+.card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+.pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.tag { display: inline-block; font-family: var(--mono); font-size: 12.5px; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--text); }
+.callout {
+  display: flex; gap: 14px; align-items: center; border-radius: 14px; padding: 14px 18px; font-size: 16px; line-height: 1.4;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.callout.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.callout .big { font-size: 26px; font-weight: 800; color: var(--accent); flex: none; }
+.callout.warn .big { color: var(--warn); }
+
+/* ---------- SVG vocabulary ---------- */
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: var(--sans); fill: var(--text); font-size: 14px; }
+svg .t { font-weight: 600; font-size: 15px; }
+svg .m { fill: var(--muted); font-size: 12.5px; }
+svg .mono { font-family: var(--mono); }
+svg .acc { fill: var(--accent); }
+svg .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+svg .box2 { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.2; }
+svg .frame { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 5; }
+svg .frame-m { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 5 5; }
+svg .ln { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+svg .ln-soft { stroke: var(--border); stroke-width: 1.4; fill: none; }
+svg .ln-acc { stroke: var(--accent); stroke-width: 2; fill: none; }
+svg .arrow { marker-end: url(#arr); }
+svg .arrow-acc { marker-end: url(#arr-acc); }
+svg .hub { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+svg .k0, svg .k1, svg .k2, svg .k3, svg .k4, svg .k5 { stroke-width: 1.8; }
+svg .k0 { fill: color-mix(in srgb, var(--p0) 22%, var(--surface)); stroke: var(--p0); }
+svg .k1 { fill: color-mix(in srgb, var(--p1) 22%, var(--surface)); stroke: var(--p1); }
+svg .k2 { fill: color-mix(in srgb, var(--p2) 22%, var(--surface)); stroke: var(--p2); }
+svg .k3 { fill: color-mix(in srgb, var(--p3) 22%, var(--surface)); stroke: var(--p3); }
+svg .k4 { fill: color-mix(in srgb, var(--p4) 22%, var(--surface)); stroke: var(--p4); }
+svg .k5 { fill: color-mix(in srgb, var(--p5) 22%, var(--surface)); stroke: var(--p5); }
+svg .kx { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.4; }
+svg .ghost { fill: none; stroke: var(--border); stroke-width: 1.4; stroke-dasharray: 4 4; }
+svg .tomb { fill: var(--surface); stroke: var(--p1); stroke-width: 1.8; stroke-dasharray: 5 4; }
+svg .cons { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.6; }
+svg .lag { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.6; }
+svg .unrep { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }
+svg .gone { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: .7; }
+svg .d0 { fill: var(--p0); } svg .d1 { fill: var(--p1); } svg .d2 { fill: var(--p2); }
+svg .d3 { fill: var(--p3); } svg .d4 { fill: var(--p4); } svg .d5 { fill: var(--p5); }
+svg .cell-t { font-size: 12px; font-weight: 600; text-anchor: middle; }
+svg .off-t { font-size: 11px; fill: var(--muted); text-anchor: middle; font-family: var(--mono); }
+svg .mid { text-anchor: middle; }
+svg .end { text-anchor: end; }
+svg .bad-t { fill: var(--bad); } svg .ok-t { fill: var(--ok); } svg .warn-t { fill: var(--warn); }
+
+/* ---------- Slide specifics ---------- */
+.title-grid { display: grid; grid-template-columns: 1fr 580px; gap: 36px; align-items: center; height: 100%; }
+.title-grid h1 { font-size: 64px; line-height: 1.02; font-weight: 800; letter-spacing: -.03em; }
+.title-grid h1 span {
+  background: linear-gradient(90deg, var(--p0), var(--p3) 55%, var(--p1)); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.title-grid .lede { font-size: 20px; color: var(--muted); line-height: 1.45; margin: 20px 0 26px; max-width: 520px; }
+.chips { display: flex; gap: 10px; flex-wrap: wrap; }
+@keyframes drop { 0% { opacity: 0; transform: translateY(-40px); } 25%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+.new-cell { animation: drop 3s ease-out infinite; transform-box: fill-box; }
+
+.modmap { display: grid; grid-template-columns: 6fr 10fr 8fr 8fr 8fr; gap: 8px; } /* weighted by module hours: 6 · 10 · 8 · 8 · 8 */
+.mod { border-radius: 10px; padding: 10px 10px 12px; font-size: 13px; line-height: 1.3; background: var(--surface); border: 1px solid var(--border); min-height: 64px; }
+.mod b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; letter-spacing: .06em; }
+.mod.now { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.mod.now b { color: rgba(255,255,255,.85); }
+.bands { display: grid; grid-template-columns: 16fr 24fr; gap: 8px; margin-top: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.bands div { border-top: 3px solid; padding-top: 6px; text-align: center; }
+
+.decouple { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 16px; }
+.decouple .card h3 { display: flex; align-items: center; gap: 8px; }
+.decouple .num { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; color: #fff; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.panel h3 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+.panel .cap { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 4px 0 8px; }
+.panel .foot-note { margin-top: auto; font-size: 14px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 8px; }
+
+table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14.5px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+table.cmp th, table.cmp td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.cmp tr:last-child td { border-bottom: 0; }
+table.cmp th { background: var(--surface-2); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+table.cmp td:first-child { font-weight: 600; white-space: nowrap; }
+table.cmp td.k { color: var(--accent); font-weight: 600; }
+
+.quote { font-size: 28px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; margin: 0 0 18px; }
+.quote em { font-style: normal; color: var(--accent); }
+.event { font-family: var(--mono); font-size: 14px; line-height: 1.75; }
+.event .f { color: var(--muted); display: inline-block; width: 92px; }
+.event .v { color: var(--text); }
+.usecases { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.usecases span { font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
+
+.legend5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 12px; }
+.legend5 .card { padding: 12px 14px; border-top: 4px solid var(--accent); }
+.legend5 .card h3 { font-size: 15px; }
+.legend5 .card p { font-size: 13.5px; }
+.cards4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+.cards4 .card { padding: 12px 14px; }
+.cards4 .card p { font-size: 14px; color: var(--text); }
+.cards4 .card p b { color: var(--accent); }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.rule { display: flex; gap: 12px; align-items: flex-start; }
+.rule .ico { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 15px; }
+.rule h3 { margin: 0 0 2px; font-size: 16px; }
+.rule p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
+
+.term {
+  background: #0d1117; color: #d6deeb; border-radius: 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+  padding: 12px 14px; border: 1px solid #2a3240; white-space: pre; overflow: hidden;
+}
+.term .bar { display: flex; gap: 6px; margin: -2px 0 8px; }
+.term .bar i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+.term .bar i:nth-child(2) { background: #febc2e; } .term .bar i:nth-child(3) { background: #28c840; }
+.term .c { color: #7d8799; } .term .p { color: #7fd1a7; } .term .h { color: #82aaff; } .term .y { color: #ffcb6b; }
+.baseline { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.baseline div { text-align: center; background: var(--surface-2); border-radius: 10px; padding: 8px 4px; }
+.baseline b { display: block; font-size: 24px; color: var(--accent); }
+.baseline span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+.timeline { display: grid; grid-template-columns: repeat(6, 1fr); position: relative; margin-top: 14px; }
+.timeline::before { content: ""; position: absolute; left: 8%; right: 8%; top: 13px; height: 3px; background: linear-gradient(90deg, var(--muted), var(--accent)); border-radius: 2px; }
+.timeline .ev { text-align: center; position: relative; font-size: 13.5px; line-height: 1.35; padding: 0 6px; }
+.timeline .ev::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--slide); border: 3px solid var(--accent); margin: 5px auto 8px; }
+.timeline .ev.key::before { background: var(--accent); }
+.timeline .ev b { display: block; font-size: 16px; }
+.timeline .ev span { color: var(--muted); }
+
+.labs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+.labs .card { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; }
+.labs .n { flex: none; font-weight: 800; font-size: 22px; color: var(--accent); line-height: 1; }
+
+.recap { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; }
+.take { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
+.take .card { padding: 12px 14px; }
+.take .card h3 { font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+.take .card h3 i { font-style: normal; color: var(--accent); font-weight: 800; }
+.take .card p { font-size: 13.5px; }
+.quiz { display: flex; flex-direction: column; gap: 10px; }
+.q { position: relative; padding-right: 110px !important; cursor: pointer; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; font-size: 15px; transition: border-color .2s; }
+.q:hover { border-color: var(--accent); }
+.q .a { display: none; margin-top: 6px; color: var(--ok); font-size: 14px; font-weight: 500; }
+.q.open .a { display: block; }
+.q .hint { color: var(--muted); font-size: 12px; position: absolute; right: 14px; top: 13px; }
+.q.open .hint { display: none; }
+.next { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: 14px; background: var(--accent); color: #fff; }
+.next b { font-size: 18px; }
+
+/* ---------- Chrome: controls, progress, notes ---------- */
+.progress { position: fixed; left: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--p0), var(--p3)); transition: width .3s; z-index: 5; }
+.controls { position: fixed; right: 16px; top: 12px; display: flex; gap: 6px; z-index: 5; }
+.controls button {
+  font: 600 13px var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; cursor: pointer; opacity: .75;
+}
+.controls button:hover { opacity: 1; border-color: var(--accent); }
+.notes-panel {
+  position: fixed; left: 16px; right: 16px; bottom: 16px; max-height: 32vh; overflow: auto; z-index: 6; display: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; font-size: 15px; line-height: 1.5;
+  box-shadow: 0 10px 40px rgba(0,0,0,.25);
+}
+.notes-panel.show { display: block; }
+.notes-panel h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); }
+aside.notes { display: none; }
+
+/* ---------- Print: one slide per page ---------- */
+@page { size: 1280px 720px; margin: 0; }
+@media print {
+  body { overflow: visible; background: none; }
+  .viewport { position: static; display: block; }
+  .deck { transform: none !important; width: 1280px; height: auto; }
+  .slide { position: relative; opacity: 1; visibility: visible; transform: none; height: 720px; border-radius: 0; box-shadow: none; break-after: page; transition: none; }
+  .controls, .progress, .notes-panel { display: none !important; }
+  .q .a { display: block; } .q .hint { display: none; }
+}
+
+/* ---------- Shared extras (carried forward from the reference decks) ---------- */
+.title-grid .kicker { letter-spacing: .09em; white-space: nowrap; }
+svg .badbox { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.6; }
+.term.sm { font-size: 12px; line-height: 1.55; }
+.term .b { color: #ef7070; } .term .a { color: #c3a6ff; }
+.term { font-variant-ligatures: none; }
+table.cmp.tight { font-size: 13.5px; }
+table.cmp.tight th, table.cmp.tight td { padding: 7px 11px; }
+table.cmp.tight td:first-child { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+table.cmp.tight.plain td:first-child { font-family: var(--sans); font-size: 13.5px; }
+table.cmp.tight td code { font-size: 12px; }
+.rules2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
+.rules2 .card { padding: 12px 14px; border-left: 4px solid var(--accent); }
+.rules2 .card h3 { font-size: 15px; }
+.rules2 .card p { font-size: 13.5px; }
+svg .thr { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 6 4; fill: none; }
+svg .ln-ok { stroke: var(--ok); stroke-width: 2.2; fill: none; }
+svg .ln-bad { stroke: var(--bad); stroke-width: 2.2; fill: none; }
+/* Off-screen slides are not painted. Animations on them are paused in the script. */
+@media screen {
+  html.deck-ready .slide:not(.active) { content-visibility: hidden; contain-intrinsic-size: 1280px 720px; }
+}
+.slide { transition-duration: .16s, .16s, 0s; transition-delay: 0s, 0s, .16s; }
+
+/* ---------- Module 07 additions ---------- */
+/* Only the classes this module's slides use. Never redefine a shared token or class above. */
+/* Programme map for the 28-hour, 13-module programme: 14 cells in module order (the revised outline numbers modules in teaching order), weighted by hours (half-hour units), four day bands */
+.modmap.m13 { grid-template-columns: 3fr 5fr 5fr 4fr 3fr 4fr 4fr 4fr 4fr 4fr 4fr 4fr 5fr 3fr; gap: 4px; }
+.modmap.m13 .mod { padding: 7px 5px 8px; font-size: 11.5px; line-height: 1.25; min-height: 52px; border-radius: 8px; }
+.modmap.m13 .mod b { font-size: 10.5px; letter-spacing: 0; margin-bottom: 3px; white-space: nowrap; }
+/* Day bands share the module grid, so each band spans exactly its modules */
+.modmap.m13 .band { margin-top: 4px; border-top: 3px solid; padding-top: 6px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.modmap.m13 .band.d1 { grid-column: span 2; } .modmap.m13 .band.d4 { grid-column: span 4; }
+.modmap.m13 .band.d2, .modmap.m13 .band.d3 { grid-column: span 4; }
+.modmap.m13 .band span { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
+/* Stretch material: the p5 "awareness / optional" colour */
+.kicker .stretch { color: var(--p5); }
+/* Side-by-side visual + code layouts */
+.split { display: grid; gap: 20px; align-items: start; }
+.split.s560 { grid-template-columns: 560px 1fr; }
+.term.xs { font-size: 11.5px; line-height: 1.5; }
+.term.xxs { font-size: 11px; line-height: 1.45; }
+.mt14 { margin-top: 14px; }
+.callout.mt14 { margin-top: 14px; }
+svg .mono { font-variant-ligatures: none; }
+.cards4 .card h3 { font-size: 15px; }
+/* Tuning roles keep the programme colours: tickets and the model's input k0, the frozen base model and agents k3, the adapter and tools k1, outputs and labels k2, enterprise systems k4, stretch topics k5 */
+.labs .card p { font-size: 13px; }
+/* Tables beside or under a diagram */
+table.cmp.xs { font-size: 12.5px; }
+table.cmp.xs th, table.cmp.xs td { padding: 6px 10px; }
+table.cmp.xs td:first-child { font-size: 12px; }
+table.cmp code, .card code { font-size: .92em; }
+/* A stroke-only highlight that never hides what it marks */
+svg .ring { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: 6 4; }
+.split.s520 { grid-template-columns: 520px 1fr; }
+/* The lab's four parts, one card each */
+.labs.l4 { grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.labs.l4 .card { padding: 10px 12px; gap: 8px; }
+.labs.l4 .card h3 { font-size: 14.5px; }
+.labs.l4 .card p { font-size: 12.5px; }
+.split.s500 { grid-template-columns: 500px 1fr; }
+/* A comparison table whose first column holds sentences, not labels */
+table.cmp.wrap td:first-child { white-space: normal; }
+</style>
+</head>
+<body>
+
+<!-- Shared SVG defs (markers) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted)"/>
+    </marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--accent)"/>
+    </marker>
+  </defs>
+</svg>
+
+<div class="progress" id="progress"></div>
+<div class="viewport"><div class="deck" id="deck">
+
+<!-- ===================== 1. TITLE ===================== -->
+<section class="slide" data-title="Title">
+  <div class="title-grid">
+    <div>
+      <div class="kicker">Generative &amp; Agentic AI App Development · Module 07</div>
+      <h1>Tune a model<br><span>to your format</span></h1>
+      <p class="lede">Decide when fine-tuning beats prompting and retrieval, build a tuning dataset from historical tickets, run a supervised tuning job on Vertex AI, and prove the tuned Flash-tier classifier against the prompted baseline on accuracy, latency and cost per 1,000 tickets.</p>
+      <div class="chips">
+        <span class="pill">Advanced · core + stretch</span>
+        <span class="pill">5 topics + stretch · 1 lab</span>
+        <span class="pill">Gemini 3.5 Flash · Gen AI SDK · Python 3.12+</span>
+      </div>
+    </div>
+    <svg viewBox="0 0 580 380" role="img" aria-label="A tuned ticket classifier. Three tickets, INC-3107 about an MFA push, INC-3112 about a full disk and INC-3120 about a rollback, travel one at a time into Gemini 3.5 Flash. The base model's weights are shown as a grid that stays frozen; a small adapter attached to it is what the tuning job trained. Out come house-format labels: access.mfa_reset, infra.disk_full and deploy.rollback_request. Below, two bars compare the input tokens per ticket on a synthetic set: the prompted baseline, which carries 42 category definitions and 24 examples in every call, is about 1,900 tokens, and the tuned model, which carries only a one-line instruction and the ticket, is about 40.">
+      <g id="title-anim"></g>
+    </svg>
+  </div>
+  <aside class="notes">Welcome to Day 3. In Module 06 you finished the governed access path; today you change the model itself, but only where that is the right tool. Point at the animation. Tickets go in one at a time, the base model's weights stay frozen, and a small adapter, the only thing the tuning job trained, makes it answer in the house format: a category and a queue, never prose. The two bars underneath are the reason the use case exists. On a synthetic set, the prompted classifier carries about 1,900 tokens of category definitions and examples on every single call; the tuned one carries about 40. The deck follows the outline: when to tune, what LoRA and supervised tuning are, how to build and check the dataset, how to read a tuning job, how to prove the result and ship it as a versioned endpoint. The labs for this module are not generated yet, so the hands-on slide mirrors the outline's lab. Question for the room: which classification or formatting task in your own systems is a prompt that keeps growing?</aside>
+</section>
+
+<!-- ===================== 2. AGENDA ===================== -->
+<section class="slide" data-title="Agenda">
+  <div class="kicker">Today's route</div>
+  <h2>From a drifting prompt to <span class="hl">a measured, tuned model</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Agenda as a metro line with 8 stops: when to tune, comparing prompting, retrieval, fine-tuning and distillation; LoRA and supervised tuning of Gemini on Vertex AI; the tuning dataset, covering JSONL, splits, leakage and personal data; the tuning job, covering epochs, adapter size, learning-rate multiplier and loss curves; evaluating against the prompted baseline; serving and versioning the endpoint; the stretch on QLoRA and distillation; and the hands-on lab in four parts">
+      <path id="metro" d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; opacity: .25"/>
+      <path d="M60,125 L1098,125" style="stroke: var(--accent); stroke-width: 8; stroke-linecap: round; fill: none; stroke-dasharray: 1 22"/>
+      <circle r="9" class="d2"><animateMotion dur="8s" repeatCount="indefinite"><mpath href="#metro"/></animateMotion></circle>
+      <g id="stops"></g>
+    </svg>
+    <div style="margin-top:6px">
+      <div class="kicker" style="color:var(--muted)">Where Module 07 sits in the 28-hour programme</div>
+      <!-- Add " now" to exactly one .mod: the current module. Day bands sit in the same grid. -->
+      <div class="modmap m13">
+        <div class="mod"><b>M01 · 1.5 h</b>Agents</div>
+        <div class="mod"><b>M02 · 2.5 h</b>Context &amp; memory</div>
+        <div class="mod"><b>M03 · 2.5 h</b>Agentic RAG</div>
+        <div class="mod"><b>M04 · 2 h</b>Durable workflows</div>
+        <div class="mod"><b>M05 · 1.5 h</b>MCP basics</div>
+        <div class="mod"><b>M06 · 2 h</b>Custom MCP</div>
+        <div class="mod now"><b>M07 · 2 h</b>Fine-tuning</div>
+        <div class="mod"><b>M08 · 2 h</b>Specialists</div>
+        <div class="mod"><b>M09 · 2 h</b>Multi-agent</div>
+        <div class="mod"><b>M10 · 2 h</b>Evaluation</div>
+        <div class="mod"><b>M11 · 2 h</b>Security</div>
+        <div class="mod"><b>M12 · 2 h</b>Observability</div>
+        <div class="mod"><b>M13 · 2.5 h</b>Deploy</div>
+        <div class="mod"><b>W/FR · 1.5 h</b>Wrap-up</div>
+        <div class="band d1" style="border-color:var(--p0);color:var(--p0)">Day 1 · 4 h<span>Agents, context &amp; memory</span></div>
+        <div class="band d2" style="border-color:var(--p5);color:var(--p5)">Day 2 · 8 h<span>Knowledge, workflows &amp; MCP</span></div>
+        <div class="band d3" style="border-color:var(--p3);color:var(--p3)">Day 3 · 8 h<span>Tuning, specialists &amp; evaluation</span></div>
+        <div class="band d4" style="border-color:var(--p1);color:var(--p1)">Day 4 · 8 h<span>Secure, operate &amp; ship</span></div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">Walk the route. Stop one is the decision: prompting, retrieval, fine-tuning or distillation, and what each can and cannot fix. Stop two is the mechanism, LoRA's small adapter and the managed supervised tuning flow. Stop three is where most tuning projects are won or lost: the dataset, with a pipeline of checks for duplicates, personal data, label leaks and a time-based split. Stop four runs the job and reads it: three dials and the loss curves. Stop five is the proof, the same holdout and the same scorecard for the prompted baseline and the tuned model, and stop six ships the result as a versioned endpoint with a way back. The stretch covers QLoRA on an open model and distillation; compress it if pacing slips. This is the first module of Day 3, two hours, and it hands a tuned model to Module 08, where specialists choose models per job, and a method to Module 10, which turns today's comparison into an evaluation harness. Question: which stop do you expect to be hardest on your own data?</aside>
+</section>
+
+<!-- ===================== 3. FOUR LEVERS ===================== -->
+<section class="slide" data-title="Prompt, retrieve, tune, distil">
+  <div class="kicker">Topic 1 · When to fine-tune: prompting vs RAG vs fine-tuning vs distillation</div>
+  <h2>Prompt and retrieve to inform; <span class="hl">tune to change behaviour</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Four levers on one model call. Inside the left frame, the model call: a context window, read on every call, holds lever one, the instructions and examples, and lever two, retrieved facts, plus the ticket text. It feeds the Gemini 3.5 Flash model, whose weights are frozen; lever three is an adapter trained on examples and attached to the model, which changes behaviour. The model returns a category and a queue. On the right, lever four, distillation: a larger teacher model labels tickets, and those outputs become the training data for a smaller student model. A ring lights each lever in turn.">
+      <g id="s3"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Lever</th><th>What it changes</th><th>Reach for it when</th><th>Cost of a change</th></tr>
+      <tr><td>1 · Prompting</td><td>Instructions and examples in the context</td><td>The task fits in a prompt and the model follows it</td><td>Minutes; every call pays for the tokens</td></tr>
+      <tr><td>2 · RAG</td><td>The facts available at call time</td><td>Knowledge is private, large or changes weekly (Module 03)</td><td>An index, kept fresh</td></tr>
+      <tr><td>3 · Fine-tuning</td><td>Behaviour: format, labels, tone, rare classes</td><td>A stable task, labelled examples and volume</td><td>A dataset, a job and an evaluation</td></tr>
+      <tr><td>4 · Distillation</td><td>Which model does the work</td><td>A large model is right but too slow or costly at volume</td><td>Teacher labels, then a tuning job</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Draw the line before any tooling. Levers one and two change what the model reads: instructions, examples, retrieved facts. They are cheap to change, and you pay for those tokens on every call. Lever three changes how the model behaves, by training a small adapter on examples; the knowledge in the weights stays as it was. Lever four trains a smaller model on a larger model's outputs, so a cheap model can do a narrow job. Notice what is missing: none of this teaches the model facts that change weekly; that is retrieval, which you built in Module 03. The order matters too: exhaust a good prompt with a schema first, because it is the cheapest experiment and it gives you the baseline you will have to beat. Question: for your own use case, which lever have you already pulled as far as it goes?</aside>
+</section>
+
+<!-- ===================== 4. WHAT TUNING FIXES ===================== -->
+<section class="slide" data-title="What tuning fixes">
+  <div class="kicker">Topic 1 · When to fine-tune: what tuning fixes and what it does not</div>
+  <h2>Tuning fixes drift and cost; <span class="hl">it does not add facts</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="The ticket classifier's two costs on a synthetic export. Top: a bar chart of training tickets per category across 42 categories, sorted from most to least frequent. The first two bars, 624 and 285 tickets, are clipped. The 20 rarest categories hold 5 to 22 examples each, about 12 per cent of 2,387 training tickets, and are highlighted: this is where the prompted model drifts. Bottom: the input tokens of one prompted call, about 1,900 in total: 42 tokens of instructions, 736 of category definitions, 1,072 of examples and 26 for the ticket. A tuned call needs about 40 tokens: a one-line instruction and the ticket.">
+      <g id="s4"></g>
+    </svg>
+    <table class="cmp tight plain wrap">
+      <tr><th>If the problem is…</th><th>Reach for</th></tr>
+      <tr><td>Output drifts from the house format; rare labels get confused</td><td><b>Tuning</b>, once a schema and a better prompt have failed</td></tr>
+      <tr><td>A 2,000-token prompt on every call</td><td><b>Tuning</b>: the examples move into the weights</td></tr>
+      <tr><td>Answers need last week's facts</td><td>RAG (Module 03); tuned weights go stale</td></tr>
+      <tr><td>It must look something up or act</td><td>Tools and MCP (Modules 05 and 06)</td></tr>
+      <tr><td>It must refuse, or obey a policy</td><td>Guardrails and evaluation (Modules 10 and 11)</td></tr>
+      <tr><td>It must reason beyond the base model</td><td>A stronger model; SFT teaches a task, not new reasoning</td></tr>
+    </table>
+  </div>
+  <aside class="notes">This is the module's use case, taken from the outline: classify tickets into 40-plus internal categories. The chart is a synthetic export, but the shape is real for ticket data: a few categories dominate and a long tail of rare ones holds little data, which is exactly where a prompted model drifts, because the prompt can only afford a line or two per category. The bars underneath are the second cost: about 1,900 input tokens of definitions and examples on every call, against about 40 for a tuned model that has learned them. The table is the discipline: tuning answers behaviour and cost problems, not knowledge, tools or policy. The Vertex documentation says the same: supervised tuning teaches structures, formats and behaviours, and lets you drop few-shot examples to shorten the context. Question: if the problem were last week's policy change, would tuning help?</aside>
+</section>
+
+<!-- ===================== 5. LORA ===================== -->
+<section class="slide" data-title="LoRA intuition">
+  <div class="kicker">Topic 2 · Parameter-efficient fine-tuning: LoRA intuition</div>
+  <h2>LoRA: freeze the weights, <span class="hl">train a small detour</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="How LoRA works on one layer. The input x goes down two paths that are added together to give the output h. Top path: the original weight matrix W0, 4,096 by 4,096, which is 16,777,216 weights, frozen. Bottom path: two thin matrices, A, which squeezes x down to a rank of 8, and B, which expands it back to 4,096; together they hold 2 times 4,096 times 8, which is 65,536 trained weights, 0.39 per cent of the layer. The formula is h equals W0 x plus B times A times x. Along the bottom, the five adapter sizes on Vertex AI: 1, 2, 4, 8 and 16.">
+      <g id="s5"></g>
+    </svg>
+    <table class="cmp tight plain">
+      <tr><th></th><th>Full fine-tuning</th><th>LoRA adapter</th></tr>
+      <tr><td>Trains</td><td>Every weight</td><td>Only A and B</td></tr>
+      <tr><td>This layer (4,096²)</td><td>16,777,216 weights</td><td>65,536 at r = 8 (0.39%)</td></tr>
+      <tr><td>Gradients, optimiser state</td><td>For every weight</td><td>For the adapter only</td></tr>
+      <tr><td>What you keep</td><td>A full copy of the model</td><td>A small adapter on one shared base</td></tr>
+      <tr><td>Capacity</td><td>Highest</td><td>Set by the rank</td></tr>
+    </table>
+  </div>
+  <aside class="notes">The intuition, in one layer. Instead of changing the big weight matrix, LoRA learns a low-rank correction: a thin matrix A that squeezes the input down to r dimensions and a thin matrix B that expands it back. Only A and B train; W0 never changes. At rank 8, on an illustrative 4,096 by 4,096 layer, that is 65,536 trained weights against nearly 17 million, well under one per cent. That is why tuning is affordable, and why one base model can serve many adapters. Vertex AI exposes this as an adapter size of 1, 2, 4, 8 or 16 for Gemini; think of it as the rank, the correction's capacity. The layer size here is illustrative, since Gemini's architecture is not published. Question: what is the cost of making the adapter bigger than the task needs?</aside>
+</section>
+
+<!-- ===================== 6. SFT ON VERTEX ===================== -->
+<section class="slide" data-title="Supervised tuning on Vertex AI">
+  <div class="kicker">Topic 2 · Supervised fine-tuning of Gemini on Vertex AI</div>
+  <h2>Examples in, endpoint out: <span class="hl">the managed tuning flow</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="The managed supervised tuning flow, top to bottom. One: on your lab VM you write train.jsonl and validation.jsonl. Two: you upload them to Cloud Storage. Three: a managed tuning job freezes the base model, gemini-3.5-flash, and trains an adapter on your examples, reporting training and validation loss; for Gemini 3 models the job runs in the us or eu region, not global. Four: the result is registered in the Model Registry as ticket-classifier-v1 at version 1, with checkpoints. Five: an endpoint serves the default checkpoint, and your agent calls it with generate_content.">
+      <g id="s6"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># Gemini 3 tuning runs in us or eu; the project comes from .env</span>
+<span class="h">from</span> google <span class="h">import</span> genai
+<span class="h">from</span> google.genai <span class="h">import</span> types
+
+client = genai.<span class="a">Client</span>(location=<span class="p">"us"</span>)
+
+job = client.tunings.<span class="a">tune</span>(
+    base_model=<span class="p">"gemini-3.5-flash"</span>,
+    training_dataset=types.<span class="a">TuningDataset</span>(
+        gcs_uri=<span class="p">"gs://YOUR_BUCKET/tickets/train.jsonl"</span>),
+    config=types.<span class="a">CreateTuningJobConfig</span>(
+        tuned_model_display_name=<span class="p">"ticket-classifier-v1"</span>,
+        validation_dataset=types.<span class="a">TuningValidationDataset</span>(
+            gcs_uri=<span class="p">"gs://YOUR_BUCKET/tickets/validation.jsonl"</span>),
+    ),
+)
+<span class="h">print</span>(job.name, job.state)   <span class="c"># …/tuningJobs/…  JOB_STATE_PENDING</span></div>
+  </div>
+  <aside class="notes">This is the whole managed flow, and the code is short on purpose: the work is in the data. Gemini 3.5 Flash is on the supported list for supervised tuning, together with Gemini 3.8 Flash and the Flash-Lite models. You give the job two JSONL files in Cloud Storage and a display name; it returns a job to poll. Two details cost people an hour. First, Gemini 3 tuning runs in the us or eu multi-region, not global, even if your .env uses global for inference. Second, the docs recommend a validation dataset: without one you get no validation loss to read. We captured this call's request offline: the SDK sends the base model, the two dataset URIs and the display name as a supervised tuning job, with no hyperparameters unless you set them. Outline versus current docs: Google now names this the Gemini Enterprise Agent Platform, but the SDK calls and endpoints are the same. Question: where would you keep the bucket and who may read the tickets in it?</aside>
+</section>
+
+<!-- ===================== 7. DATASET FORMAT ===================== -->
+<section class="slide" data-title="The JSONL example">
+  <div class="kicker">Topic 3 · Building a tuning dataset from historical tickets: JSONL</div>
+  <h2>One ticket in, <span class="hl">one house-format answer out</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="How one closed ticket becomes one line of tuning data. On the left, a historical ticket with an ID, an opened date, the text, a category and a queue. The ID is dropped and the date is used only for the time-based split. On the right, the three parts of one JSONL line. The systemInstruction holds the same one-line instruction that will be used when serving: Classify the ticket, reply with JSON, category and queue. The first content, role user, holds the scrubbed ticket text. The second content, role model, holds the answer in the house format: JSON with the category access.mfa_reset and the queue identity-ops. A ring lights each part in turn.">
+      <g id="s7"></g>
+    </svg>
+    <table class="cmp tight plain wrap">
+      <tr><th>Rule</th><th>Why it matters</th></tr>
+      <tr><td>One example per line, files in Cloud Storage</td><td>The job reads JSONL as it finds it</td></tr>
+      <tr><td><code>contents</code> alternates <code>user</code> and <code>model</code>; <code>parts</code> hold text</td><td>The answer you want is the <code>model</code> turn</td></tr>
+      <tr><td>Same <code>systemInstruction</code> when you serve</td><td>Train and serve with different prompts and you tune for a call you never make</td></tr>
+      <tr><td>Up to 131,072 tokens per example</td><td>Longer examples are dropped; the job reports how many</td></tr>
+      <tr><td>Start at 100 to 500 examples</td><td>Quality matters far more than quantity; scale up later</td></tr>
+    </table>
+  </div>
+  <aside class="notes">One example is one line, and it is exactly the call you intend to make in production, plus the answer you want. The system instruction is optional in the format but we keep it, short, and use the same words at serving time; changing the prompt between training and serving is the quickest way to waste a tuning run. The user turn is the ticket text, already scrubbed. The model turn is the house format, so the model learns the format and the label vocabulary together. Notice what does not go in: the ticket ID, and the date, which is only for the split. The docs recommend starting with 100 to 500 examples and say quality matters far more than quantity; our synthetic set has about 2,400 training examples, which is plenty for a first run. Question: what would you put in the model turn if the house format also needed a one-line reason?</aside>
+</section>
+
+<!-- ===================== 8. DATASET PIPELINE ===================== -->
+<section class="slide" data-title="The dataset pipeline">
+  <div class="kicker">Topic 3 · Building a tuning dataset: quality, train/validation split</div>
+  <h2>Build the dataset like <span class="hl">a pipeline with gates</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="The dataset pipeline as eight gates, with counts from a synthetic export. One: export 3,027 closed tickets from January to November. Two: keep the 2,900 that are labelled with a real category. Three: strip label leaks, 156 tickets carried a routing footer naming the answer. Four: scrub personal data, 351 tickets had an email, phone number or employee ID. Five: split by time into 2,452 training tickets from January to September, 285 validation tickets from October and 163 holdout tickets from November. Six: drop 31 training or validation tickets that look like holdout tickets, then 41 training duplicates. Seven: check coverage, 4 categories have fewer than 10 training examples. Eight: write JSONL and validate every line, giving 2,387 training, 278 validation and 163 holdout examples. A ring lights each gate in turn.">
+      <g id="s8"></g>
+    </svg>
+    <div class="term xxs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># notebook output on a synthetic export (offline, no model calls)</span>
+exported                              3027
+labelled                              2900    <span class="c"># blank or "other" dropped</span>
+label leaks stripped                   156    <span class="c"># "[auto-routed: …]" footers</span>
+PII scrubbed                           351    <span class="c"># email, phone, employee ID</span>
+split train / val / test      2452/285/163    <span class="c"># Jan–Sep / Oct / Nov</span>
+seen in the holdout                     31    <span class="c"># removed from train and val</span>
+train duplicates                        41
+categories with &lt; 10 examples            4    <span class="c"># add data, or merge them</span>
+
+<span class="c"># every line checked: roles, last turn is the model's, parses as Content</span>
+train         2387  examples   <span class="c"># ~235k tokens: chars / 4, with JSON keys</span>
+validation     278
+test           163             <span class="c"># never shown to the tuning job</span></div>
+  </div>
+  <aside class="notes">Treat the dataset like any other data pipeline: gates, counts at each gate, and a test that fails loudly. The numbers are from a synthetic export we built to rehearse it; your own counts will differ, and the point is to see where examples go. Gate three removes routing footers that name the answer inside the input, gate four removes email addresses, phone numbers and employee IDs, gate five splits by time, because production sees tomorrow's tickets, not a random sample of last month's. Gate six is the one people skip: tickets that recur, such as the same disk alert filed every month, land on both sides of a random split. Gate seven is coverage: four categories have fewer than ten examples, which is where tuning has least to learn from. The last gate validates each line against the same Content type the SDK uses. Question: what would you do about a category with five examples?</aside>
+</section>
+
+<!-- ===================== 9. LEAKAGE AND PII ===================== -->
+<section class="slide" data-title="Leakage and PII">
+  <div class="kicker">Topic 3 · Building a tuning dataset: leakage and PII checks</div>
+  <h2>Leakage makes a tuned model <span class="hl">look better than it is</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 262" role="img" aria-label="Three ways data leaks, on a January to November timeline. Top: the time split. Training tickets run from January to September, validation is October and the holdout is November. Middle: one recurring alert, a disk above 90 per cent on a node, is filed again every month, so the same text sits in training and in the holdout; a red arc joins the September and November copies. Bottom left: a ticket whose text ends with a routing footer, auto-routed to infra.disk_full, which puts the answer inside the input. Bottom right: personal data in the text, an email address and a phone number, which the pipeline replaces with placeholders before anything leaves the export. A ring lights each in turn.">
+      <g id="s9"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Leak</th><th>How it shows up</th><th>Check</th><th>Fix</th></tr>
+      <tr><td>Same ticket on both sides</td><td>Holdout score far above anything you saw in production</td><td>Normalise text (digits, IDs), compare across splits</td><td>Time split; drop look-alikes (31 here)</td></tr>
+      <tr><td>The label in the input</td><td>Near-perfect accuracy that vanishes on live tickets</td><td>Search for routing footers and category names in text</td><td>Strip them (156 here), or drop the field</td></tr>
+      <tr><td>The evaluation set in training</td><td>A comparison that cannot lose</td><td>Diff tuning text against the golden set (Module 10)</td><td>Build the holdout first; keep it out of every export</td></tr>
+      <tr><td>Personal data in the text</td><td>The model can learn to repeat it</td><td>Pattern checks, then a sample read by a person</td><td>Replace with placeholders before upload (351 here)</td></tr>
+    </table>
+  </div>
+  <aside class="notes">Leakage is the way a tuning project reports success it has not earned. Walk the timeline: we split by time, but a recurring alert, a disk above 90 per cent on a node, is filed again every month, so the identical text appears in September and in November. Normalise the text and compare across splits, and those pairs appear. The second leak is more insidious: an old routing rule appended a footer naming the category, so the model can learn to read the answer from the question; accuracy looks perfect and collapses in production. Third, the evaluation set from Module 10 must never be in the tuning data, which is why you build the holdout first. Fourth, personal data: scrub it before it leaves the export. Counts are from our synthetic export. Question: who in your organisation signs off that a ticket export may be used for training?</aside>
+</section>
+
+<!-- ===================== 10. THE THREE DIALS ===================== -->
+<section class="slide" data-title="Epochs, adapter size, learning rate">
+  <div class="kicker">Topic 4 · Running a tuning job: epochs, adapter size, learning-rate multiplier</div>
+  <h2>Three dials, and <span class="hl">leave them alone on the first run</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 236" role="img" aria-label="Three dials of a tuning job. Epochs: the number of complete passes over the training set; a dot circles the dataset three times. Adapter size: the adapter's capacity, shown as five bars for the sizes 1, 2, 4, 8 and 16; a larger adapter learns more complex tasks but needs more data and longer training. Learning-rate multiplier: how big each step is, shown on a loss valley; the default of 1 walks to the bottom, while a multiplier that is too high overshoots from side to side.">
+      <g id="s10"></g>
+    </svg>
+    <table class="cmp tight plain mt14">
+      <tr><th>Dial</th><th>SDK field</th><th>Turn up when</th><th>Turn down when</th></tr>
+      <tr><td>Epochs</td><td><code>epoch_count</code></td><td>Both losses are still falling at the end</td><td>Validation loss turns up; billed training tokens grow with epochs</td></tr>
+      <tr><td>Adapter size</td><td><code>adapter_size</code> (1, 2, 4, 8, 16)</td><td>Both losses plateau high and you have the data</td><td>Small dataset, or validation loss rising</td></tr>
+      <tr><td>Learning-rate multiplier</td><td><code>learning_rate_multiplier</code> (default 1)</td><td>You want to converge faster</td><td>Training is unstable, or it overfits</td></tr>
+    </table>
+  </div>
+  <aside class="notes">The docs' advice is the right one: submit your first job without changing the hyperparameters. The platform sets the number of epochs from the size of your dataset, and the learning-rate multiplier defaults to 1. Then use the curves on the next slide to decide which dial to turn, and turn one at a time. Epochs are passes over the data, and since billing counts training tokens as dataset tokens times epochs, on our synthetic set about 235,000 tokens over three epochs is about 706,000. The adapter size is the capacity: bigger learns more complex tasks, but needs more data and more time. The multiplier scales the step: higher converges faster, lower avoids overfitting. We captured the request the SDK builds when all three are set: they go into the job's hyperparameters, with the adapter size as a named value such as ADAPTER_SIZE_FOUR. Question: after one run with defaults, what evidence would make you change adapter size rather than epochs?</aside>
+</section>
+
+<!-- ===================== 11. LOSS CURVES ===================== -->
+<section class="slide" data-title="Reading loss curves">
+  <div class="kicker">Topic 4 · Running a tuning job: reading loss curves</div>
+  <h2>Read the curves <span class="hl">before you read the scores</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 262" role="img" aria-label="Three loss-curve shapes, illustrative rather than measured, each with training loss and validation loss over five epochs. Healthy: both curves fall and flatten close together, so keep the job. Overfitting: training loss keeps falling but validation loss turns up after epoch 2; the epoch-2 checkpoint is ringed as the one to make the default. Underfitting: both curves stay high and flat, so look at the data and labels, a larger adapter or a higher learning-rate multiplier. The metrics are slash train total loss and slash eval total loss.">
+      <g id="s11"></g>
+    </svg>
+    <div class="term xs mt14"><div class="bar"><i></i><i></i><i></i></div><span class="h">while not</span> job.has_ended:                      <span class="c"># pending, running, …</span>
+    time.<span class="a">sleep</span>(<span class="y">60</span>); job = client.tunings.<span class="a">get</span>(name=job.name)
+<span class="h">for</span> cp <span class="h">in</span> job.tuned_model.checkpoints:        <span class="c"># about one per epoch (under 10 epochs)</span>
+    <span class="h">print</span>(cp.checkpoint_id, cp.epoch, cp.step, cp.endpoint)
+<span class="c"># the endpoint serves the last checkpoint; make an earlier one the default</span>
+client.models.<span class="a">update</span>(model=<span class="p">"projects/…/models/771"</span>,
+    config=types.<span class="a">UpdateModelConfig</span>(default_checkpoint_id=<span class="p">"2"</span>))</div>
+  </div>
+  <aside class="notes">These shapes are illustrative, not measured; they are the three you will meet. A healthy job: training and validation loss fall together and flatten. Overfitting: training loss keeps falling while validation loss turns up, which means the model is memorising your tickets. The job saves about one checkpoint per epoch when it runs fewer than ten epochs, each with its own endpoint, so you can take the one before the turn instead of rerunning. The default checkpoint is the final one, so changing it is an explicit step, shown below. Underfitting is two flat, high curves: check the labels first, then the adapter size and learning rate. Metrics on Vertex are named slash train total loss and slash eval total loss, with a token-accuracy pair called fraction of correct next step predictions; validation metrics exist only if you supplied a validation file. Question: validation loss is lowest at epoch 2 of 5; which checkpoint do you serve, and what do you check next?</aside>
+</section>
+
+<!-- ===================== 12. EVALUATE ===================== -->
+<section class="slide" data-title="Evaluating against the baseline">
+  <div class="kicker">Topic 5 · Evaluating the tuned model against the prompted baseline</div>
+  <h2>Same holdout, same scorecard: <span class="hl">accuracy hides the tail</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="One classifier, two summaries, as a thought experiment on the synthetic holdout of 163 tickets and 42 categories: suppose the model misses every ticket in the 20 rarest categories and gets everything else right. Top strip: 163 tickets, with the 24 tail tickets wrong, so accuracy reads 85 per cent. Middle strip: 42 categories, with 20 wrong, so mean per-category recall is 52 per cent. Bottom: an estimate of cost per 1,000 tickets at the Gemini 3.5 Flash list price of 1.50 dollars per million input tokens and 9 dollars per million output tokens, before thinking tokens: the prompted baseline is about 2.95 dollars, the tuned model about 0.19 dollars on the global endpoint and about 0.28 dollars in the us or eu region, where the tuned endpoint costs 1.5 times the base rate.">
+      <g id="s12"></g>
+    </svg>
+    <table class="cmp tight plain">
+      <tr><th>Measure</th><th>How, and what to watch</th></tr>
+      <tr><td>Accuracy</td><td>Correct ÷ tickets; report it, never alone</td></tr>
+      <tr><td>Per-category recall</td><td>Mean over the 42; list the worst five</td></tr>
+      <tr><td>Format validity</td><td>Replies that parse and use a known category</td></tr>
+      <tr><td>Latency</td><td>p50 and p95, same region, same load</td></tr>
+      <tr><td>Cost per 1,000</td><td>Tokens in × price in + tokens out × price out, per 1,000 calls</td></tr>
+    </table>
+  </div>
+  <aside class="notes">The comparison that decides the module. Same holdout, same scorecard, for the prompted baseline and the tuned model, and decide the margin before you look. The top two strips are a thought experiment on our synthetic holdout: if a model misses every ticket in the 20 rarest categories, accuracy still reads 85 per cent because those categories are 15 per cent of tickets, yet it fails 20 of 42 categories, so mean per-category recall is 52. The rare categories are exactly what tuning was meant to fix, so report per-category recall and list the worst. The cost bars use the Gemini 3.5 Flash list price on the pricing page in December 2026, 1.50 dollars per million input tokens and 9 dollars per million output tokens, and our synthetic token counts: about 1,900 input tokens for the prompted call against about 40. The tuned endpoint costs the same as the base model on the global endpoint and 1.5 times in other regions, and thinking tokens are extra, so check the live page. Question: what margin of accuracy would you give up for the cost saving, and for which categories would you refuse to?</aside>
+</section>
+
+<!-- ===================== 13. SERVE AND VERSION ===================== -->
+<section class="slide" data-title="Serving and versioning">
+  <div class="kicker">Topic 5 · Serving and versioning the tuned endpoint</div>
+  <h2>Serve it like a release: <span class="hl">a version, a pointer, a way back</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="Serving and versioning. The Model Registry holds the parent model ticket-classifier-v1. Version 1 came from the first tuning job and has three checkpoints, each with its own endpoint; the default checkpoint is the last. Version 2 comes from continuous tuning: a new job that starts from version 1 with newer tickets. A configuration pointer, TUNED_FLASH, names the endpoint your code calls. In turn: the pointer names version 1, then version 2, then rolls back to version 1. The Triage classifier, the Module 08 specialists and the Module 10 evaluation read the pointer. Three rules sit below: no response schema on a tuned model, thinking level minimal, and the tuned endpoint costs 1.5 times the base price outside the global region.">
+      <g id="s13"></g>
+    </svg>
+    <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># TUNED_FLASH = job.tuned_model.endpoint (Module 08 reads it per role)</span>
+<span class="h">def</span> <span class="a">classify</span>(ticket: str) -> dict:
+    r = client.models.<span class="a">generate_content</span>(
+        model=TUNED_FLASH, contents=ticket,
+        config=types.<span class="a">GenerateContentConfig</span>(
+            system_instruction=SYSTEM,           <span class="c"># as in training</span>
+            thinking_config=types.<span class="a">ThinkingConfig</span>(
+                thinking_level=<span class="p">"MINIMAL"</span>)))
+    out = json.loads(r.text)    <span class="c"># no response_schema on a tuned model</span>
+    <span class="h">if</span> out[<span class="p">"category"</span>] <span class="h">not in</span> CATEGORIES:
+        <span class="h">raise</span> ValueError(<span class="p">f"unknown category {out['category']}"</span>)
+    <span class="h">return</span> out
+
+<span class="c"># continuous tuning: a pre-tuned model is the base_model; version 2 lands</span>
+<span class="c"># under the same parent model, in the Model Registry</span>
+job2 = client.tunings.<span class="a">tune</span>(base_model=<span class="p">"projects/…/models/771@1"</span>, …)</div>
+  </div>
+  <aside class="notes">Shipping a tuned model is a release, so give it release machinery. The job registers a model in the Model Registry, version 1, with an endpoint for each checkpoint; the endpoint your code calls serves the default checkpoint, the last one, unless you change it. Your code should hold one pointer, here TUNED_FLASH, so a swap or a rollback is a configuration change; Module 08 reads exactly this kind of pointer for each specialist, and Module 10 will score each version before it moves. When the data changes, continuous tuning starts a new job from the tuned model: the new version appears under the same parent. Three rules from the docs sit on the slide. Do not use controlled generation, the response schema, with a tuned model, because tuning did not use it and quality can drop; check the format in code instead. Tuned models answer with little thinking, and the docs suggest the minimal thinking level for Gemini 3 models, low for Gemini 3.8 Flash, to cut cost. And price the endpoint from the live pricing page: it is the base rate on the global endpoint and 1.5 times outside it. Question: what would make you roll back, and who decides?</aside>
+</section>
+
+<!-- ===================== 14. STRETCH: QLORA ===================== -->
+<section class="slide" data-title="Stretch: LoRA and QLoRA on open models">
+  <div class="kicker">Topic 6 · <span class="stretch">Stretch</span> · LoRA and QLoRA on an open model (overview)</div>
+  <h2>On an open model, <span class="hl">you own the GPU and the adapter</span></h2>
+  <div class="body split s560">
+    <svg viewBox="0 0 560 408" role="img" aria-label="Awareness-level schematic, not to scale, of the memory a fine-tuning run needs. Full fine-tuning keeps all weights at 16 bits, plus a gradient and optimiser state for every weight: a very tall stack. LoRA keeps the 16-bit weights frozen and adds a small adapter with its own gradients: much shorter. QLoRA also stores the frozen weights in 4 bits, quantised, with the adapter in higher precision: shortest. The QLoRA paper reports fine-tuning a 65-billion-parameter model on a single 48 gigabyte GPU. Compress this slide if pacing slips.">
+      <g id="s14"></g>
+    </svg>
+    <table class="cmp tight plain">
+      <tr><th></th><th>Managed Gemini tuning</th><th>Open model, LoRA or QLoRA</th></tr>
+      <tr><td>GPUs</td><td>Google runs the job</td><td>You choose and run them</td></tr>
+      <tr><td>Base</td><td>A Gemini model, frozen</td><td>Weights you hold and can inspect</td></tr>
+      <tr><td>Knobs</td><td>Epochs, adapter size, multiplier</td><td>Also rank, batch size, learning rate, quantisation</td></tr>
+      <tr><td>Output</td><td>A tuned endpoint</td><td>An adapter to merge or serve beside the base</td></tr>
+      <tr><td>On Vertex</td><td><code>client.tunings.tune</code></td><td>The tuning config has open-model fields: <code>batch_size</code>, <code>learning_rate</code></td></tr>
+    </table>
+  </div>
+  <aside class="notes">Stretch, at overview level; compress it if pacing slips. Open-model tuning is the same idea with more of the work in your hands. With LoRA the base weights are frozen, as you saw, so the memory bill is the weights plus a small adapter. QLoRA goes one step further: it stores the frozen weights in four bits and trains the adapter on top, which is how the QLoRA paper fine-tuned a 65-billion-parameter model on a single 48 gigabyte GPU. The diagram is a schematic, not a measurement. Choose it when you must hold the weights, for data residency or an air gap, or when you want to serve many small adapters on one base; choose managed Gemini tuning when you want the least operational work. On Vertex AI the Gen AI SDK exposes both: the tuning config has fields, batch size and learning rate, that its own documentation marks as for open models only. Question: what would force you off a managed model?</aside>
+</section>
+
+<!-- ===================== 15. STRETCH: DISTILLATION ===================== -->
+<section class="slide" data-title="Stretch: distillation">
+  <div class="kicker">Topic 6 · <span class="stretch">Stretch</span> · Distillation</div>
+  <h2>Distil a big model's judgement <span class="hl">into a cheap classifier</span></h2>
+  <div class="body">
+    <svg viewBox="0 0 1160 250" role="img" aria-label="Distillation as a pipeline. Unlabelled tickets go to a larger teacher model, with a long prompt, which labels them. A person spot-checks a sample of the labels and sends corrections back to the teacher's prompt. The checked labels become a supervised tuning dataset for a smaller student model, such as a Flash-Lite tier model. The student is then scored on a holdout that people labelled, not on the teacher's labels, and its cost and latency are compared with the teacher's.">
+      <g id="s15"></g>
+    </svg>
+    <div class="callout warn mt14"><span class="big">!</span><div><b>Common trap:</b> scoring the student against the teacher's labels. It can only match the teacher, and you cannot see where both are wrong. Spot-check a sample by hand, and score on a holdout that people labelled.</div></div>
+  </div>
+  <aside class="notes">Stretch. Distillation answers a different question from the rest of the module: the big model is already good enough, but too slow or too costly at your volume. So let the big model label a large pile of unlabelled tickets, check a sample by hand, and use those labels as the tuning dataset for a smaller student, for example a Flash-Lite model, which is on Vertex's supported list for supervised tuning. The mechanics are exactly the dataset pipeline and the tuning job you already know; what is new is where the labels come from, and the risk that comes with it. The student inherits the teacher's mistakes, and if you score it against the teacher you will never see them, so the holdout stays human-labelled, as in Module 10. The google-genai SDK also has a distillation tuning method with a teacher-model field; we did not find it described in the public tuning docs, so the lab treats distillation as supervised tuning on teacher outputs. Question: how many labels would you spot-check by hand before trusting a teacher?</aside>
+</section>
+
+<!-- ===================== 16. HANDS-ON ===================== -->
+<section class="slide" data-title="Hands-on">
+  <div class="kicker">Hands-on · Tune and prove a ticket classifier</div>
+  <h2>Build the data, launch the job, <span class="hl">prove it against the baseline</span></h2>
+  <div class="body">
+    <div style="display:grid;grid-template-columns:480px 1fr;gap:20px">
+      <svg viewBox="0 0 480 316" role="img" aria-label="Lab environment. On your lab VM, a notebook builds the dataset, scores tickets and writes the report; it holds the synthetic tickets and the holdout. The notebook uploads train and validation JSONL to Cloud Storage, which feeds a managed tuning job in the us region. The notebook also calls three models on the same holdout: the pre-tuned reference endpoint the instructor provides, the prompted baseline on the course's AGENT_MODEL, and, when the job ends, your own tuned endpoint, shown dashed. All three results feed a comparison report with accuracy, per-category recall, latency and cost per 1,000 tickets.">
+        <g id="labenv"></g>
+      </svg>
+      <div class="term xs"><div class="bar"><i></i><i></i><i></i></div><span class="c"># planned from the outline's lab; labs/module-07 is the runtime companion</span>
+<span class="c"># 1 · dataset: scrub, split by time, validate the JSONL, upload it</span>
+<span class="c"># 2 · launch the job (Gemini 3 tuning runs in us or eu)</span>
+job = client.tunings.<span class="a">tune</span>(base_model=<span class="p">"gemini-3.5-flash"</span>,
+    training_dataset=types.<span class="a">TuningDataset</span>(gcs_uri=TRAIN_URI), config=cfg)
+
+<span class="c"># 3 · while it runs: reference endpoint vs prompted baseline, one holdout</span>
+<span class="h">for</span> ticket <span class="h">in</span> holdout:
+    tuned    = classify(ticket.text, model=REFERENCE_ENDPOINT)
+    prompted = classify_prompted(ticket.text, model=AGENT_MODEL)
+
+<span class="c"># 4 · when the job ends: state, checkpoints, your endpoint, the report</span>
+job = client.tunings.<span class="a">get</span>(name=job.name)
+<span class="h">print</span>(job.state, job.tuned_model.endpoint)</div>
+    </div>
+    <div class="labs l4">
+      <div class="card"><span class="n">01</span><div><h3>Build the dataset</h3><p>Export, scrub, split by time, check leaks and coverage; validate the JSONL.</p></div></div>
+      <div class="card"><span class="n">02</span><div><h3>Launch the job</h3><p>Defaults first, in <code>us</code> or <code>eu</code>; note the job name and watch the state.</p></div></div>
+      <div class="card"><span class="n">03</span><div><h3>Reference vs baseline</h3><p>While it runs: accuracy, per-category recall, latency, cost per 1,000.</p></div></div>
+      <div class="card"><span class="n">04</span><div><h3>Curves and report</h3><p>Read your loss curves, try your endpoint, write the comparison report.</p></div></div>
+    </div>
+  </div>
+  <aside class="notes">The lab is the outline's single lab, split into four parts; labs/module-07 is not generated yet, so the terminal shows only the calls the outline's lab implies, with placeholder names, and the labs become the runtime companion when they exist. Part one builds and checks the dataset from historical tickets. Part two launches the supervised tuning job. A caution on capacity: the default quota allows at least one concurrent tuning job, and it is global across regions and models, so teams sharing a project cannot all tune at once. That is the reason for part three: while your job runs, you evaluate a pre-tuned reference model, provided by the instructor, against the prompted baseline on accuracy, latency and cost per 1,000 tickets, so everyone finishes with a measurement even if their own job is queued. Part four reads your curves, tries your endpoint if it has finished, and writes the comparison report. If pacing slips, keep part three: the measurement is the point. The Solution Build gets the tuning dataset and job and a tuned ticket classifier with its comparison report; Module 08 uses the endpoint.</aside>
+</section>
+
+<!-- ===================== 17. RECAP ===================== -->
+<section class="slide" data-title="Recap">
+  <div class="kicker">Wrap-up</div>
+  <h2>Key takeaways, and a quick self-check</h2>
+  <div class="body recap">
+    <div class="take">
+      <div class="card"><h3><i>01</i>Retrieve facts, tune behaviour</h3><p>Prompting and RAG change what the model reads. Tuning changes format, labels and rare-class behaviour.</p></div>
+      <div class="card"><h3><i>02</i>A small adapter on a frozen base</h3><p>LoRA trains about 0.4% of a layer's weights at rank 8; Vertex's adapter size sets the capacity.</p></div>
+      <div class="card"><h3><i>03</i>The dataset is the model</h3><p>One ticket in, one house-format answer out. Scrub PII, split by time, strip leaks, check coverage.</p></div>
+      <div class="card"><h3><i>04</i>Defaults first, then the curves</h3><p>Run once as is. If validation loss turns up, take an earlier checkpoint, not a rerun.</p></div>
+      <div class="card"><h3><i>05</i>Score the tail</h3><p>Same holdout for both models: accuracy, per-category recall, format validity, latency, cost per 1,000.</p></div>
+      <div class="card"><h3><i>06</i>Release it like code</h3><p>A version, a pointer and a rollback. No response schema; validate the format in code.</p></div>
+    </div>
+    <div>
+      <div class="quiz">
+        <div class="q"><span class="hint">click to reveal</span>A tuned model scores 99% on your holdout. What do you check first?<div class="a">Leakage: recurring tickets and routing footers shared with the training data, and whether the holdout is a later time window.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>Validation loss rises after epoch 2 while training loss keeps falling. What now?<div class="a">It is overfitting. Make the epoch-2 checkpoint the default, or run fewer epochs, a lower multiplier or more data.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>Staff ask about last week's policy change. Tune, or retrieve?<div class="a">Retrieve (Module 03). Tuning changes behaviour, and tuned weights go stale as facts change.</div></div>
+        <div class="q"><span class="hint">click to reveal</span>The tuned classifier is 85% accurate. Can you ship it?<div class="a">Not yet. Missing all 20 rare categories still reads 85% accuracy but only 52% mean per-category recall. Check the tail.</div></div>
+      </div>
+      <div class="next"><div><div style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;opacity:.85">Next up</div><b>Module 08: Specialist agents</b></div><span style="font-size:26px">→</span></div>
+    </div>
+  </div>
+  <aside class="notes">Run the four questions as a quick poll and reveal after each show of hands. If question 1 splits the room, go back to the leakage slide; if question 4 does, go back to the scorecard. Then hand over to the lab: everyone should finish with a measured comparison, not an impression. Next up is Module 08, specialist agents: the single Service Desk Agent with dozens of tools is split into Change-Risk, Diagnostics and Knowledge specialists, each with a scoped MCP toolset and the right model for its job, which is where today's tuned endpoint goes, but only where the task matches what you tuned it for. You will measure routing accuracy and task success against the generalist, the same habit you practised today.</aside>
+</section>
+</div></div>
+
+<div class="notes-panel" id="notesPanel"><h4>Speaker notes</h4><div id="notesText"></div></div>
+<div class="controls">
+  <button id="prev" aria-label="Previous slide">←</button>
+  <button id="counter" aria-label="Slide number" disabled style="cursor:default"></button>
+  <button id="next" aria-label="Next slide">→</button>
+  <button id="notesBtn" title="Speaker notes (N)">Notes</button>
+  <button id="themeBtn" title="Toggle theme (T)">Theme</button>
+  <button id="fsBtn" title="Fullscreen (F)">⛶</button>
+</div>
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const txt = (parent, x, y, s, cls, lh = 14) => {
+    const lines = String(s).split("\n");
+    const t = el("text", { x, y: y - ((lines.length - 1) * lh) / 2, class: cls }, parent);
+    lines.forEach((l, i) => el("tspan", { x, dy: i ? lh : 0 }, t, l));
+    return t;
+  };
+  const dot = (parent, cls, path, dur, begin = 0, r = 7) => {
+    const c = el("circle", { r, class: cls }, parent);
+    el("animateMotion", { dur: dur + "s", begin: begin + "s", repeatCount: "indefinite", path }, c);
+    return c;
+  };
+  // A dot that travels a path only between fractions t0..t1 of a shared cycle
+  const seqDot = (parent, cls, path, dur, t0, t1, r = 7) => {
+    const c = el("circle", { r, class: cls, opacity: 0 }, parent);
+    el("animateMotion", { dur: dur + "s", repeatCount: "indefinite", keyPoints: "0;0;1;1", keyTimes: `0;${t0};${t1};1`, calcMode: "linear", path }, c);
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t0};${t1}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, c);
+    return c;
+  };
+  // Show a node from fraction t of the cycle until near the end
+  const appear = (node, t, dur = 8, until = 0.94) =>
+    el("animate", { attributeName: "opacity", values: "0;1;0", keyTimes: `0;${t};${until}`, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  // Show a node only during one phase of a multi-phase cycle
+  const phase = (node, i, n, dur) => {
+    const vals = Array.from({ length: n }, (_, k) => (k === i ? 1 : 0)).join(";");
+    const kt = Array.from({ length: n }, (_, k) => (k / n).toFixed(4)).join(";");
+    el("animate", { attributeName: "opacity", values: vals, keyTimes: kt, dur: dur + "s", calcMode: "discrete", repeatCount: "indefinite" }, node);
+  };
+
+
+  const R = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 10, class: cls }, p);
+  const T = (p, x, y, s, cls) => el("text", { x, y, class: cls || "t" }, p, s);
+  // Show a node only between fractions a..b of the cycle
+  const win = (node, a, b, dur) => appear(node, a, dur, b);
+  // A box with a bold title and a muted second line, left-aligned or centred
+  const card = (p, x, y, w, h, cls, a, b, mid) => {
+    R(p, x, y, w, h, cls);
+    const tx = mid ? x + w / 2 : x + 14, c = mid ? " mid" : "";
+    T(p, tx, y + h / 2 - (b ? 3 : -5), a, "t" + c);
+    if (b) T(p, tx, y + h / 2 + 15, b, "m" + c);
+  };
+  const sty = (n, s) => { n.setAttribute("style", s); return n; };
+  const head = (p, x, y, s, c = "") => sty(T(p, x, y, s, "m" + c), "font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:11.5px");
+  const cross = (p, x, y) => sty(T(p, x, y, "✕", "t mid bad-t"), "font-size:22px;font-weight:800");
+
+  const badge = (p, x, y, n, cls) => {
+    el("circle", { cx: x, cy: y, r: 13, class: cls }, p);
+    return sty(T(p, x, y + 5, n, "t mid"), "font-size:13px;font-weight:800");
+  };
+  const line = (p, d, cls) => el("path", { d, class: cls }, p);
+
+  const bad = n => sty(n, "fill:var(--bad)");
+  const cells = (p, x, y, n, w, h, gap, clsAt) => {
+    for (let i = 0; i < n; i++) R(p, x + i * (w + gap), y, w, h, clsAt(i)).setAttribute("rx", 3);
+  };
+
+  // A small box with a centred label (mono when asked)
+  const nb = (p, x, y, w, h, cls, label, mono, fs) => {
+    R(p, x, y, w, h, cls);
+    const f = fs || (mono ? 12 : 13);
+    return sty(T(p, x + w / 2, y + h / 2 + f * 0.35, label, mono ? "t mid mono" : "t mid"), `font-size:${f}px`);
+  };
+  const frameRect = (p, x, y, w, h, cls) => el("rect", { x, y, width: w, height: h, rx: 12, class: cls }, p);
+  // A compact chip with a centred label
+  const chip = (p, x, y, w, h, cls, label, fs = 11.5, mono) => {
+    R(p, x, y, w, h, cls).setAttribute("rx", 6);
+    return sty(T(p, x + w / 2, y + h / 2 + fs * 0.36, label, "t mid" + (mono ? " mono" : "")), `font-size:${fs}px;font-weight:600`);
+  };
+  const small = (p, x, y, s, cls = "m", fs = 12) => sty(T(p, x, y, s, cls), `font-size:${fs}px`);
+  const mono = (p, x, y, s, fs = 12, cls = "t mono") => sty(T(p, x, y, s, cls), `font-size:${fs}px;font-weight:500;white-space:pre`);
+  // A chip that is shown only between fractions a..b of a cycle (a highlight or a state change)
+  const flash = (p, x, y, w, h, cls, label, a, b, D, fs = 11, monoText) => {
+    const g = el("g", {}, p);
+    chip(g, x, y, w, h, cls, label, fs, monoText);
+    win(g, a, b, D);
+    return g;
+  };
+  // A caption line that changes with the phase of a cycle
+  const caption = (p, x, y, s, cls, a, b, D, fs = 11) => {
+    const g = el("g", {}, p);
+    mono(g, x, y, s, fs, cls);
+    win(g, a, b, D);
+    return g;
+  };
+
+
+  /* ---- Slide 1: title animation — tickets through a frozen base with an adapter ---- */
+  const ta = document.getElementById("title-anim");
+  const DT = 9;
+  const TK = [ ["INC-3107", "MFA push, new phone", "access.mfa_reset"], ["INC-3112", "disk 91% on node-7", "infra.disk_full"], ["INC-3120", "roll back last release", "deploy.rollback_request"]];
+  R(ta, 190, 6, 190, 250, "box2");
+  T(ta, 285, 34, "Gemini 3.5 Flash", "t mid");
+  small(ta, 285, 52, "frozen weights", "m mid", 12);
+  for (let r = 0; r < 6; r++) cells(ta, 207, 66 + r * 18, 8, 16, 13, 4, () => "kx");
+  R(ta, 214, 186, 142, 46, "hub");
+  sty(T(ta, 285, 206, "adapter", "t mid"), "font-size:14px");
+  small(ta, 285, 223, "the part that trained", "m mid", 11);
+  TK.forEach(([a, b, lab], i) => {
+    const cy = 50 + i * 84, t = .02 + i * .31;
+    card(ta, 0, cy - 30, 150, 60, "k0", a, b, false);
+    line(ta, `M150,${cy} L190,${cy < 134 ? 100 : cy > 134 ? 168 : 134}`, "ln arrow");
+    line(ta, `M380,${cy < 134 ? 100 : cy > 134 ? 168 : 134} L420,${cy}`, "ln arrow");
+    const g = el("g", {}, ta);
+    chip(g, 420, cy - 17, 160, 34, "k2", lab, 10, true);
+    appear(g, t + .2, DT, .97);
+    seqDot(ta, "d0", `M150,${cy} L190,${cy < 134 ? 100 : cy > 134 ? 168 : 134}`, DT, t, t + .08, 5);
+    seqDot(ta, "d2", `M380,${cy < 134 ? 100 : cy > 134 ? 168 : 134} L420,${cy}`, DT, t + .13, t + .2, 5);
+    const rg = el("g", {}, ta);
+    R(rg, 210, 182, 150, 54, "ring");
+    win(rg, t + .08, t + .14, DT);
+  });
+  head(ta, 0, 290, "input tokens per ticket · synthetic set");
+  R(ta, 0, 300, 440, 24, "lag").setAttribute("rx", 5);
+  small(ta, 10, 316, "prompted baseline · ≈ 1,900", "t", 12.5);
+  R(ta, 0, 332, 10, 24, "cons").setAttribute("rx", 3);
+  small(ta, 20, 349, "tuned · ≈ 40: a one-line instruction and the ticket", "t", 12.5);
+  small(ta, 0, 376, "42 definitions and 24 examples move from every prompt into the weights", "m", 11.5);
+
+  /* ---- Slide 2: agenda stops ---- */
+  const stops = [
+    ["When to tune", "prompt · RAG · tune"], ["LoRA & SFT", "adapters on Vertex"], ["The dataset", "JSONL · splits · PII"],
+    ["The job", "dials · loss curves"], ["Evaluate", "vs the baseline"], ["Serve", "endpoint · versions"],
+    ["Stretch", "QLoRA · distillation"], ["Hands-on", "1 lab · 4 parts"]
+  ];
+  const sg = document.getElementById("stops");
+  const step = 1038 / (stops.length - 1);
+  stops.forEach(([a, b], i) => {
+    const x = 60 + i * step, up = i % 2 === 0, last = i === stops.length - 1;
+    el("circle", { cx: x, cy: 125, r: 18, style: `fill:${last ? "var(--p2)" : "var(--slide)"};stroke:${last ? "var(--p2)" : "var(--accent)"};stroke-width:4` }, sg);
+    T(sg, x, 131, last ? "▶" : String(i + 1), "t mid");
+    sg.lastChild.setAttribute("style", `fill:${last ? "#fff" : "var(--accent)"};font-size:15px`);
+    T(sg, x, up ? 68 : 182, a, "t mid");
+    T(sg, x, up ? 86 : 200, b, "m mid");
+  });
+
+  /* ---- Slide 3: four levers on one model call ---- */
+  const s3 = document.getElementById("s3");
+  const D3 = 12;
+  frameRect(s3, 0, 0, 800, 250, "frame-m");
+  head(s3, 16, 22, "One model call");
+  R(s3, 20, 34, 320, 200, "box2");
+  small(s3, 34, 54, "context window · read on every call", "m", 11.5);
+  chip(s3, 66, 66, 262, 40, "k3", "instructions + examples", 12.5);
+  chip(s3, 66, 114, 262, 40, "k4", "retrieved facts", 12.5);
+  chip(s3, 66, 162, 262, 40, "k0", "the ticket text", 12.5);
+  badge(s3, 44, 86, "1", "k3"); badge(s3, 44, 134, "2", "k4");
+  R(s3, 410, 34, 200, 200, "box2");
+  T(s3, 510, 60, "Gemini 3.5 Flash", "t mid");
+  small(s3, 510, 78, "frozen weights", "m mid", 12);
+  for (let r = 0; r < 4; r++) cells(s3, 431, 90 + r * 15, 9, 14, 11, 4, () => "kx");
+  R(s3, 430, 166, 160, 52, "hub");
+  sty(T(s3, 520, 190, "adapter", "t mid"), "font-size:13.5px");
+  small(s3, 520, 207, "trained on examples", "m mid", 11);
+  badge(s3, 450, 192, "3", "k1");
+  line(s3, "M340,134 L410,134", "ln arrow");
+  line(s3, "M610,134 L660,134", "ln arrow");
+  chip(s3, 660, 114, 130, 40, "k2", "category · queue", 11.5);
+  seqDot(s3, "d3", "M340,134 L410,134 L410,134", D3, .02, .12, 5);
+  seqDot(s3, "d2", "M610,134 L660,134", D3, .14, .22, 5);
+  frameRect(s3, 830, 0, 330, 250, "frame");
+  head(s3, 870, 22, "distillation");
+  badge(s3, 848, 18, "4", "k5");
+  card(s3, 850, 44, 140, 58, "k3", "Larger teacher", "labels the tickets", false);
+  card(s3, 1000, 150, 140, 58, "k1", "Smaller student", "tuned on the labels", false);
+  line(s3, "M990,73 L1070,73 L1070,150", "ln arrow");
+  small(s3, 1060, 122, "outputs become", "m end", 11.5); small(s3, 1060, 138, "the training data", "m end", 11.5);
+  seqDot(s3, "d3", "M990,73 L1070,73 L1070,150", D3, .76, .92, 5);
+  [ [52, 62, 284, 48, 0], [52, 110, 284, 48, 1], [424, 160, 172, 64, 2], [840, 34, 310, 182, 3] ].forEach(([x, y, w, h, i]) => {
+    const g = el("g", {}, s3);
+    R(g, x, y, w, h, "ring");
+    win(g, i / 4 + .01, (i + 1) / 4, D3);
+  });
+
+  /* ---- Slide 4: the long tail, and what each prompted call carries ---- */
+  const s4 = document.getElementById("s4");
+  const D4 = 10;
+  const FREQ = [624, 285, 191, 163, 102, 90, 78, 74, 63, 49, 48, 47, 41, 33, 32, 31, 29, 28, 26, 26, 25, 24, 22, 19, 18, 18, 16, 16, 16, 15, 15, 15, 15, 14, 14, 12, 12, 12, 9, 8, 7, 5];
+  head(s4, 0, 14, "training tickets per category · 42 categories · synthetic");
+  const BASE4 = 170, SC4 = .55, CLIP4 = 108;
+  FREQ.forEach((n, i) => {
+    const h = Math.min(n * SC4, CLIP4), x = i * 13.25;
+    R(s4, x, BASE4 - h, 10, h, i >= 22 ? "lag" : "k0").setAttribute("rx", 2);
+    if (n * SC4 > CLIP4) line(s4, `M${x - 1},${BASE4 - h + 14} L${x + 11},${BASE4 - h + 9}`, "ln");
+  });
+  small(s4, 46, 74, "624 and 285 tickets: bars clipped", "m", 11);
+  line(s4, `M0,${BASE4} L560,${BASE4}`, "ln");
+  small(s4, 553, 106, "the 20 rarest categories:", "m end warn-t", 11.5);
+  small(s4, 553, 122, "5 to 22 examples each, 12% of tickets", "m end warn-t", 11.5);
+  small(s4, 553, 138, "the prompted model drifts here", "t end", 12);
+  const tail4 = el("g", {}, s4);
+  R(tail4, 22 * 13.25 - 4, 146, 20 * 13.25 + 2, 30, "ring");
+  win(tail4, .02, .5, D4);
+  head(s4, 0, 228, "one prompted call · ≈ 1,900 input tokens");
+  const K4 = 520 / 1876;
+  [ [42, "box2"], [736, "lag"], [1072, "lag"], [26, "box2"] ].reduce((x, [n, c]) => { R(s4, x, 240, n * K4, 32, c).setAttribute("rx", 3); return x + n * K4; }, 0);
+  small(s4, 12 + 736 * K4 / 2, 261, "42 definitions · 736", "t mid", 12);
+  small(s4, 42 * K4 + 736 * K4 + 1072 * K4 / 2, 261, "24 examples · 1,072", "t mid", 12);
+  small(s4, 0, 292, "instructions 42", "m", 11);
+  small(s4, 520, 292, "ticket 26", "m end", 11);
+  const cost4 = el("g", {}, s4);
+  R(cost4, 42 * K4 - 3, 236, (736 + 1072) * K4 + 6, 40, "ring");
+  win(cost4, .52, .97, D4);
+  R(s4, 0, 322, 40 * K4, 32, "cons").setAttribute("rx", 3);
+  small(s4, 28, 343, "one tuned call · ≈ 40 tokens: instruction + ticket", "t", 12.5);
+  small(s4, 0, 384, "tokens ≈ characters ÷ 4 · the tuned model learned the definitions and examples", "m", 11.5);
+
+  /* ---- Slide 5: LoRA on one layer ---- */
+  const s5 = document.getElementById("s5");
+  const D5 = 7;
+  nb(s5, 0, 156, 50, 40, "k0", "x", true, 14);
+  R(s5, 130, 36, 230, 138, "box2");
+  T(s5, 245, 70, "W0 · frozen", "t mid");
+  small(s5, 245, 94, "4,096 × 4,096", "m mid mono", 12);
+  small(s5, 245, 116, "16,777,216 weights", "m mid mono", 12);
+  chip(s5, 190, 130, 110, 28, "cons", "no update", 11.5);
+  nb(s5, 130, 226, 100, 44, "k1", "A · 8 × 4,096", true, 11);
+  nb(s5, 270, 226, 100, 44, "k1", "B · 4,096 × 8", true, 11);
+  line(s5, "M230,248 L270,248", "ln arrow");
+  small(s5, 250, 212, "r = 8", "m mid mono", 11);
+  el("circle", { cx: 440, cy: 152, r: 16, class: "hub" }, s5);
+  sty(T(s5, 440, 159, "+", "t mid"), "font-size:22px;font-weight:700");
+  nb(s5, 500, 132, 60, 40, "k2", "h", true, 14);
+  line(s5, "M50,176 L90,176 L90,105 L130,105", "ln arrow");
+  line(s5, "M50,176 L90,176 L90,248 L130,248", "ln arrow");
+  line(s5, "M360,105 L440,105 L440,136", "ln arrow");
+  line(s5, "M370,248 L440,248 L440,168", "ln arrow");
+  line(s5, "M456,152 L500,152", "ln arrow");
+  seqDot(s5, "d3", "M50,176 L90,176 L90,105 L130,105 L360,105 L440,105 L440,136", D5, .02, .5, 6);
+  seqDot(s5, "d1", "M50,176 L90,176 L90,248 L130,248 L230,248 L270,248 L370,248 L440,248 L440,168", D5, .02, .5, 6);
+  seqDot(s5, "d2", "M456,152 L500,152", D5, .52, .62, 5);
+  small(s5, 250, 296, "trained: 2 × 4,096 × 8 = 65,536 weights · 0.39% of the layer", "t mid", 12);
+  mono(s5, 280, 334, "h = W0·x + B·(A·x)", 14, "t mono mid");
+  small(s5, 0, 382, "Vertex adapter size", "m", 12);
+  [1, 2, 4, 8, 16].forEach((n, i) => chip(s5, 170 + i * 56, 364, 46, 28, "k1", String(n), 12));
+  const adp = el("g", {}, s5);
+  R(adp, 124, 220, 252, 56, "ring");
+  win(adp, .02, .6, D5);
+
+  /* ---- Slide 6: the managed supervised-tuning flow ---- */
+  const s6 = document.getElementById("s6");
+  const D6 = 11;
+  card(s6, 0, 4, 330, 46, "k3", "Your lab VM", "train.jsonl · validation.jsonl", false);
+  card(s6, 0, 80, 330, 46, "box2", "Cloud Storage", "gs://YOUR_BUCKET/tickets/", false);
+  frameRect(s6, 0, 156, 560, 108, "frame");
+  head(s6, 14, 176, "managed tuning job");
+  card(s6, 14, 188, 200, 62, "k1", "gemini-3.5-flash", "frozen base + new adapter", false);
+  chip(s6, 230, 190, 150, 26, "cons", "train and eval loss", 11.5);
+  chip(s6, 230, 222, 150, 26, "k1", "checkpoints", 11.5);
+  R(s6, 398, 188, 148, 62, "lag");
+  sty(T(s6, 472, 214, "us or eu", "t mid mono"), "font-size:14px");
+  small(s6, 472, 234, "not global (Gemini 3)", "m mid warn-t", 11);
+  card(s6, 0, 292, 330, 46, "k2", "Model Registry", "ticket-classifier-v1 @1 · checkpoints", false);
+  card(s6, 0, 362, 330, 46, "k4", "Endpoint", "serves the default checkpoint", false);
+  [ [50, 80], [126, 156], [264, 292], [338, 362]].forEach(([a, b], i) => {
+    line(s6, `M165,${a} L165,${b}`, "ln arrow");
+    seqDot(s6, "d3", `M165,${a} L165,${b}`, D6, i * .22 + .02, i * .22 + .14, 5);
+  });
+  small(s6, 350, 30, "you split and scrub it", "m", 11.5);
+  small(s6, 350, 106, "the job reads it from here", "m", 11.5);
+  small(s6, 350, 318, "version 1; later ones land here", "m", 11.5);
+  small(s6, 350, 388, "your agent calls this", "m", 11.5);
+
+  /* ---- Slide 7: one ticket becomes one JSONL line ---- */
+  const s7 = document.getElementById("s7");
+  const D7 = 9;
+  chip(s7, 0, 2, 140, 26, "ghost", "your instruction", 11.5);
+  R(s7, 0, 44, 170, 266, "k0");
+  head(s7, 12, 64, "closed ticket");
+  [ ["id", "INC-3107", 88, "dropped"], ["opened", "2026-03-14", 124, "split only"] ].forEach(([l, v, y, tag]) => {
+    small(s7, 12, y, l, "m", 11); mono(s7, 12, y + 16, v, 11, "t mono"); small(s7, 108, y + 16, tag, "m", 10.5);
+  });
+  small(s7, 12, 160, "text", "m", 11);
+  ["MFA push not arriving", "after phone swap.", "Blocking my work."].forEach((s, i) => mono(s7, 12, 176 + i * 14, s, 10.5, "t mono"));
+  small(s7, 12, 232, "category", "m", 11); mono(s7, 12, 248, "access.mfa_reset", 11, "t mono");
+  small(s7, 12, 272, "queue", "m", 11); mono(s7, 12, 288, "identity-ops", 11, "t mono");
+  R(s7, 210, 14, 350, 98, "box2");
+  mono(s7, 224, 36, "systemInstruction", 12, "t mono");
+  mono(s7, 224, 58, "Classify the ticket. Reply with", 10.5, "m mono");
+  mono(s7, 224, 73, "JSON: category and queue.", 10.5, "m mono");
+  small(s7, 224, 98, "the same words when you serve it", "m warn-t", 11);
+  R(s7, 210, 128, 350, 98, "k0");
+  mono(s7, 224, 150, "contents[0] · role: \"user\"", 12, "t mono");
+  mono(s7, 224, 172, "MFA push not arriving after phone", 10.5, "t mono");
+  mono(s7, 224, 187, "swap. Blocking my work.", 10.5, "t mono");
+  small(s7, 224, 212, "the scrubbed ticket text", "m", 11);
+  R(s7, 210, 242, 350, 98, "k2");
+  mono(s7, 224, 264, "contents[1] · role: \"model\"", 12, "t mono");
+  mono(s7, 224, 286, "{\"category\": \"access.mfa_reset\",", 10.5, "t mono");
+  mono(s7, 224, 301, " \"queue\": \"identity-ops\"}", 10.5, "t mono");
+  small(s7, 224, 326, "the house format", "m", 11);
+  line(s7, "M140,15 L210,40", "ln-soft arrow");
+  line(s7, "M170,186 L210,178", "ln arrow");
+  line(s7, "M170,268 L210,290", "ln arrow");
+  chip(s7, 210, 362, 350, 30, "cons", "one ticket = one line of the file", 12);
+  seqDot(s7, "d0", "M170,186 L210,178", D7, .02, .12, 5);
+  seqDot(s7, "d2", "M170,268 L210,290", D7, .38, .48, 5);
+  [ [206, 10, 358, 106], [206, 124, 358, 106], [206, 238, 358, 106] ].forEach(([x, y, w, h], i) => {
+    const g = el("g", {}, s7);
+    R(g, x, y, w, h, "ring");
+    win(g, i / 3 + .01, (i + 1) / 3, D7);
+  });
+
+  /* ---- Slide 8: the pipeline's eight gates ---- */
+  const s8 = document.getElementById("s8");
+  const D8 = 14;
+  const G8 = [ ["Export closed tickets, Jan–Nov", "3,027"], ["Keep labelled tickets only", "2,900"], ["Strip label leaks (routing footers)", "156 fixed"],
+    ["Scrub PII: email, phone, employee ID", "351 tickets"], ["Split by time: Jan–Sep · Oct · Nov", "2,452 · 285 · 163"],
+    ["Drop holdout look-alikes, then duplicates", "−31 · −41"], ["Coverage: categories under 10 examples", "4"], ["Write JSONL, validate every line", "2,387 · 278 · 163"] ];
+  G8.forEach(([lab, n], i) => {
+    const y = i * 51;
+    R(s8, 0, y + 2, 560, 44, "box");
+    badge(s8, 26, y + 24, String(i + 1), i === 7 ? "k2" : "k3");
+    sty(T(s8, 54, y + 29, lab, "t"), "font-size:13px");
+    chip(s8, 384, y + 9, 168, 30, i === 7 ? "cons" : "box2", n, 12.5);
+    const g = el("g", {}, s8);
+    R(g, -3, y - 1, 566, 50, "ring");
+    win(g, i / 8 + .005, (i + 1) / 8, D8);
+  });
+
+  /* ---- Slide 9: where data leaks ---- */
+  const s9 = document.getElementById("s9");
+  const D9 = 12;
+  const X9 = m => m * (1160 / 11);
+  head(s9, 0, 14, "2026 · closed tickets by month");
+  R(s9, X9(0), 26, X9(9) - X9(0), 40, "cons");
+  sty(T(s9, (X9(0) + X9(9)) / 2, 51, "training · January to September", "t mid"), "font-size:13px");
+  R(s9, X9(9) + 4, 26, X9(10) - X9(9) - 8, 40, "lag");
+  sty(T(s9, (X9(9) + X9(10)) / 2, 51, "validation", "t mid"), "font-size:12px");
+  R(s9, X9(10) + 4, 26, X9(11) - X9(10) - 4, 40, "k3");
+  sty(T(s9, (X9(10) + X9(11)) / 2 + 2, 51, "holdout", "t mid"), "font-size:12px");
+  ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"].forEach((m, i) => small(s9, X9(i + .5), 84, m, "m mid", 11));
+  small(s9, 0, 114, "one recurring alert, re-filed every month: “Disk above 90% on a node”", "m", 12);
+  for (let m = 0; m <= 10; m++) el("circle", { cx: X9(m + .5), cy: 134, r: m === 8 || m === 10 ? 8 : 6, class: "k0" }, s9);
+  line(s9, `M${X9(8.5)},146 Q${X9(9.5)},196 ${X9(10.5)},146`, "ln-bad");
+  small(s9, X9(9.5) + 20, 200, "same text on both sides", "m mid bad-t", 11.5);
+  chip(s9, 0, 216, 420, 30, "lag", "Disk above 90% on a node. [auto-routed: infra.disk_full]", 10.5, true);
+  line(s9, "M420,231 L450,231", "ln-bad arrow");
+  chip(s9, 450, 216, 200, 30, "badbox", "the answer is in the input", 11.5);
+  chip(s9, 700, 216, 220, 30, "lag", "Call me on +44 7700 900123", 10.5, true);
+  line(s9, "M920,231 L950,231", "ln arrow");
+  chip(s9, 950, 216, 210, 30, "cons", "Call me on <phone>", 10.5, true);
+  [ [-6, 20, 1172, 52], [X9(8) - 4, 100, X9(10.5) - X9(8) + 18, 104], [-6, 210, 664, 42], [694, 210, 472, 42] ].forEach(([x, y, w, h], i) => {
+    const g = el("g", {}, s9);
+    R(g, x, y, w, h, "ring");
+    win(g, i / 4 + .01, (i + 1) / 4, D9);
+  });
+
+  /* ---- Slide 10: the three dials ---- */
+  const s10 = document.getElementById("s10");
+  const D10 = 9;
+  [0, 400, 800].forEach(x => frameRect(s10, x, 0, 360, 236, "frame-m"));
+  head(s10, 16, 22, "epoch_count · passes over the data");
+  el("circle", { cx: 180, cy: 118, r: 66, class: "ln-soft" }, s10);
+  nb(s10, 130, 98, 100, 40, "k0", "2,387 tickets", false, 12);
+  const lap = "A66,66 0 1,1 114,118 A66,66 0 1,1 246,118 ";
+  dot(s10, "d3", "M246,118 " + lap + lap + lap, D10, 0, 6);
+  small(s10, 180, 222, "billed tokens = dataset tokens × epochs", "m mid", 11);
+  small(s10, 180, 50, "3 laps", "m mid", 11);
+  head(s10, 416, 22, "adapter_size · capacity");
+  [1, 2, 4, 8, 16].forEach((n, i) => {
+    const h = n * 6, x = 442 + i * 56;
+    R(s10, x, 176 - h, 44, h, "k1").setAttribute("rx", 4);
+    small(s10, x + 22, 194, String(n), "t mid", 12.5);
+    const g = el("g", {}, s10);
+    R(g, x - 4, 172 - h, 52, h + 8, "ring");
+    win(g, i / 5 + .01, (i + 1) / 5, D10);
+  });
+  small(s10, 442, 66, "bigger learns harder tasks,", "m", 11.5);
+  small(s10, 442, 82, "but needs more data and time", "m", 11.5);
+  small(s10, 580, 222, "left unset on the first run", "m mid", 11);
+  head(s10, 816, 22, "learning_rate_multiplier · step size");
+  line(s10, "M830,60 Q980,250 1130,60", "ln");
+  bad(dot(s10, "d3", "M845,78 L1110,70 L880,92 L1090,86 L920,112 L1040,110 L1000,126", D10, 0, 6));
+  dot(s10, "d2", "M845,78 L890,121 L950,151 L980,155", D10, 0, 6);
+  small(s10, 830, 200, "● 1 (default): settles at the bottom", "m ok-t", 11.5);
+  small(s10, 830, 218, "● too high: overshoots from side to side", "m bad-t", 11.5);
+
+  /* ---- Slide 11: loss-curve shapes ---- */
+  const s11 = document.getElementById("s11");
+  const D11 = 12;
+  const smooth = pts => {
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+      d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`;
+    }
+    return d;
+  };
+  const PAN11 = [
+    { t: "Healthy · both fall, then flatten", tr: [1, .55, .38, .30, .26, .24], ev: [1.05, .60, .44, .37, .34, .33], v: ["cons", "keep the job, test the endpoint"] },
+    { t: "Overfitting · validation turns up", tr: [1, .50, .30, .18, .10, .05], ev: [1.05, .58, .46, .52, .66, .82], v: ["lag", "make the epoch-2 checkpoint the default"] },
+    { t: "Underfitting · both stay high", tr: [1, .90, .86, .84, .83, .83], ev: [1.05, .95, .91, .90, .89, .89], v: ["badbox", "check labels, adapter size, multiplier"] }
+  ];
+  PAN11.forEach((p, k) => {
+    const x0 = k * 400, px = e => x0 + 36 + e * 60, py = v => 176 - v * 118;
+    head(s11, x0 + 4, 16, p.t);
+    line(s11, `M${px(0)},${py(1.1)} L${px(0)},${py(0)} L${px(5) + 10},${py(0)}`, "ln-soft");
+    for (let e = 1; e <= 5; e++) small(s11, px(e), 194, String(e), "m mid", 10.5);
+    small(s11, px(0), 194, "epoch", "m", 10.5);
+    el("path", { d: smooth(p.tr.map((v, e) => [px(e), py(v)])), class: "ln-acc" }, s11);
+    el("path", { d: smooth(p.ev.map((v, e) => [px(e), py(v)])), style: "stroke:var(--p1);stroke-width:2.4;fill:none" }, s11);
+    for (let e = 1; e <= 5; e++) el("circle", { cx: px(e), cy: py(p.ev[e]), r: 3.5, class: "d1" }, s11);
+    chip(s11, x0 + 4, 208, 340, 28, p.v[0], p.v[1], 11.5);
+    const g = el("g", {}, s11);
+    R(g, x0 - 4, 0, 356, 244, "ring");
+    win(g, k / 3 + .01, (k + 1) / 3, D11);
+  });
+  const best = el("g", {}, s11);
+  el("circle", { cx: 436 + 120, cy: 176 - .46 * 118, r: 10, class: "ring" }, best);
+  small(best, 556, 176 - .46 * 118 - 16, "pick this one", "t mid", 11.5);
+  win(best, .36, .66, D11);
+  el("path", { d: "M0,250 L30,250", class: "ln-acc" }, s11);
+  mono(s11, 38, 254, "/train_total_loss", 10.5, "m mono");
+  el("path", { d: "M200,250 L230,250", style: "stroke:var(--p1);stroke-width:2.4;fill:none" }, s11);
+  mono(s11, 238, 254, "/eval_total_loss", 10.5, "m mono");
+  small(s11, 1160, 254, "illustrative shapes, not data from a job", "m end", 11);
+
+  /* ---- Slide 12: one classifier, two summaries, and the cost ---- */
+  const s12 = document.getElementById("s12");
+  const D12 = 12;
+  head(s12, 0, 12, "163 holdout tickets · rarest categories last");
+  for (let i = 0; i < 163; i++) R(s12, (i % 41) * 13, 22 + Math.floor(i / 41) * 11, 11, 9, i >= 139 ? "badbox" : "cons").setAttribute("rx", 2);
+  sty(T(s12, 0, 92, "accuracy 85%", "t"), "font-size:17px;font-weight:800");
+  small(s12, 134, 92, "139 of 163 tickets right", "m", 12);
+  head(s12, 0, 120, "the same classifier · 42 categories");
+  for (let i = 0; i < 42; i++) R(s12, (i % 21) * 25, 130 + Math.floor(i / 21) * 18, 23, 14, i >= 22 ? "badbox" : "cons").setAttribute("rx", 3);
+  sty(T(s12, 0, 188, "per-category recall 52%", "t bad-t"), "font-size:17px;font-weight:800");
+  small(s12, 230, 188, "22 of 42 categories right", "m", 12);
+  head(s12, 0, 226, "cost per 1,000 tickets · estimate");
+  const K12 = 400 / 2.95;
+  [ [2.95, "lag", "prompted baseline", "$2.95"], [.19, "cons", "tuned · global endpoint", "$0.19"], [.28, "cons", "tuned · us or eu (1.5×)", "$0.28"] ].forEach(([v, c, lab, val], i) => {
+    const y = 238 + i * 30;
+    R(s12, 0, y, v * K12, 22, c).setAttribute("rx", 4);
+    if (i === 0) { small(s12, 10, y + 16, lab, "t", 12.5); small(s12, v * K12 + 8, y + 16, val, "t", 13); }
+    else small(s12, v * K12 + 8, y + 16, val + " · " + lab, "t", 12.5);
+  });
+  small(s12, 0, 346, "Gemini 3.5 Flash list price: $1.50 in, $9.00 out per 1M tokens", "m", 11.5);
+  small(s12, 0, 362, "≈ 1,900 vs ≈ 40 tokens in, ≈ 14 out per ticket, before thinking tokens", "m", 11.5);
+  small(s12, 0, 378, "thought experiment: every one of the 20 rarest categories missed", "m warn-t", 11.5);
+  [ [-4, 18, 548, 86], [-4, 126, 548, 72], [-4, 232, 548, 98] ].forEach(([x, y, w, h], i) => {
+    const g = el("g", {}, s12);
+    R(g, x, y, w, h, "ring");
+    win(g, i / 3 + .01, (i + 1) / 3, D12);
+  });
+
+  /* ---- Slide 13: a registry, a pointer, a rollback ---- */
+  const s13 = document.getElementById("s13");
+  const D13 = 12;
+  head(s13, 0, 22, "your code");
+  nb(s13, 0, 106, 150, 40, "k3", "TUNED_FLASH", true, 12.5);
+  small(s13, 75, 96, "one configuration value", "m mid", 10.5);
+  line(s13, "M75,176 L75,148", "ln arrow");
+  ["Triage classifier", "Module 08 specialists", "Module 10 evaluation"].forEach((s, i) => chip(s13, 0, 178 + i * 34, 150, 28, "box", s, 11));
+  frameRect(s13, 190, 0, 370, 236, "frame");
+  head(s13, 204, 22, "Model Registry · ticket-classifier-v1");
+  R(s13, 204, 34, 342, 90, "box2");
+  small(s13, 216, 54, "version 1 · the first job", "t", 12.5);
+  ["ckpt 1", "ckpt 2", "ckpt 3 · default"].forEach((s, i) => chip(s13, 216 + i * 108, 68, 102, 28, "k1", s, 11));
+  small(s13, 216, 114, "each checkpoint has its own endpoint", "m", 11);
+  R(s13, 204, 138, 342, 84, "box2");
+  small(s13, 216, 158, "version 2 · continuous tuning", "t", 12.5);
+  chip(s13, 216, 170, 318, 28, "k2", "a new job from version 1 + newer tickets", 11.5);
+  small(s13, 216, 214, "its own default checkpoint and endpoint", "m", 11);
+  line(s13, "M150,126 L204,79", "ln-soft");
+  line(s13, "M150,126 L204,180", "ln-soft");
+  const p1 = el("g", {}, s13), p2 = el("g", {}, s13), p3 = el("g", {}, s13);
+  line(p1, "M150,126 L204,79", "ln-acc arrow"); win(p1, .01, .33, D13);
+  line(p2, "M150,126 L204,180", "ln-acc arrow"); win(p2, .34, .66, D13);
+  line(p3, "M150,126 L204,79", "ln-acc arrow"); win(p3, .67, .99, D13);
+  caption(s13, 204, 256, "1 · the pointer names version 1", "acc", .01, .33, D13, 11.5);
+  caption(s13, 204, 256, "2 · try version 2 behind the pointer", "acc", .34, .66, D13, 11.5);
+  caption(s13, 204, 256, "3 · roll back: the pointer names version 1", "acc", .67, .99, D13, 11.5);
+  seqDot(s13, "d3", "M150,126 L204,79", D13, .02, .1, 5);
+  seqDot(s13, "d3", "M150,126 L204,180", D13, .35, .43, 5);
+  seqDot(s13, "d3", "M150,126 L204,79", D13, .68, .76, 5);
+  chip(s13, 0, 312, 560, 28, "lag", "no response_schema on a tuned model: validate the format in code", 11.5);
+  chip(s13, 0, 346, 560, 28, "cons", "thinking_level MINIMAL: tuned tasks need little thinking", 11.5);
+  chip(s13, 0, 380, 560, 28, "lag", "tuned endpoint: base price on global, 1.5× outside it", 11.5);
+
+  /* ---- Slide 14: the memory ladder, full to LoRA to QLoRA ---- */
+  const s14 = document.getElementById("s14");
+  const D14 = 9;
+  line(s14, "M0,22 L560,22", "ln arrow");
+  small(s14, 280, 14, "memory needed", "m mid", 11.5);
+  R(s14, 0, 40, 150, 150, "lag");
+  sty(T(s14, 75, 110, "gradients +", "t mid"), "font-size:12.5px"); sty(T(s14, 75, 128, "optimiser state", "t mid"), "font-size:12.5px");
+  small(s14, 75, 150, "for every weight", "m mid", 11);
+  R(s14, 0, 190, 150, 100, "box2"); small(s14, 75, 246, "weights · 16-bit", "t mid", 12);
+  R(s14, 205, 164, 150, 26, "k1"); small(s14, 280, 182, "adapter + its state", "t mid", 11);
+  R(s14, 205, 190, 150, 100, "box2"); small(s14, 280, 246, "weights · 16-bit, frozen", "t mid", 12);
+  R(s14, 410, 224, 150, 26, "k1"); small(s14, 485, 242, "adapter + its state", "t mid", 11);
+  R(s14, 410, 250, 150, 40, "box2"); small(s14, 485, 275, "weights · 4-bit, frozen", "t mid", 11.5);
+  [ ["Full fine-tuning", "every weight trains", 0], ["LoRA", "frozen base, small adapter", 205], ["QLoRA", "4-bit frozen base, small adapter", 410] ].forEach(([a, b, x], i) => {
+    sty(T(s14, x + 75, 316, a, "t mid"), "font-size:14.5px");
+    small(s14, x + 75, 334, b, "m mid", 11);
+    const g = el("g", {}, s14);
+    R(g, x - 4, [34, 158, 218][i], 158, [262, 138, 78][i], "ring");
+    win(g, i / 3 + .01, (i + 1) / 3, D14);
+  });
+  small(s14, 280, 366, "schematic, not to scale", "m mid warn-t", 11.5);
+  small(s14, 280, 386, "QLoRA paper (2023): a 65B-parameter model on one 48 GB GPU", "m mid", 11.5);
+
+  /* ---- Slide 15: distillation as a pipeline ---- */
+  const s15 = document.getElementById("s15");
+  const D15 = 12;
+  card(s15, 0, 80, 140, 64, "k0", "Unlabelled", "tickets", false);
+  card(s15, 190, 80, 170, 64, "k3", "Larger teacher", "long prompt, labels", false);
+  card(s15, 410, 80, 130, 64, "box2", "Candidate", "labels", false);
+  card(s15, 590, 80, 150, 64, "k0", "A person checks", "a sample", false);
+  card(s15, 790, 80, 130, 64, "k1", "SFT dataset", "checked labels", false);
+  card(s15, 970, 80, 190, 64, "k1", "Smaller student", "Flash-Lite tier, tuned", false);
+  [ [140, 190], [360, 410], [540, 590], [740, 790], [920, 970]].forEach(([a, b], i) => {
+    line(s15, `M${a},112 L${b},112`, "ln arrow");
+    seqDot(s15, "d3", `M${a},112 L${b},112`, D15, i * .15 + .02, i * .15 + .12, 5);
+  });
+  line(s15, "M665,80 C665,26 275,26 275,80", "ln-soft arrow");
+  small(s15, 470, 20, "corrections go back into the teacher's prompt", "m mid", 11.5);
+  line(s15, "M1065,144 L1065,190", "ln arrow");
+  chip(s15, 860, 190, 300, 38, "cons", "scored on a holdout that people labelled", 12);
+  small(s15, 0, 206, "cost and latency are then compared with the teacher's", "m", 12);
+  small(s15, 0, 226, "the same pipeline gates as the dataset slide apply", "m", 12);
+  [ [70, "no labels needed"], [275, "the model you would"], [475, "cheap to make,"], [665, "by hand, not all"], [855, "same JSONL,"], [1160, "cheaper at volume"] ].forEach(([x, s]) => small(s15, x, 168, s, x > 1100 ? "m end" : "m mid", 11));
+  [ [275, "pay for at volume"], [475, "and noisy"], [665, "of them"], [855, "same checks"] ].forEach(([x, s]) => small(s15, x, 182, s, "m mid", 11));
+  seqDot(s15, "d2", "M1065,144 L1065,190", D15, .78, .9, 5);
+
+  /* ---- Slide 16: lab environment ---- */
+  const le = document.getElementById("labenv");
+  const DL = 9;
+  const lc = (x, y, w, h, cls, a, b) => {
+    R(le, x, y, w, h, cls);
+    sty(T(le, x + 10, y + h / 2 - 1, a, "t"), "font-size:13px");
+    small(le, x + 10, y + h / 2 + 15, b, "m", 11);
+  };
+  frameRect(le, 0, 0, 480, 316, "frame-m");
+  small(le, 12, 18, "your lab VM", "m", 11);
+  lc(12, 28, 130, 52, "k3", "Notebook", "dataset · scorecard");
+  lc(180, 28, 120, 52, "box2", "Cloud Storage", "train · validation");
+  lc(338, 28, 130, 52, "k1", "Tuning job", "managed · us");
+  line(le, "M142,54 L180,54", "ln arrow");
+  line(le, "M300,54 L338,54", "ln arrow");
+  nb(le, 12, 106, 308, 32, "box2", "synthetic tickets + holdout", false, 12);
+  lc(12, 166, 140, 54, "k2", "Reference model", "pre-tuned, provided");
+  lc(170, 166, 150, 54, "k3", "Prompted baseline", "AGENT_MODEL");
+  R(le, 338, 166, 130, 54, "ghost");
+  sty(T(le, 348, 191, "Your endpoint", "t"), "font-size:13px"); small(le, 348, 206, "when the job ends", "m", 11);
+  nb(le, 12, 254, 456, 46, "k2", "comparison report: accuracy · per-category recall · latency · cost per 1,000", false, 12);
+  line(le, "M82,138 L82,166", "ln arrow");
+  line(le, "M245,138 L245,166", "ln arrow");
+  line(le, "M320,122 L360,122 L360,166", "ln-soft arrow");
+  line(le, "M440,80 L440,166", "ln-soft arrow");
+  [82, 245, 400].forEach(x => line(le, `M${x},220 L${x},254`, "ln arrow"));
+  seqDot(le, "d3", "M142,54 L180,54", DL, .02, .1, 5);
+  seqDot(le, "d1", "M300,54 L338,54", DL, .12, .2, 5);
+  seqDot(le, "d3", "M82,138 L82,166", DL, .42, .5, 5);
+  seqDot(le, "d3", "M245,138 L245,166", DL, .42, .5, 5);
+  seqDot(le, "d2", "M82,220 L82,254", DL, .6, .7, 5);
+  seqDot(le, "d2", "M245,220 L245,254", DL, .6, .7, 5);
+
+  /* ---- Quiz ---- */
+  document.querySelectorAll(".q").forEach(q => q.addEventListener("click", () => q.classList.toggle("open")));
+
+  /* ---- Deck navigation ---- */
+  const deck = document.getElementById("deck");
+  const slides = [...document.querySelectorAll(".slide")];
+  const N = slides.length;
+  slides.forEach((s, i) => {
+    const f = document.createElement("div");
+    f.className = "foot";
+    f.innerHTML = `<span><b>Module 07</b> · Fine-Tuning LLMs on Vertex AI</span><span>${String(i + 1).padStart(2, "0")} / ${N}</span>`;
+    s.appendChild(f);
+  });
+  let cur = 0;
+  function fit() {
+    const s = Math.min(window.innerWidth / 1320, window.innerHeight / 750);
+    deck.style.transform = `scale(${s})`;
+  }
+  function motion() {
+    for (let k = 0; k < N; k++) {
+      const on = k === cur;
+      slides[k].querySelectorAll("svg").forEach(svg => {
+        if (!svg.pauseAnimations) return;
+        if (on) svg.unpauseAnimations();
+        else svg.pauseAnimations();
+      });
+    }
+  }
+  function go(i) {
+    cur = Math.max(0, Math.min(N - 1, i));
+    slides.forEach((s, k) => { s.classList.toggle("active", k === cur); s.classList.toggle("before", k < cur); });
+    document.getElementById("counter").textContent = `${cur + 1} / ${N}`;
+    document.getElementById("progress").style.width = ((cur + 1) / N * 100) + "%";
+    const n = slides[cur].querySelector("aside.notes");
+    document.getElementById("notesText").textContent = n ? n.textContent : "";
+    if (location.hash !== "#" + (cur + 1)) history.replaceState(null, "", "#" + (cur + 1));
+    motion();
+  }
+  function toggleTheme() {
+    const r = document.documentElement;
+    const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    r.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("aai-m07-deck-theme", r.dataset.theme); } catch (e) {}
+  }
+  try { const t = localStorage.getItem("aai-m07-deck-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  const toggleNotes = () => document.getElementById("notesPanel").classList.toggle("show");
+  const fullscreen = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+
+  document.getElementById("prev").onclick = () => go(cur - 1);
+  document.getElementById("next").onclick = () => go(cur + 1);
+  document.getElementById("notesBtn").onclick = toggleNotes;
+  document.getElementById("themeBtn").onclick = toggleTheme;
+  document.getElementById("fsBtn").onclick = fullscreen;
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) { e.preventDefault(); go(cur + 1); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) { e.preventDefault(); go(cur - 1); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(N - 1);
+    else if (k === "n" || k === "N") toggleNotes();
+    else if (k === "t" || k === "T") toggleTheme();
+    else if (k === "f" || k === "F") fullscreen();
+  });
+  let tx = null;
+  document.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (tx == null) return; const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 50) go(cur + (dx < 0 ? 1 : -1)); tx = null;
+  });
+  window.addEventListener("resize", fit);
+  window.addEventListener("hashchange", () => go((parseInt(location.hash.slice(1), 10) || 1) - 1));
+  document.querySelectorAll(".slide svg").forEach(svg => { if (svg.pauseAnimations) svg.pauseAnimations(); });
+  fit();
+  go((parseInt(location.hash.slice(1), 10) || 1) - 1);
+  document.documentElement.classList.add("deck-ready");
+})();
+</script>
+</body>
+</html>

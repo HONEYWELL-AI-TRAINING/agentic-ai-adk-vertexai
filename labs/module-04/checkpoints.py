@@ -6,8 +6,6 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
 SQLITE_PATH = Path(__file__).resolve().parent / "outputs" / "checkpoints.sqlite"
 
 
@@ -26,6 +24,8 @@ async def open_checkpointer():
             await saver.setup()
             yield saver
         return
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver   # imported only when PostgreSQL is used
+
     async with AsyncPostgresSaver.from_conn_string(os.environ["CHECKPOINT_DSN"]) as saver:
         await saver.setup()                          # idempotent: creates and migrates the checkpoint tables
         yield saver

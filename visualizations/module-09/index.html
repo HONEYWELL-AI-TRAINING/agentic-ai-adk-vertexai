@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 9 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-08/index.html">← Module 8</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 9 · Day 3 · 2 hours</div>
+  <h1>Multi-Agent Systems &amp; Human-in-the-Loop</h1>
+  <p class="lede">Interactive visualizations for each Module 9 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model,
+    an MCP server or a real approval system.</p>
+  <div class="note">How the pages were checked: the ADK shapes (<code>output_key</code> and <code>{key}</code> instruction variables with their <code>KeyError</code>, <code>AgentTool</code>, <code>LoopAgent</code> with
+    <code>max_iterations</code>, <code>FunctionTool(…, require_confirmation=…)</code> and <code>adk_request_confirmation</code>) were checked against ADK 2.15.1, the version the labs pin. The LangGraph snippets use
+    <code>Command</code> and <code>interrupt</code>. Tokens, scores, minutes and error rates are canned to show the shape of each effect; the lab measures the real ones on your own set.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Compose specialist and multi-agent systems with human approval gates. <i>(Programme learning outcome 3, second half. Module 8 built the specialists; this module puts them under a supervisor
+    and adds the gate before anything consequential goes out.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Google ADK</span><span class="pill">Supervisor and hand-off</span><span class="pill">Approval gate</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-autonomy-and-failure-modes.html">
+      <div class="num">01</div><h3>Designing agentic applications: levels of autonomy, failure-mode analysis</h3>
+      <p>Slide autonomy from L0 to L4 over six incident actions and read the handling time, approvals and expected harm. Find the level where the numbers stop paying for themselves.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-reference-architecture.html">
+      <div class="num">02</div><h3>Reference architecture: model, tools / MCP, knowledge, memory, orchestration, guardrails, observability</h3>
+      <p>Switch off each of seven layers and replay INC-2041. See what fails, who notices, and how late.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-multi-agent-patterns.html">
+      <div class="num">03</div><h3>Multi-agent patterns: sequential, supervisor, hand-off, reflection; when they only add cost</h3>
+      <p>Run a simple and a complex task through a single agent and four patterns. Compare tokens, latency and quality, and spot the pattern that buys nothing.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-orchestrating-in-adk.html">
+      <div class="num">04</div><h3>Orchestrating specialists in ADK: supervisor, shared state, hand-off contracts</h3>
+      <p>Step through the incident team’s shared session, then break the contract two ways and tell the loud failure from the silent one.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-approval-gates.html">
+      <div class="num">05</div><h3>Human-in-the-loop approval gates for consequential actions</h3>
+      <p>Gate the stakeholder send, plant an injected instruction and try four approver decisions. See what the gate stops and what it cannot.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-stretch-langgraph-supervisor-reflection.html">
+      <div class="num">06</div><h3>Stretch: the supervisor pattern in LangGraph; reflection loops</h3>
+      <p>Set a round cap and a quality bar for a writer and critic loop. See where returns flatten and what happens when the bar is unreachable.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: an Incident Response Team - a Triage supervisor routes to the Diagnostics and Change-Risk specialists, a Communications agent drafts the stakeholder update, and a human approves before anything goes out</li>
+      <li>Lab: put the specialists under a supervisor with an approval gate; compare the team with the single agent on quality, latency and tokens</li>
+      <li>Solution Build: multi-agent incident team with approval gate; architecture decision record</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 9 assembles the Module 8 specialists into a team with an approval gate.
+    Module 10 then builds the evaluation harness that scores it.</p>
+</div>
+<script>renderProgramme('progmap', 'M09', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M08', 'M09']);</script>
+</body>
+</html>

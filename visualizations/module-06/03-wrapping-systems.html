@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wrapping enterprise systems</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #code { max-height: 460px; }
+  #result { max-height: 460px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 6 · Custom MCP Server Development</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Wrapping enterprise systems: REST APIs and databases; errors and timeouts</h1>
+  <p class="lede">Your server stands between a model and a system that fails: missing tickets, brief outages, hung requests and
+    crashes. Every failure becomes text that the model reads and acts on. That text can leak internal details, tell the model
+    nothing, or invite a retry that opens a second ticket. Pick the ticketing REST API or its database, choose an operation and a
+    fault, and run the call with the naive wrapper first. Then add the five handling options one at a time.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">system</span>
+        <div class="seg" role="group" aria-label="Wrapped system" id="beSeg"><button data-v="rest" aria-pressed="true">Ticketing REST API</button><button data-v="db" aria-pressed="false">Ticket database (Postgres)</button></div>
+        <span class="ctl-label">tool</span>
+        <div class="seg" role="group" aria-label="Tool" id="opSeg"><button data-v="get" aria-pressed="true">get_ticket (read)</button><button data-v="create" aria-pressed="false">create_ticket (write)</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">fault</span>
+        <div class="seg" role="group" aria-label="Fault to inject" id="fSeg"></div></div>
+      <div class="ctlrow"><span class="ctl-label">handling</span>
+        <button data-h="map" aria-pressed="false">Map errors to ToolError</button><button data-h="mask" aria-pressed="false">mask_error_details=True</button>
+        <button data-h="timeout" aria-pressed="false">Timeouts (5 s)</button><button data-h="retry" aria-pressed="false">Retry transient (backoff)</button>
+        <button data-h="idem" aria-pressed="false">Idempotency key on writes</button></div>
+      <div class="ctlrow"><button class="primary" id="runBtn">Run the call ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="A sequence diagram: the agent, the service-desk MCP server and the wrapped system, with each attempt and the result"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="codeTitle">Server code (excerpt)</div><pre class="code" id="code"></pre></div>
+      <div><div class="panel-title">What the model receives</div><pre class="code" id="result"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">The unmapped error texts are what FastMCP 4.2.6 returned for the same exceptions from httpx 0.29;
+      the Postgres texts are the server’s standard messages. The API, the database, its address and the timings are illustrative.
+      The model’s follow-up after a timeout is scripted. Helpers such as <code>new_ref()</code> are left out of the code.</p>
+  </div>
+
+  <h2>What reaches the model, by failure</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Failure</th><th>FastMCP 4.2.6 by default</th><th>With <code>mask_error_details=True</code></th><th>What to send instead</th></tr></thead>
+      <tbody>
+        <tr><td>Not found (<code>raise_for_status()</code> on a 404)</td><td><code>Error calling tool 'get_ticket': Client error '404 Not Found' for url '…'</code></td><td><code>Error calling tool 'get_ticket'</code></td><td><code>ToolError("No ticket INC-2099. Use search_tickets …")</code>: true, and actionable</td></tr>
+        <tr><td>Rate limited (429)</td><td colspan="2"><code>Rate limited by upstream API, please retry later</code>, even when masked</td><td>Honour <code>Retry-After</code> in your own retry; then say when to try again</td></tr>
+        <tr><td>httpx timeout</td><td colspan="2"><code>Upstream request timed out, please retry</code>, even when masked</td><td>For a write, say whether it may already have happened</td></tr>
+        <tr><td>Tool-level <code>@mcp.tool(timeout=10.0)</code></td><td><code>Error calling tool 'x': Tool 'x' execution timed out after 10.0s</code></td><td><code>Error calling tool 'x'</code></td><td>Keep it as a backstop above the client timeouts</td></tr>
+        <tr><td>Server error (500) or database error</td><td>The exception text: internal URLs, hosts, database users</td><td><code>Error calling tool 'x'</code></td><td>A reference ID for the model; the details in your log</td></tr>
+        <tr><td>Anything you raise as <code>ToolError</code></td><td colspan="2">Your message, unchanged, with <code>isError: true</code></td><td>Your contract with the model: write it deliberately</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> decide what the model needs to hear for each failure, then raise exactly
+    that as a <code>ToolError</code> and log the rest. Put timeouts on every outbound call, retry only failures that are transient, and send an
+    idempotency key with every write you might retry. With <code>mask_error_details=True</code> as the safety net, nothing you forgot to map can
+    leak.</div>
+  <div class="callout warn"><b>Common trap:</b> retrying a write after a timeout. An HTTP client timeout does not cancel the work on
+    the API, so the first <code>POST</code> may already have created INC-2042. Without an <code>Idempotency-Key</code>, the retry creates INC-2043.
+    FastMCP’s default “please retry” invites the model to do the same. A Postgres <code>statement_timeout</code> is different: it cancels the
+    statement and rolls it back.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-fastmcp-python.html"><small>← Previous</small>Building in Python with FastMCP: tools, resources, typed inputs, structured outputs</a>
+    <a class="next" href="04-remote-http.html"><small>Next →</small>Remote MCP over streamable HTTP</a>
+  </div>
+</div>
+
+<script>
+// Illustrative backends; error texts captured from FastMCP 4.2.6 + httpx 0.29, Postgres messages are the standard ones.
+const API = 'https://tickets-api.ops.example';
+const DATA = {
+  faults: { get: [['none', 'none'], ['nf', 'not found'], ['tr', 'transient'], ['hang', 'hangs 30 s'], ['crash', 'crashes']],
+            create: [['none', 'none'], ['tr', 'transient'], ['hang', 'hangs 30 s'], ['crash', 'crashes']] },
+  ticket: { id: 'INC-2041', service: 'payments-api', title: 'DEP-8812 rollout stuck: pods never become ready', status: 'open', priority: 'P2' },
+  httpErr: (code, phrase, path) => `Error calling tool '${S.op === 'get' ? 'get_ticket' : 'create_ticket'}': ${code < 500 ? 'Client' : 'Server'} error '${code} ${phrase}' for url '${API}${path}'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/${code}`
+};
+const S = { be: 'rest', op: 'get', fault: 'none', h: { map: false, mask: false, timeout: false, retry: false, idem: false }, sim: null, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const tool = () => S.op === 'get' ? 'get_ticket' : 'create_ticket';
+const path = () => S.op === 'get' ? `/v1/tickets/${S.fault === 'nf' ? 'INC-2099' : 'INC-2041'}` : '/v1/tickets';
+function request() {
+  if (S.be === 'rest') return S.op === 'get' ? `GET ${path()}` : `POST /v1/tickets${S.h.idem ? ' + Idempotency-Key' : ''}`;
+  return S.op === 'get' ? 'SELECT … WHERE id = %s' : `INSERT … RETURNING id${S.h.idem ? ' (ON CONFLICT key)' : ''}`;
+}
+function simulate() {
+  const h = S.h, rest = S.be === 'rest', ev = [], max = h.retry ? 3 : 1;
+  let t = 0, created = 0, last = null;
+  const commit = () => { if (!(h.idem && created)) created++; };
+  for (let a = 1; a <= max; a++) {
+    const r = { none: 'ok', nf: 'nf', tr: a === 1 ? 'tr' : 'ok', hang: h.timeout ? (a === 1 ? 'to' : 'ok') : 'slow', crash: 'crash' }[S.fault];
+    const dur = { ok: 0.12, nf: 0.09, tr: 0.06, to: 5, slow: 30.1, crash: 0.08 }[r];
+    if (S.op === 'create' && (r === 'ok' || r === 'slow' || (r === 'to' && rest))) commit();
+    ev.push({ kind: 'try', a, r, t, dur }); t += dur; last = r;
+    const retryable = r === 'tr' || r === 'to' || (!rest && r === 'crash');
+    if (retryable && a < max) { const b = 0.5 * 2 ** (a - 1); ev.push({ kind: 'wait', b, t }); t += b; continue; }
+    break;
+  }
+  const leakKind = !h.map && !h.mask ? (rest && ['nf', 'tr', 'crash'].includes(last) ? 'internal URL' : !rest && last === 'crash' ? 'DB host and user' : null) : null;
+  const res = finalResult(last, rest);
+  let follow = null;
+  if (S.op === 'create' && rest && last === 'to') {      // scripted: what the model does next with the message it got
+    if (h.map) { follow = 'search'; }
+    else { follow = 'again'; commit(); }
+  }
+  const ids = created ? Array.from({ length: created }, (_, i) => 'INC-' + (2042 + i)) : [];
+  return { ev, t, last, res, created, ids, leakKind, follow, attempts: ev.filter(e => e.kind === 'try').length };
+}
+function finalResult(last, rest) {
+  const h = S.h, ok = sc => ({ content: [{ type: 'text', text: JSON.stringify(sc) }], structuredContent: sc, isError: false });
+  const er = text => ({ content: [{ type: 'text', text }], isError: true });
+  const generic = `Error calling tool '${tool()}'`;
+  if (last === 'ok' || last === 'slow') return S.op === 'get' ? ok(DATA.ticket) : ok({ id: 'INC-2042', status: 'open' });
+  if (last === 'nf') return er(h.map ? 'No ticket INC-2099. Use search_tickets to find the ID.' : h.mask ? generic : rest ? DATA.httpErr(404, 'Not Found', path()) : `${generic}: 'NoneType' object is not iterable`);
+  if (last === 'tr') return er(h.map ? (rest ? 'Ticketing API unavailable (503). Try again in a minute.' : 'Ticket database unavailable (ref req-7f3a). Try again in a minute.') : h.mask ? generic : rest ? DATA.httpErr(503, 'Service Unavailable', path()) : `${generic}: server closed the connection unexpectedly`);
+  if (last === 'to') {
+    if (h.map) return er(rest ? (S.op === 'get' ? 'Ticketing API did not answer within 5 s.' : 'Ticketing API did not answer within 5 s. The ticket may exist: search before retrying.') : `Ticket query cancelled after 5 s${S.op === 'create' ? '; nothing was written' : ''}.`);
+    return er(rest ? 'Upstream request timed out, please retry' : h.mask ? generic : `${generic}: canceling statement due to statement timeout`);
+  }
+  return er(h.map ? (rest ? 'Ticketing system error (ref req-7f3a). Details are in the server log.' : 'Ticket database unavailable (ref req-7f3a). Try again in a minute.') : h.mask ? generic
+    : rest ? DATA.httpErr(500, 'Internal Server Error', path()) : `${generic}: connection failed: connection to server at "10.20.0.7", port 5432 failed: FATAL:  password authentication failed for user "svc_tickets"`);
+}
+function verdict(sim) {
+  const h = S.h, rest = S.be === 'rest', L = sim.last;
+  if (sim.created > 1) return ['bad', `<b>Duplicate ticket.</b> The first <code>POST</code> was created as INC-2042 even though the response never arrived. ${sim.follow === 'again' ? 'FastMCP said “please retry”, so the model called <code>create_ticket</code> again' : 'The retry sent the request again'} with no idempotency key, and the API created INC-2043.`];
+  if (!rest && L === 'crash' && !h.map && !h.mask) return ['bad', '<b>Leaked.</b> The database’s address and login name went into the model’s context, the chat transcript and every log that stores it. Map the error, or at least mask it.'];
+  if (L === 'slow') return ['warn', `<b>Correct, after 30 s.</b> With no timeout the call waits as long as the ${rest ? 'API' : 'database'} does, and so do the agent and the on-call engineer. A host’s own timeout may fire first and report a failure${S.op === 'create' ? ' for a ticket that was in fact created' : ''}.`];
+  if (L === 'ok') {
+    if (sim.attempts > 1) return ['ok', `<b>Recovered.</b> Attempt ${sim.attempts} succeeded after backoff${S.op === 'create' && sim.created === 1 && S.fault === 'hang' ? (rest ? '. The idempotency key made the API return INC-2042 again instead of creating a second ticket' : '. The statement timeout rolled back the first INSERT, so the retry was safe even without a key') : ''}.`];
+    return ['ok', `<b>Success.</b> ${S.op === 'get' ? 'INC-2041 came back' : 'INC-2042 was created'} in ${sim.t.toFixed(2)} s.`];
+  }
+  if (sim.follow === 'search') return ['ok', '<b>Honest about uncertainty.</b> The message said the ticket may exist, so the model searched, found INC-2042 and did not create another.'];
+  if (sim.follow === 'again') return ['warn', '<b>Saved by the key.</b> FastMCP said “please retry”, so the model called <code>create_ticket</code> again with the same idempotency key, and the API returned INC-2042 instead of creating a second ticket.'];
+  if (h.map) {
+    if (L === 'nf' || L === 'crash') return ['ok', L === 'nf' ? '<b>Useful error.</b> The model learns that the ID is wrong and how to find the right one.' : `<b>Safe and traceable.</b> The model can tell eng-104 to quote a reference; the details stay in your log.${!rest && h.retry ? ' The three attempts were wasted, though: a failed login is not transient.' : ''}`];
+    return ['warn', `<b>Accurate, but avoidable.</b> ${L === 'tr' ? 'One retry with backoff would have succeeded.' : 'A retry would probably succeed now.'}`];
+  }
+  if (h.mask && !(rest && L === 'to')) return ['warn', '<b>Safe, but useless.</b> The generic message hides the cause, so the model cannot tell a wrong ID from an outage, and it may retry pointlessly or give up.'];
+  if (rest && L === 'to') return ['warn', '<b>FastMCP’s built-in timeout message.</b> It is sent even when masked, and the model will retry. For a read that is fine; for a write it can duplicate.'];
+  return ['warn', `<b>Unhelpful${sim.leakKind ? ', and it leaks' : ''}.</b> ${sim.leakKind ? 'The raw exception shows the ticketing API’s internal URL. ' : ''}The model reads a library’s error text rather than an instruction it can act on.`];
+}
+function render(upto) {
+  svg.innerHTML = '';
+  const sim = S.sim, rows = sim ? sim.ev.length * 2 + 2 + (sim.follow ? 2 : 0) : 6, H = Math.max(300, 76 + rows * 24);
+  svg.setAttribute('viewBox', `0 0 900 ${H}`);
+  const X = { c: 120, s: 450, b: 780 }, names = [['c', 'Agent (MCP client)', 'var(--p3)'], ['s', 'service-desk server', 'var(--p1)'], ['b', S.be === 'rest' ? 'Ticketing REST API' : 'Postgres: tickets', 'var(--p4)']];
+  names.forEach(([k, n, c]) => {
+    el('rect', { x: X[k] - 95, y: 10, width: 190, height: 30, rx: 8, fill: 'var(--surface-2)', stroke: c, 'stroke-width': 1.6 }, svg);
+    el('text', { x: X[k], y: 30, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: n }, svg);
+    el('line', { x1: X[k], y1: 40, x2: X[k], y2: H - 8, stroke: 'var(--border)', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }, svg);
+  });
+  if (!sim) { el('text', { x: 450, y: 150, 'text-anchor': 'middle', 'font-size': 12, class: 'muted', text: 'Run the call to draw the sequence.' }, svg); return []; }
+  const arrows = []; let y = 62;
+  const arrow = (from, to, label, col) => {
+    const g = el('g', {}, svg), x1 = X[from], x2 = X[to];
+    el('line', { x1, y1: y, x2: x2 + (x2 > x1 ? -6 : 6), y2: y, stroke: col, 'stroke-width': 1.8, 'marker-end': 'url(#ah3)' }, g);
+    el('text', { x: (x1 + x2) / 2, y: y - 5, 'text-anchor': 'middle', 'font-size': 10.5, fill: col, 'font-family': 'var(--mono)', text: label }, g);
+    arrows.push({ g, x1, x2, y }); y += 24;
+  };
+  const note = (x, label, col) => { const g = el('g', {}, svg); el('text', { x, y: y - 6, 'text-anchor': 'middle', 'font-size': 10.5, 'font-style': 'italic', fill: col, text: label }, g); arrows.push({ g, x1: x, x2: x, y }); y += 18; };
+  const defs = el('defs', {}, svg), mk = el('marker', { id: 'ah3', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' }, defs);
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--muted)' }, mk);
+  arrow('c', 's', `tools/call ${tool()}`, 'var(--p1)');
+  const respLabel = { ok: S.be === 'rest' ? (S.op === 'get' ? '200 OK' : '201 Created') : (S.op === 'get' ? '1 row' : 'id INC-2042'), nf: S.be === 'rest' ? '404 Not Found' : '0 rows (None)', tr: S.be === 'rest' ? '503 Service Unavailable' : 'connection lost (failover)',
+    to: S.be === 'rest' ? '⏳ no answer in 5 s: ReadTimeout' : '⏳ statement_timeout: cancelled', slow: '⏳ … 30 s … then ' + (S.be === 'rest' ? '200' : 'OK'), crash: S.be === 'rest' ? '500 Internal Server Error' : 'FATAL: password authentication failed' };
+  sim.ev.forEach(e => {
+    if (e.kind === 'wait') return note(X.s, `backoff ${e.b} s`, 'var(--muted)');
+    arrow('s', 'b', `#${e.a} ${request()}`, 'var(--p4)');
+    arrow('b', 's', respLabel[e.r], e.r === 'ok' || e.r === 'slow' ? 'var(--ok)' : e.r === 'nf' ? 'var(--warn)' : 'var(--bad)');
+  });
+  const isErr = sim.res.isError;
+  arrow('s', 'c', isErr ? 'result · isError: true' : 'result · isError: false', isErr ? 'var(--bad)' : 'var(--ok)');
+  if (sim.follow === 'search') { arrow('c', 's', 'tools/call search_tickets', 'var(--p1)'); arrow('s', 'c', 'INC-2042 found: no new ticket', 'var(--ok)'); }
+  if (sim.follow === 'again') { arrow('c', 's', 'tools/call create_ticket (model retries)', 'var(--p1)'); arrow('s', 'c', S.h.idem ? 'INC-2042 (same key)' : 'INC-2043: a duplicate', S.h.idem ? 'var(--ok)' : 'var(--bad)'); }
+  arrows.forEach((a, i) => a.g.setAttribute('opacity', upto === undefined || i < upto ? 1 : 0));
+  return arrows;
+}
+function pyRest() {
+  const h = S.h, L = [], O = s => `<span class="on">${s}</span>`;
+  L.push('api = httpx.AsyncClient(', '    base_url=os.environ[<span class="st">"TICKETS_API_URL"</span>],', '    headers={<span class="st">"Authorization"</span>: f<span class="st">"Bearer {os.environ[\'TICKETS_API_TOKEN\']}"</span>},');
+  L.push(h.timeout ? O('    timeout=httpx.Timeout(5.0),') : '    timeout=None,   <span class="cm"># waits as long as the API does</span>', ')');
+  L.push(h.mask ? O('mcp = FastMCP(<span class="st">"service-desk"</span>, mask_error_details=<span class="kw">True</span>)') : 'mcp = FastMCP(<span class="st">"service-desk"</span>)', '');
+  L.push('<span class="kw">async def</span> send(method: str, path: str, **kw) -&gt; httpx.Response:');
+  L.push(h.retry ? O('    <span class="kw">for</span> attempt <span class="kw">in</span> range(3):') : '    <span class="kw">for</span> attempt <span class="kw">in</span> range(1):');
+  if (h.retry || h.map) {
+    L.push('        <span class="kw">try</span>:', '            r = <span class="kw">await</span> api.request(method, path, **kw)', '        <span class="kw">except</span> httpx.TimeoutException:');
+    if (h.retry) L.push(O('            <span class="kw">if</span> attempt &lt; 2:'), O('                <span class="kw">await</span> asyncio.sleep(0.5 * 2 ** attempt); <span class="kw">continue</span>'));
+    L.push(h.map ? O(`            <span class="kw">raise</span> ToolError(<span class="st">"Ticketing API did not answer within 5 s.${S.op === 'create' ? ' The ticket may exist: search before retrying.' : ''}"</span>)`) : '            <span class="kw">raise</span>');
+  } else L.push('        r = <span class="kw">await</span> api.request(method, path, **kw)');
+  if (h.retry) L.push(O('        <span class="kw">if</span> r.status_code <span class="kw">in</span> (429, 502, 503, 504) <span class="kw">and</span> attempt &lt; 2:'), O('            <span class="kw">await</span> asyncio.sleep(0.5 * 2 ** attempt); <span class="kw">continue</span>'));
+  if (h.map) L.push(O('        <span class="kw">if</span> r.status_code == 404:'), O('            <span class="kw">raise</span> ToolError(f<span class="st">"No ticket {path.rsplit(\'/\', 1)[-1]}. Use search_tickets to find the ID."</span>)'),
+    O('        <span class="kw">if</span> r.status_code <span class="kw">in</span> (502, 503, 504):'), O('            <span class="kw">raise</span> ToolError(f<span class="st">"Ticketing API unavailable ({r.status_code}). Try again in a minute."</span>)'),
+    O('        <span class="kw">if</span> r.is_error:'), O('            ref = new_ref(); log.error(<span class="st">"tickets-api %s %s: %s"</span>, ref, r.status_code, r.text)'), O('            <span class="kw">raise</span> ToolError(f<span class="st">"Ticketing system error (ref {ref}). Details are in the server log."</span>)'));
+  else L.push('        r.raise_for_status()');
+  L.push('        <span class="kw">return</span> r', '');
+  L.push(h.timeout ? O('@mcp.tool(timeout=10.0)   <span class="cm"># backstop above the 5 s client timeout</span>') : '@mcp.tool');
+  if (S.op === 'get') L.push('<span class="kw">async def</span> get_ticket(ticket_id: TicketId) -&gt; Ticket:', '    <span class="st">"""Get one ticket by ID, with its notes and history."""</span>', '    r = <span class="kw">await</span> send(<span class="st">"GET"</span>, f<span class="st">"/v1/tickets/{ticket_id}"</span>)', '    <span class="kw">return</span> Ticket(**r.json())');
+  else L.push('<span class="kw">async def</span> create_ticket(service: Service, title: Title, priority: Priority,', '                        idempotency_key: str) -&gt; Created:', '    <span class="st">"""Open a new incident ticket. Search first …"""</span>',
+    '    body = {<span class="st">"service"</span>: service, <span class="st">"title"</span>: title, <span class="st">"priority"</span>: priority}',
+    h.idem ? O('    headers = {<span class="st">"Idempotency-Key"</span>: idempotency_key}') : '    headers = {}   <span class="cm"># no key: a repeated POST creates another ticket</span>',
+    '    r = <span class="kw">await</span> send(<span class="st">"POST"</span>, <span class="st">"/v1/tickets"</span>, json=body, headers=headers)', '    <span class="kw">return</span> Created(**r.json())');
+  return L.join('\n');
+}
+function pyDb() {
+  const h = S.h, L = [], O = s => `<span class="on">${s}</span>`;
+  L.push('pool = AsyncConnectionPool(', '    os.environ[<span class="st">"TICKETS_DB_DSN"</span>], open=<span class="kw">False</span>,');
+  L.push(h.timeout ? O('    kwargs={<span class="st">"row_factory"</span>: dict_row, <span class="st">"options"</span>: <span class="st">"-c statement_timeout=5000"</span>},') : '    kwargs={<span class="st">"row_factory"</span>: dict_row},   <span class="cm"># no statement_timeout</span>', ')');
+  L.push(h.mask ? O('mcp = FastMCP(<span class="st">"service-desk"</span>, mask_error_details=<span class="kw">True</span>)') : 'mcp = FastMCP(<span class="st">"service-desk"</span>)', '');
+  const sql = S.op === 'get' ? ['<span class="st">"SELECT id, service, title, status, priority FROM tickets WHERE id = %s"</span>, (ticket_id,)']
+    : h.idem ? ['<span class="st">"INSERT INTO tickets (service, title, priority, idempotency_key) VALUES (%s, %s, %s, %s) "</span>', '<span class="st">"ON CONFLICT (idempotency_key) DO UPDATE SET idempotency_key = EXCLUDED.idempotency_key RETURNING id"</span>,', '(service, title, priority, idempotency_key)']
+      : ['<span class="st">"INSERT INTO tickets (service, title, priority) VALUES (%s, %s, %s) RETURNING id"</span>,', '(service, title, priority)'];
+  L.push('@mcp.tool');
+  L.push(S.op === 'get' ? `<span class="kw">async def</span> get_ticket(ticket_id: TicketId) -&gt; ${h.map ? 'Ticket' : 'dict'}:` : '<span class="kw">async def</span> create_ticket(service: Service, title: Title, priority: Priority, idempotency_key: str) -&gt; dict:');
+  L.push(h.retry ? O('    <span class="kw">for</span> attempt <span class="kw">in</span> range(3):') : '    <span class="kw">for</span> attempt <span class="kw">in</span> range(1):');
+  L.push('        <span class="kw">try</span>:', '            <span class="kw">async with</span> pool.connection() <span class="kw">as</span> conn:', '                cur = <span class="kw">await</span> conn.execute(');
+  sql.forEach(s => L.push('                    ' + (h.idem && S.op === 'create' && s.includes('ON CONFLICT') ? O(s) : s)));
+  L.push('                row = <span class="kw">await</span> cur.fetchone()', '            <span class="kw">break</span>');
+  L.push('        <span class="kw">except</span> psycopg.OperationalError <span class="kw">as</span> e:   <span class="cm"># lost connection, statement_timeout, failed login</span>');
+  if (h.retry) L.push(O('            <span class="kw">if</span> attempt &lt; 2:'), O('                <span class="kw">await</span> asyncio.sleep(0.5 * 2 ** attempt); <span class="kw">continue</span>'));
+  if (h.map) L.push(O('            ref = new_ref(); log.exception(<span class="st">"tickets db, ref %s"</span>, ref)'), O('            <span class="kw">if</span> isinstance(e, psycopg.errors.QueryCanceled):'),
+    O(`                <span class="kw">raise</span> ToolError(<span class="st">"Ticket query cancelled after 5 s${S.op === 'create' ? '; nothing was written' : ''}."</span>)`), O('            <span class="kw">raise</span> ToolError(f<span class="st">"Ticket database unavailable (ref {ref}). Try again in a minute."</span>)'));
+  else L.push('            <span class="kw">raise</span>');
+  if (S.op === 'get') L.push(...(h.map ? [O('    <span class="kw">if</span> row <span class="kw">is</span> None:'), O('        <span class="kw">raise</span> ToolError(f<span class="st">"No ticket {ticket_id}. Use search_tickets to find the ID."</span>)'), '    <span class="kw">return</span> Ticket(**row)'] : ['    <span class="kw">return</span> dict(row)   <span class="cm"># TypeError when no row matches</span>']));
+  else L.push('    <span class="kw">return</span> {<span class="st">"id"</span>: row[<span class="st">"id"</span>], <span class="st">"status"</span>: <span class="st">"open"</span>}');
+  return L.join('\n');
+}
+function show(upto) {
+  render(upto);
+  const sim = S.sim;
+  document.getElementById('code').innerHTML = S.be === 'rest' ? pyRest() : pyDb();
+  document.getElementById('codeTitle').textContent = `Server code (excerpt): ${S.be === 'rest' ? 'httpx' : 'psycopg 3 pool'}, ${tool()}`;
+  document.getElementById('result').innerHTML = sim && upto === undefined ? jsonHtml(sim.res) : '<span class="cm"># run the call</span>';
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${sim ? sim.t.toFixed(1) + ' s' : '—'}</b><span>server time</span></div><div class="stat"><b>${sim ? sim.attempts : '—'}</b><span>attempts by the server</span></div><div class="stat"><b>${sim && S.op === 'create' ? (sim.ids.join(', ') || 'none') : '—'}</b><span>tickets created</span></div><div class="stat"><b>${sim ? (sim.leakKind || 'nothing') : '—'}</b><span>internal detail leaked</span></div>`;
+  const v = document.getElementById('verdict');
+  if (sim && upto === undefined) { const [k, html] = verdict(sim); v.className = 'note ' + k; v.innerHTML = html; }
+  else { v.className = 'note'; v.innerHTML = 'Start naive: no handling at all. Run each fault, then add one handling option and run it again.'; }
+  document.getElementById('fSeg').innerHTML = DATA.faults[S.op].map(([k, t]) => `<button data-v="${k}" aria-pressed="${S.fault === k}">${t}</button>`).join('');
+  document.querySelectorAll('#fSeg button').forEach(b => b.onclick = () => { S.fault = b.dataset.v; S.sim = null; show(); logLine(logEl, `Fault: ${b.textContent}`); });
+  [['beSeg', 'be'], ['opSeg', 'op']].forEach(([id, k]) => document.querySelectorAll(`#${id} button`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S[k])));
+  document.querySelectorAll('[data-h]').forEach(b => b.setAttribute('aria-pressed', S.h[b.dataset.h]));
+  document.getElementById('runBtn').disabled = S.busy;
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.sim = simulate();
+  const arrows = render(0);
+  for (let i = 0; i < arrows.length; i++) {
+    show(i); const a = arrows[i];
+    if (!reducedMotion && a.x1 !== a.x2) {
+      const dot = el('circle', { cx: 0, cy: 0, r: 5, fill: 'var(--accent)' }, svg);
+      await tween(dot, a.x1, a.y, a.x2, a.y, 260); dot.remove();
+    }
+  }
+  S.busy = false; show();
+  const [k] = verdict(S.sim);
+  logLine(logEl, `${tool()} on the ${S.be === 'rest' ? 'REST API' : 'database'}, fault “${DATA.faults[S.op].find(f => f[0] === S.fault)[1]}”: ${S.sim.res.isError ? 'isError' : 'result'} after ${S.sim.t.toFixed(1)} s, ${S.sim.attempts} attempt${S.sim.attempts === 1 ? '' : 's'}${S.op === 'create' ? `, created ${S.sim.ids.join(' + ') || 'nothing'}` : ''}`, k === 'bad');
+}
+document.querySelectorAll('#beSeg button, #opSeg button').forEach(b => b.onclick = () => {
+  const k = b.closest('.seg').id === 'beSeg' ? 'be' : 'op'; S[k] = b.dataset.v;
+  if (!DATA.faults[S.op].some(f => f[0] === S.fault)) S.fault = 'none';
+  S.sim = null; show(); logLine(logEl, `${k === 'be' ? 'System' : 'Tool'}: ${b.textContent}`);
+});
+document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const k = b.dataset.h; S.h[k] = !S.h[k]; S.sim = null; show(); logLine(logEl, `${b.textContent}: ${S.h[k] ? 'on' : 'off'}`); });
+document.getElementById('runBtn').onclick = run;
+document.getElementById('resetBtn').onclick = () => { Object.assign(S, { be: 'rest', op: 'get', fault: 'none', sim: null }); S.h = { map: false, mask: false, timeout: false, retry: false, idem: false }; show(); logLine(logEl, 'Reset: the naive wrapper.'); };
+show();
+logLine(logEl, 'Try create_ticket on the REST API with “hangs 30 s”, timeouts and retries on, and the idempotency key off.');
+
+renderQuiz('quiz', [
+  { q: 'With <code>mask_error_details=True</code>, which text still reaches the model unchanged?',
+    options: ['Every exception message', 'Nothing; all errors become “Error calling tool”',
+      'Messages you raise as <code>ToolError</code>, plus FastMCP’s own upstream messages for 429s and timeouts', 'Only validation errors'],
+    answer: 2,
+    explain: 'Masking replaces the text of unexpected exceptions with <code>Error calling tool \'x\'</code>. A <code>ToolError</code> is your deliberate message, so it passes through, as do FastMCP’s built-in “Rate limited by upstream API, please retry later” and “Upstream request timed out, please retry”. Argument validation errors (Topic 2) also reach the model.' },
+  { q: 'REST API, <code>create_ticket</code>, “hangs 30 s”, with timeouts and retries on and no idempotency key. What happens?',
+    options: ['One ticket, INC-2042, after 5.6 s', 'No ticket, because the timeout cancelled the request',
+      'An error and no ticket', 'Two tickets: the first <code>POST</code> was created even though its response never arrived, and the retry created INC-2043'],
+    answer: 3,
+    explain: 'A client timeout only stops waiting; the API still finishes the work. Retrying a non-idempotent write therefore duplicates it. Send an <code>Idempotency-Key</code> (from the tool’s <code>idempotency_key</code> argument) so the API returns INC-2042 for the repeat.' },
+  { q: 'On the database, the same hung <code>INSERT</code> times out and is retried without a key, yet only one ticket appears. Why?',
+    options: ['<code>statement_timeout</code> cancels the statement on the server, so the first INSERT is rolled back and the retry is the only write',
+      'Postgres ignores duplicate rows', 'The pool deduplicates queries', 'FastMCP blocks the second call'],
+    answer: 0,
+    explain: 'The two timeouts mean different things. A server-side statement timeout cancels the work; an HTTP client timeout abandons the wait. Know which one you have before deciding whether a retry is safe.' },
+  { q: 'A teammate wraps every backend call in “retry three times on any exception”. What is wrong with that?',
+    options: ['Nothing; retries always improve reliability', 'Retries are forbidden in MCP servers',
+      'It retries errors that cannot succeed (a 404, a 500 from a bug, a failed database login), wasting time and load, and it repeats writes unless they are idempotent', 'It makes the tool synchronous'],
+    answer: 2,
+    explain: 'Retry only transient failures (timeouts, 429, 502–504, lost connections), with backoff, and only for idempotent operations or keyed writes. The database example retries a failed login three times for nothing: classify the error first.' },
+  { q: 'Your tool calls httpx with a 5 s timeout and does not catch <code>httpx.ReadTimeout</code>. What does the model receive from FastMCP 4.2.6?',
+    options: ['<code>Upstream request timed out, please retry</code>, whether or not masking is on',
+      '<code>Error calling tool \'get_ticket\': ReadTimeout</code>', 'Nothing: the call hangs', 'A JSON-RPC protocol error'],
+    answer: 0,
+    explain: 'FastMCP recognises httpx timeouts (and 429 responses) and sends a fixed, actionable message even when masking. That is fine for reads. For writes, map the timeout yourself, so the model knows the ticket may already exist and searches before it retries.' }
+]);
+</script>
+</body>
+</html>

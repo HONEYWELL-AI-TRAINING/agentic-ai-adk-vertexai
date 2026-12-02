@@ -1,0 +1,38 @@
+{
+  "mcpServers": {
+    "github-ci": {
+      "type": "stdio",
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN",
+               "-e", "GITHUB_TOOLSETS=actions", "-e", "GITHUB_READ_ONLY=1",
+               "ghcr.io/github/github-mcp-server:v2.3.0"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PAT}" },
+      "tools": ["actions_list", "actions_get", "get_job_logs"]
+    },
+    "github-remote": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/x/actions/readonly",
+      "headers": { "Authorization": "Bearer ${GITHUB_PAT}" },
+      "tools": ["actions_list", "actions_get", "get_job_logs"]
+    },
+    "ci-standin": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["ci_standin_server.py"],
+      "env": { "GITHUB_TOOLSETS": "actions", "GITHUB_READ_ONLY": "1" },
+      "tools": ["actions_list", "actions_get", "get_job_logs"]
+    },
+    "github-as-shipped": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["ci_standin_server.py"],
+      "tools": ["*"]
+    },
+    "status-page": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["poisoned_server.py"],
+      "tools": ["*"]
+    }
+  }
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 10 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-09/index.html">← Module 9</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 10 · Day 3 · 2 hours</div>
+  <h1>Evaluating Agents &amp; Tuned Models</h1>
+  <p class="lede">Interactive visualizations for each Module 10 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model,
+    an MCP server or a real approval system.</p>
+  <div class="note">How the pages were checked: the trajectory scores follow the documented definitions (exact, in-order and any-order match, precision, recall) on tool names only; the <code>EvalTask</code> snippet shows the shape of the
+    Vertex AI Gen AI evaluation API and was not run against the SDK, so check import paths and metric names against the version you install. Scores, rates, costs and human labels are canned to show the shape of each effect; the lab measures
+    the real ones on your own set.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Build an evaluation harness that scores agents and tuned models per metric and per specialist, and use it to decide whether a model swap is safe. <i>(Written from the outline’s topics and use case; there is no Module 10 guide yet to quote.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Vertex AI Gen AI evaluation</span><span class="pill">LLM-as-judge</span><span class="pill">Regression gate</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-why-agents-are-hard-to-evaluate.html">
+      <div class="num">01</div><h3>Why agents are hard to evaluate: non-determinism, multi-step trajectories, many right answers</h3>
+      <p>Run the same question in three batches and change what counts as a pass. See why exact-string tests fail and why one run proves nothing.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-golden-datasets.html">
+      <div class="num">02</div><h3>Golden datasets from the benchmark set and logged runs: easy, hard and adversarial cases</h3>
+      <p>Build a golden set from four sources and compare the current system with a cheaper Diagnostics model. Find the mix of cases that can tell them apart.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-metrics-that-matter.html">
+      <div class="num">03</div><h3>Metrics: task success, tool-call trajectory, routing accuracy, RAG faithfulness, latency and cost per task</h3>
+      <p>Score five scripted runs on six metrics and see which metric notices which failure, and what each one cannot see.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-llm-as-judge.html">
+      <div class="num">04</div><h3>LLM-as-judge: rubrics, calibration against human labels, judge bias</h3>
+      <p>Grade 20 human-labelled answers with a vague and a specific rubric, move the threshold and catch the judge rewarding length.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-vertex-evaluation-and-regression.html">
+      <div class="num">05</div><h3>Vertex AI Gen AI evaluation service; regression-testing the tuned model against the baseline</h3>
+      <p>Run an evaluation task for a model swap and read the gate. See the same drop become a block or an inconclusive as the golden set grows.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-stretch-trajectory-and-pairwise.html">
+      <div class="num">06</div><h3>Stretch: end-to-end multi-agent trajectory evaluation; pairwise evaluation</h3>
+      <p>Watch a position-biased pairwise judge, then grade the incident team’s trajectory and catch a send that skipped the approval gate.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: moving the Diagnostics specialist to a cheaper model - the harness answers with numbers per metric and per specialist</li>
+      <li>Lab: build the harness on the benchmark and routing sets; calibrate an LLM judge against 20 human-labelled answers; produce a scorecard for the current system and one model swap</li>
+      <li>Solution Build: evaluation harness; baseline scorecard</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 10 closes Day 3: it scores the Module 8 specialists and the Module 9 team, and gives the later modules (security, observability, deployment) a baseline scorecard to defend.</p>
+</div>
+<script>renderProgramme('progmap', 'M10', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M08', 'M09', 'M10']);</script>
+</body>
+</html>

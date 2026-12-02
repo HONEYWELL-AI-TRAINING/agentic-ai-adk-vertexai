@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch: A2A and LangGraph</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #code, #payload { max-height: 340px; }
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 8 · Specialist Agents</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · stretch</div>
+  <h1>Stretch: serving a specialist over A2A; a LangGraph specialist called from ADK through A2A</h1>
+  <p class="lede">A2A is useful because the caller does not care what is behind the card. Serve the Change-Risk specialist once as an ADK agent and once as a LangGraph graph,
+    and the ADK supervisor’s code stays the same. Step through the seven stages, then switch on a fault: a card that advertises <code>localhost</code>, a missing token, or a graph
+    that pauses for approval. Each one fails or behaves differently at a specific step.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">specialist built with</span>
+      <div class="seg" id="impl"><button data-v="adk" aria-pressed="true">ADK agent + <code>to_a2a</code></button><button data-v="lg" aria-pressed="false">LangGraph graph + A2A executor</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">fault</span>
+      <div class="seg" id="fault"><button data-v="none" aria-pressed="true">None</button><button data-v="url" aria-pressed="false">Card says localhost</button><button data-v="auth" aria-pressed="false">No bearer token</button><button data-v="pause" aria-pressed="false">Graph pauses for approval</button></div></div>
+    <div class="ctlrow"><button class="primary" id="next">Next step ▶</button><button id="reset">Reset</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 150" role="img" aria-label="Seven stages of serving and calling an A2A specialist, with a task state ribbon underneath"></svg></div>
+    <div class="grid grid-2">
+      <div><div class="panel-title" id="ctitle">Code</div><pre class="code" id="code"></pre></div>
+      <div><div class="panel-title" id="ptitle">Payload</div><pre class="code" id="payload"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Hosts, task ids and tokens are synthetic. The A2A bodies follow the 0.3 JSON-RPC binding; the exact class and field names in <code>a2a-sdk</code> differ between versions, so treat the code as the shape of the work.</p>
+  </div>
+
+  <h2>Same contract, different insides</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Concern</th><th>ADK specialist</th><th>LangGraph specialist</th></tr></thead>
+      <tbody>
+        <tr><td>Card</td><td>Generated from the agent (<code>to_a2a</code>), including its description</td><td>You write it, and keep it in step with the graph’s purpose</td></tr>
+        <tr><td>Server glue</td><td>None beyond <code>to_a2a(agent, port=…)</code></td><td>An executor that runs the graph and publishes task updates</td></tr>
+        <tr><td>Long or gated work</td><td>Task goes <code>working</code> → <code>completed</code></td><td>An <code>interrupt()</code> maps to <code>input-required</code>, resumed by a follow-up message (Module 4)</td></tr>
+        <tr><td>State</td><td>ADK session on the server</td><td>A checkpointer keyed by <code>contextId</code> or <code>thread_id</code></td></tr>
+        <tr><td>What the caller sees</td><td colspan="2">Identical: a card, <code>message/send</code>, a task with a status and artifacts</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> pick the runtime that suits the specialist’s work (a durable graph with an approval step is a natural LangGraph fit) and let A2A hide it. Test the card
+    and the task lifecycle as the contract: the routing set from Topic 5 should pass unchanged when you swap implementations.</div>
+  <div class="callout warn"><b>Common trap:</b> deploying with the default card. A card that says <code>http://localhost:8001</code> works on your laptop and fails everywhere else; one with no auth
+    is a public endpoint to a privileged agent. Set the public URL and require a token before it leaves your machine.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-measuring-specialists.html"><small>← Previous</small>Measuring specialists</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 8 overview</a>
+  </div>
+</div>
+
+<script>
+const Q = 'Is CHG-3307 safe to apply on Friday?', URL_ = 'https://change-risk-specialist.ops.example/a2a/';
+const ANS = 'Medium risk (score 58). Freeze starts 18:00 Friday under POL-007; rollback plan RB-33 exists. Recommend Thursday 14:00.';
+const DATA = {
+  stages: ['Write', 'Serve', 'Publish card', 'Resolve card', 'message/send', 'Task runs', 'Artifact'],
+  states: ['submitted', 'working', 'input-required', 'completed', 'failed'],
+  code: {
+    adk: ['<span class="cm"># change_risk/agent.py</span>', 'change_risk = LlmAgent(name=<span class="st">"change_risk_specialist"</span>, model=MODEL,', '    description=DESCRIPTION, instruction=INSTRUCTION,', '    tools=[McpToolset(…, tool_filter=CHANGE_TOOLS)])', '', '<span class="cm"># serve</span>', '<span class="kw">from</span> google.adk.a2a.utils.agent_to_a2a <span class="kw">import</span> to_a2a', 'app = to_a2a(change_risk, host=<span class="st">"change-risk-specialist.ops.example"</span>,', '              port=443, protocol=<span class="st">"https"</span>)   <span class="cm"># card url comes from these</span>'],
+    lg: ['<span class="cm"># change_risk_graph.py</span>', 'g = StateGraph(RiskState)', 'g.add_node(<span class="st">"assess"</span>, assess_change)        <span class="cm"># calls MCP assess_change_risk</span>', 'g.add_node(<span class="st">"approve"</span>, ask_human)          <span class="cm"># interrupt(...) for P1 changes</span>', 'graph = g.compile(checkpointer=saver)', '', '<span class="cm"># a2a_server.py</span>', '<span class="kw">class</span> RiskExecutor(AgentExecutor):', '    <span class="kw">async def</span> execute(self, ctx, queue):', '        result = graph.invoke(…, config={<span class="st">"configurable"</span>: {<span class="st">"thread_id"</span>: ctx.context_id}})', '        <span class="cm"># publish working / input-required / completed + artifact</span>', 'card = AgentCard(name=<span class="st">"change_risk_specialist"</span>, url=PUBLIC_URL, skills=[…])']
+  },
+  card: { name: 'change_risk_specialist', description: 'Assesses a planned change: freeze windows, dependencies, rollback plans and approvals. Does not diagnose outages. Read-only.', url: URL_, version: '1.0.0', capabilities: { streaming: false }, defaultInputModes: ['text/plain'], defaultOutputModes: ['text/plain'], skills: [{ id: 'assess_change_risk', name: 'Assess change risk', tags: ['change', 'risk'] }] }
+};
+const S = { impl: 'adk', fault: 'none', i: 0, failed: false, reached: [] };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function steps() {
+  const f = S.fault, impl = S.impl, bad = f === 'url';
+  const msg = { jsonrpc: '2.0', id: '1', method: 'message/send', params: { message: { role: 'user', messageId: 'm-7f3a', parts: [{ kind: 'text', text: Q }] } } };
+  const L = [
+    { n: 0, t: 'Write the specialist', code: impl, json: { note: impl === 'adk' ? 'An LlmAgent with a scoped McpToolset.' : 'A compiled LangGraph graph with a checkpointer.' }, log: impl === 'adk' ? 'The specialist is an ordinary ADK agent (Topic 2).' : 'The specialist is a LangGraph graph: assess, then optionally ask a human (Module 4).' },
+    { n: 1, t: 'Serve it over A2A', code: impl, json: { listening: 'https://change-risk-specialist.ops.example/a2a/', routes: ['POST /a2a/ (JSON-RPC)', 'GET /.well-known/agent-card.json'] }, log: impl === 'adk' ? '<code>to_a2a</code> wraps the agent in an A2A server and builds the card.' : 'Your executor adapts the graph to A2A: it receives a message, runs the graph and publishes task updates.' },
+    { n: 2, t: 'Publish the agent card', code: impl, json: Object.assign({}, DATA.card, bad ? { url: 'http://localhost:8001/a2a/' } : {}), log: bad ? 'The card advertises <code>http://localhost:8001</code>, the address the server saw itself on. Fine on your laptop, wrong in Cloud Run.' : 'The card advertises the public URL and one skill.', warn: bad },
+    { n: 3, t: 'Supervisor resolves the card', code: 'sup', json: { GET: URL_ + '.well-known/agent-card.json', status: 200, 'card.url': bad ? 'http://localhost:8001/a2a/' : URL_ }, log: 'ADK’s <code>RemoteA2aAgent</code> fetched the card and took its endpoint from <code>url</code>.' },
+    { n: 4, t: 'Supervisor sends message/send', code: 'sup', json: f === 'auth' ? { POST: URL_, headers: { Authorization: '(none)' }, body: msg } : bad ? { POST: 'http://localhost:8001/a2a/', body: msg } : { POST: URL_, headers: { Authorization: 'Bearer eyJ…' }, body: msg }, log: 'The request goes where the card said. In production it carries a bearer token.',
+      fail: f === 'auth' ? { status: 401, 'www-authenticate': 'Bearer realm="change-risk-specialist"', hint: 'Give the RemoteA2aAgent an authenticated client, or the caller never gets past the front door.' } : bad ? { error: 'ConnectError', message: 'connection refused: localhost:8001 (the supervisor’s own machine)', hint: 'Set the card’s public host and port when you serve.' } : null },
+    { n: 5, t: f === 'pause' ? 'Graph pauses at the approval step' : 'The task runs', code: impl, json: f === 'pause' ? { jsonrpc: '2.0', id: '1', result: { kind: 'task', id: 't-91c2', contextId: 'c-17', status: { state: 'input-required', message: { role: 'agent', parts: [{ kind: 'text', text: 'CHG-3307 is P1. Approval needed from the change manager before I assess.' }] } } } } : { jsonrpc: '2.0', id: '1', result: { kind: 'task', id: 't-91c2', contextId: 'c-17', status: { state: 'completed' } } },
+      log: f === 'pause' ? 'The LangGraph <code>interrupt()</code> became task state <code>input-required</code>. The server keeps the checkpoint keyed by <code>contextId</code>.' : 'The specialist worked and finished within the one request.', states: f === 'pause' ? ['submitted', 'working', 'input-required'] : ['submitted', 'working', 'completed'] }
+  ];
+  if (f === 'pause') L.push({ n: 5, t: 'Approval arrives; the task resumes', code: 'sup', json: { jsonrpc: '2.0', id: '2', method: 'message/send', params: { message: { role: 'user', messageId: 'm-7f3b', taskId: 't-91c2', contextId: 'c-17', parts: [{ kind: 'text', text: 'Approved by change manager (CHG-3307).' }] } } }, log: 'The reply reuses <code>taskId</code> and <code>contextId</code>, so the graph resumes from its checkpoint instead of starting over.', states: ['submitted', 'working', 'input-required', 'working', 'completed'] });
+  L.push({ n: 6, t: 'Supervisor receives the artifact', code: 'sup', json: { artifacts: [{ artifactId: 'a-1', parts: [{ kind: 'text', text: ANS }] }], status: { state: 'completed' } }, log: 'The artifact becomes the tool result. The supervisor cannot tell which runtime produced it.' });
+  return L;
+}
+function render() {
+  svg.innerHTML = '';
+  const L = steps(), cur = S.i > 0 ? L[Math.min(S.i, L.length) - 1] : null;
+  DATA.stages.forEach((nm, k) => {
+    const x = 6 + k * 128, done = cur && L.slice(0, S.i).some(s => s.n === k), now = cur && cur.n === k, failed = S.failed && now;
+    el('rect', { x, y: 8, width: 118, height: 48, rx: 8, fill: failed ? 'var(--bad-soft)' : now ? 'var(--accent-soft)' : done ? 'var(--ok-soft)' : 'var(--surface)', stroke: failed ? 'var(--bad)' : now ? 'var(--accent)' : done ? 'var(--ok)' : 'var(--border)', 'stroke-width': now ? 2.4 : 1.2 }, svg);
+    el('text', { x: x + 59, y: 28, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: `${k + 1}` }, svg);
+    el('text', { x: x + 59, y: 45, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, text: nm }, svg);
+  });
+  const reached = (cur && cur.states) || S.reached;
+  el('text', { x: 6, y: 88, 'font-size': 11, class: 'muted', text: 'task state' }, svg);
+  DATA.states.forEach((st, k) => {
+    const x = 80 + k * 150, on = reached.includes(st), last = reached[reached.length - 1] === st;
+    el('rect', { x, y: 72, width: 136, height: 28, rx: 14, fill: on ? (st === 'failed' ? 'var(--bad-soft)' : st === 'input-required' ? 'var(--warn-soft)' : 'var(--ok-soft)') : 'var(--surface-2)', stroke: last ? 'var(--accent)' : 'var(--border)', 'stroke-width': last ? 2.4 : 1, opacity: on ? 1 : .5 }, svg);
+    el('text', { x: x + 68, y: 90, 'text-anchor': 'middle', 'font-size': 11, 'font-family': 'var(--mono)', text: st }, svg);
+  });
+  el('text', { x: 6, y: 128, 'font-size': 11.5, fill: S.failed ? 'var(--bad)' : 'var(--muted)', 'font-weight': 600, text: S.failed ? 'Stopped: see the payload for the failure and the fix.' : cur ? `Step ${Math.min(S.i, L.length)} of ${L.length}: ${cur.t}` : 'Press “Next step” to begin.' }, svg);
+  const key = cur ? cur.code : S.impl, codeKey = key === 'sup' ? 'sup' : S.impl;
+  const sup = ['<span class="cm"># supervisor side (unchanged for either runtime)</span>', 'change_risk = RemoteA2aAgent(', '    name=<span class="st">"change_risk_specialist"</span>,', `    agent_card=<span class="st">"${URL_}.well-known/agent-card.json"</span>)`, 'supervisor = LlmAgent(…, tools=[AgentTool(agent=change_risk), …])'];
+  document.getElementById('code').innerHTML = (codeKey === 'sup' ? sup : DATA.code[codeKey]).join('\n');
+  document.getElementById('ctitle').textContent = codeKey === 'sup' ? 'Supervisor code' : S.impl === 'adk' ? 'ADK specialist' : 'LangGraph specialist';
+  const out = !cur ? { note: 'Nothing sent yet.' } : S.failed && cur.fail ? cur.fail : cur.json;
+  document.getElementById('payload').innerHTML = jsonHtml(out);
+  document.getElementById('ptitle').textContent = cur ? (S.failed ? 'Failure' : cur.t) : 'Payload';
+}
+function advance() {
+  const L = steps();
+  if (S.failed || S.i >= L.length) return;
+  const s = L[S.i]; S.i++;
+  if (s.states) S.reached = s.states;
+  if (s.fail) { S.failed = true; S.reached = ['submitted'].slice(0, 0); render(); logLine(logEl, `<b>${S.i}.</b> ${s.t}: failed. ${s.fail.hint}`, true); return; }
+  render(); logLine(logEl, `<b>${S.i}.</b> ${s.t}. ${s.log}`, !!s.warn || s.n === 5 && S.fault === 'pause');
+}
+function reset(msg) { S.i = 0; S.failed = false; S.reached = []; render(); if (msg) logLine(logEl, msg, true); }
+document.getElementById('next').onclick = advance;
+document.getElementById('reset').onclick = () => reset('Reset.');
+segBind('impl', v => { S.impl = v; reset(v === 'adk' ? 'ADK specialist: the card is generated for you.' : 'LangGraph specialist: you write the executor and the card; the supervisor code does not change.'); });
+segBind('fault', v => { S.fault = v; reset({ none: 'No fault: the happy path.', url: 'Fault: the card advertises localhost. It fails at step 5.', auth: 'Fault: no bearer token. It fails at step 5 with 401.', pause: 'The graph will pause for approval: watch the task state at step 6.' }[v]); });
+render(); logLine(logEl, 'Ready.');
+
+renderQuiz('quiz', [
+  { q: 'The same ADK supervisor calls an ADK specialist and a LangGraph specialist. What differs in the supervisor’s code?',
+    options: ['It must import LangGraph', 'Only the card URL it resolves', 'The prompt format', 'It must run the graph itself'],
+    answer: 1, explain: 'A2A hides the runtime. The supervisor holds a <code>RemoteA2aAgent</code> pointing at a card, whatever built the server behind it. That is the point of agreeing on a protocol.' },
+  { q: 'With “Card says localhost”, step 5 fails with a connection error. Where is the bug?',
+    options: ['In the supervisor’s prompt', 'In the specialist’s deployment: the card advertises an address only reachable on the server itself', 'In the MCP server', 'In the routing set'],
+    answer: 1, explain: 'The supervisor trusted the card’s <code>url</code>, which was the address the server saw for itself. Serve with the public host, port and protocol so the card advertises where callers can actually reach it.' },
+  { q: 'The LangGraph graph reaches <code>interrupt()</code> for a P1 change. What does the supervisor observe?',
+    options: ['A failed task', 'A task in <code>input-required</code> with a question; resuming means a follow-up message that reuses its <code>taskId</code> and <code>contextId</code>', 'A timeout', 'The graph restarting from the beginning'],
+    answer: 1, explain: 'A2A models “waiting for a human” as a task state. The follow-up message carries the same ids so the server resumes from its checkpoint. Module 9 builds the approval gate that sits in front of this.' },
+  { q: 'Misconception: “an agent card is a security boundary.” What is correct?',
+    options: ['The card authenticates callers', 'The card only describes the agent; the endpoint still needs authentication and authorisation', 'The card is signed by the model', 'Anyone with the card can call the agent safely'],
+    answer: 1, explain: 'Cards are public descriptions, usually served unauthenticated. Without a bearer-token check on the endpoint (the “No bearer token” fault returns 401), anyone who finds the URL can call a privileged specialist.' },
+  { q: 'You swap the Change-Risk specialist from ADK to LangGraph, same card description. How do you know routing and quality did not regress?',
+    options: ['You do not; both are A2A so they are equal', 'Re-run the Topic 5 routing set and compare routing accuracy, task success and cost against the previous run', 'Check only that the card loads', 'Compare the source code'],
+    answer: 1, explain: 'The protocol guarantees the shape of the exchange, not the quality of the answer. The labelled set is your regression test, whatever runtime is behind the card.' }
+]);
+</script>
+</body>
+</html>

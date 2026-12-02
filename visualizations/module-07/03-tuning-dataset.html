@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building a tuning dataset</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #jsonl { white-space: pre-wrap; word-break: break-word; max-height: 240px; }
+  mark { background: var(--bad-soft); color: var(--bad); border-radius: 3px; padding: 0 2px; }
+  .ph { background: var(--ok-soft); color: var(--ok); border-radius: 3px; padding: 0 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 7 · Fine-Tuning LLMs on Vertex AI</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Building a tuning dataset from historical tickets: JSONL, quality, train/validation split, leakage and PII checks</h1>
+  <p class="lede">A ticket export is not a dataset. Repeat filings, empty stubs, retired labels, a resolver’s note that contains the answer, and pasted personal data
+    all become training signal. Here are 39 tickets from the export. Switch each check on and watch rows drop, the JSONL line change and the leak count fall, then choose how to split.
+    Click any ticket (or any square in the split) to see what would be written to the file.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">checks</span>
+        <button data-c="retired" aria-pressed="false">Drop retired labels</button><button data-c="stubs" aria-pressed="false">Drop empty stubs</button>
+        <button data-c="dedupe" aria-pressed="false">Merge repeat filings</button><button data-c="notes" aria-pressed="false">Strip resolver notes</button>
+        <button data-c="pii" aria-pressed="false">Redact personal data</button></div>
+      <div class="ctlrow"><span class="ctl-label">split</span>
+        <div class="seg" role="group" aria-label="How to split" id="splitSeg"><button data-v="random" aria-pressed="true">Random</button><button data-v="time" aria-pressed="false">By time</button><button data-v="group" aria-pressed="false">By incident</button></div>
+        <button class="primary" id="runBtn">Run all checks ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 350" role="img" aria-label="The 39 raw tickets as a grid coloured by status, a funnel from the raw export to the clean examples, and the train, validation and test rows after the split"></svg></div>
+    <div class="legend"><span><i style="background:var(--ok-soft);border:1px solid var(--ok)"></i>clean or fixed</span><span><i style="background:var(--warn-soft);border:1px solid var(--warn)"></i>unresolved problem</span><span><i style="background:var(--surface);border:1px solid var(--border)"></i>dropped</span>
+      <span>R retired label · S stub · D repeat filing · C conflicting labels · N answer in the text · P personal data · ✎ fixed · r rare category</span></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="panel-title" id="jTitle">A line of train.jsonl</div>
+    <pre class="code" id="jsonl"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative and synthetic: every ticket, ID, address, phone number and card number is made up (the card is a standard test number). The checks run for real on the text with the regular expressions in this page,
+      a Luhn check for card numbers, and a seeded shuffle (seed 1). At full size, the same checks would take an export of about 1,800 tickets to about 1,644 clean ones and a split of 1,244 train, 200 validation and 200 test: the numbers
+      Topics 4 and 5 use. The JSONL shape follows the Vertex AI docs; the system instruction and the three fields shown are this course’s ticket prompt.</p>
+  </div>
+
+  <h2>What goes wrong, and the check that catches it</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Problem</th><th>In the export</th><th>What goes wrong</th><th>Check</th></tr></thead>
+      <tbody>
+        <tr><td>Repeat filings</td><td>One alert filed three times in an hour</td><td>The model over-learns one case, and copies can land on both sides of the split</td><td>Normalise the text and keep one</td></tr>
+        <tr><td>Conflicting labels</td><td>Same text, two different categories</td><td>You cannot know which is right; either one teaches an arbitrary answer</td><td>Drop the group and send it for review</td></tr>
+        <tr><td>Retired labels</td><td><code>legacy.other</code></td><td>The model learns a category you no longer have</td><td>Allow only codes from the current taxonomy</td></tr>
+        <tr><td>Empty stubs</td><td>“See title.” or an empty description</td><td>No signal, and it teaches the model to guess from a service name</td><td>Minimum text length</td></tr>
+        <tr><td>Answer in the input</td><td>“Recategorised to avail.error_rate by the resolver.”</td><td>The model learns to copy the note. At serving time there is no note, so accuracy drops</td><td>Use only fields known when the ticket is created</td></tr>
+        <tr><td>Personal data</td><td>Emails, phone numbers, cards, bearer tokens</td><td>A tuned model can repeat what it was trained on</td><td>Redact, then scan again and fail the build if anything remains</td></tr>
+        <tr><td>Split leakage</td><td>Follow-ups about one incident</td><td>Evaluation rows resemble training rows, so the score is optimistic</td><td>Split by incident, or by time and then check the cut-off</td></tr>
+        <tr><td>Train/serve mismatch</td><td>A different system instruction in production</td><td>The docs say production inputs should match the dataset’s format and instructions</td><td>Build both from one function</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:13px;color:var(--muted);margin:8px 0 0">From the Vertex AI docs: for best results at least 100 to 500 examples (start with 100 and scale up if needed); quality is far more important than quantity; a validation set is strongly recommended; the limits are 131,072 tokens per example and 1 GB per JSONL file. The docs do not cover duplicates, leakage or personal data: those checks are engineering practice.</p>
+  <div class="callout"><b>Engineering takeaway:</b> write the cleaning, the PII scan and the split as code with a report (rows read, rows dropped and why, examples written), so every refresh of the data is repeatable and every drop is explainable. Keep the test rows out of both files, and build the training prompt and the serving prompt from one function.</div>
+  <div class="callout warn"><b>Common trap:</b> a random split of tickets. Follow-ups about one incident land on both sides, so the test score rewards memory, not skill. A time split avoids most of that but can still straddle one long incident; a split by incident group does not. At full size, also stratify so that every rare category appears in validation and test.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-lora-and-sft.html"><small>← Previous</small>Parameter-efficient fine-tuning: LoRA intuition; supervised fine-tuning of Gemini on Vertex AI</a>
+    <a class="next" href="04-tuning-job.html"><small>Next →</small>Running a tuning job: epochs, adapter size, learning-rate multiplier; reading loss curves</a>
+  </div>
+</div>
+
+<script>
+// Synthetic export: [id, day, service, category, title, description, incident group].
+const DATA = {
+  sys: 'You triage incident tickets for the service desk. Reply with one category code from taxonomy v3 and nothing else.',
+  rare: ['db.deadlock', 'db.migration_failure', 'db.storage_full', 'deploy.config_drift', 'iam.sso_config', 'iam.token_expiry', 'net.egress', 'ord.duplicate_order', 'pay.settlement_delay', 'req.onboarding', 'sec.secret_exposure'],
+  order: ['retired', 'stubs', 'dedupe', 'notes', 'pii'], seed: 1, nTest: 6, nVal: 4,
+  rows: [
+    ["INC-0412", 12, "payments-api", "deploy.rollout_stuck", "DEP-8412 rollout stuck: pods never ready", "Rollout of DEP-8412 paused at 0/6 ready on payments-api. Readiness probe fails on every new pod.", "g01"],
+    ["INC-0413", 12, "payments-api", "deploy.rollout_stuck", "Health checks failing on new pods after DEP-8412", "Since DEP-8412 started, new payments-api pods fail health checks and the rollout has stopped. Reach me at eng-214@ops-lab.example if you need more.", "g01"],
+    ["INC-0420", 15, "orders-api", "avail.latency", "orders-api p95 latency above objective", "p95 is 1,480 ms against a 300 ms objective; no errors.", "g02"],
+    ["INC-0421", 15, "orders-api", "avail.latency", "orders-api p95 latency above objective", "p95 is 1,480 ms against a 300 ms objective; no errors.", "g02"],
+    ["INC-0433", 21, "identity-svc", "net.tls_certificate", "Users cannot sign in: certificate error", "Sign-in fails with a certificate warning; the identity certificate expired at 08:10. Call me on +44 20 7946 0123.", "g03"],
+    ["INC-0437", 24, "payments-api", "pay.provider_outage", "Declines from provider-b only", "provider-b times out on 41% of authorisations; other providers normal.", "g04"],
+    ["INC-0438", 24, "payments-api", "pay.provider_outage", "provider-b authorisations timing out", "Calls to provider-b fail with 504 for 12 minutes; provider-a and provider-c are fine.", "g04"],
+    ["INC-0441", 27, "orders-api", "db.deadlock", "Deadlocks on orders-api order updates", "14 deadlocks an hour between the order update and the inventory job on db-orders-1.", "g05"],
+    ["INC-0448", 33, "identity-svc", "iam.sso_config", "OIDC redirect URI mismatch on identity-svc", "Federated sign-in fails with redirect_uri mismatch since the domain move.", "g06"],
+    ["INC-0452", 36, "payments-api", "obs.alert_noise", "Alert payments-api error rate high fired 9 times overnight", "The alert fired 9 times; no customer impact, dashboards normal.", "g07"],
+    ["INC-0453", 36, "payments-api", "obs.alert_noise", "Alert payments-api error rate high fired 9 times overnight", "The alert fired 9 times; no customer impact, dashboards normal.", "g07"],
+    ["INC-0454", 36, "payments-api", "obs.alert_noise", "Alert payments-api error rate high fired 9 times overnight", "The alert fired 9 times; no customer impact, dashboards normal.", "g07"],
+    ["INC-0460", 41, "orders-api", "ord.stuck_order", "Orders stuck in awaiting_payment", "23 orders stuck in awaiting_payment although payment succeeded. Customer email: customer4821@mail.example.", "g08"],
+    ["INC-0461", 42, "orders-api", "ord.stuck_order", "Orders not moving to shipped", "Orders remain in packed for 5 hours; the warehouse event was not consumed.", "g08"],
+    ["INC-0466", 47, "identity-svc", "iam.access_request", "Need deploy role on identity-svc", "Requesting the deployer role on identity-svc; I get 403 when I try to release.", "g09"],
+    ["INC-0471", 52, "payments-api", "legacy.other", "Something odd with checkout", "Not working as expected since yesterday.", "g10"],
+    ["INC-0475", 55, "orders-api", "net.egress", "Outbound calls from orders-api failing", "orders-api cannot reach external endpoints; NAT gateway errors since 14:05.", "g11"],
+    ["INC-0480", 60, "payments-api", "deploy.pipeline_failure", "Pipeline failed at integration tests for payments-api", "Build 311 of payments-api failed in the integration test stage; nothing was promoted.", "g12"],
+    ["INC-0483", 61, "identity-svc", "iam.login_failure", "Sign-in page errors for staff", "", "g13"],
+    ["INC-0487", 66, "orders-api", "sec.secret_exposure", "API key committed to repository", "An orders-api API key was pushed to a public branch; rotate it. Header was Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzdmMtMTIifQ.c2lnbmF0dXJlLXRlc3Q.", "g14"],
+    ["INC-0492", 70, "payments-api", "avail.error_rate", "5xx rate raised on payments-api", "12% of requests to payments-api return 503; the rest succeed. Recategorised to avail.error_rate by the resolver.", "g15"],
+    ["INC-0498", 74, "orders-api", "req.quota_increase", "Quota increase for orders-api", "Requesting 64 more vCPUs for orders-api ahead of the sale.", "g16"],
+    ["INC-0503", 80, "identity-svc", "avail.health_check", "Health checks flapping on identity-svc", "Liveness probe fails intermittently on identity-svc pods; no deployment in progress.", "g17"],
+    ["INC-0509", 84, "payments-api", "pay.decline_spike", "Card declines up across all providers", "Decline rate rose to 38% on every provider. Card used: 4111 1111 1111 1111.", "g18"],
+    ["INC-0510", 85, "payments-api", "pay.decline_spike", "Decline spike on checkout", "Declines doubled across providers since 09:20; no single provider at fault.", "g18"],
+    ["INC-0512", 88, "orders-api", "avail.error_rate", "orders-api returning intermittent 500s", "About 30 errors a minute on the orders endpoint; service still up.", "g19"],
+    ["INC-0513", 88, "orders-api", "deploy.feature_flag", "orders-api returning intermittent 500s", "About 30 errors a minute on the orders endpoint; service still up.", "g19"],
+    ["INC-0518", 93, "identity-svc", "net.dns", "DNS lookups failing for identity-svc", "identity-svc cannot resolve the internal name of auth-node-3; NXDOMAIN.", "g20"],
+    ["INC-0524", 97, "payments-api", "deploy.config_drift", "Live config on payments-api differs from Git", "Config audit found 7 keys that are not in the repository; someone edited the config map by hand.", "g21"],
+    ["INC-0530", 102, "orders-api", "obs.log_pipeline", "Logs delayed for orders-api", "orders-api logs arrive 18 minutes late in the log explorer. Closed as obs.log_pipeline.", "g22"],
+    ["INC-0536", 108, "identity-svc", "iam.mfa", "MFA codes rejected", "See title.", "g23"],
+    ["INC-0541", 113, "payments-api", "deploy.rollout_stuck", "DEP-8412 rollout stuck again on payments-api", "The rollout of DEP-8412 stalled a second time at 0/6 ready after the retry.", "g01"],
+    ["INC-0545", 118, "orders-api", "db.connection_pool", "Connection pool exhausted on orders-api", "orders-api logs 'timeout acquiring connection' at month-end load; pool size 20.", "g24"],
+    ["INC-0551", 124, "identity-svc", "legacy.other", "Account locked out", "My account is locked after 6 failed attempts; please unlock.", "g25"],
+    ["INC-0556", 131, "payments-api", "req.new_environment", "New staging namespace for payments-platform", "Please create a staging namespace for the payments-platform team.", "g26"],
+    ["INC-0562", 139, "orders-api", "ord.duplicate_order", "Customer charged twice, two orders", "Checkout created two orders for one basket after a retry. Reach me on +44 20 7946 0456.", "g27"],
+    ["INC-0567", 146, "identity-svc", "net.tls_certificate", "Certificate expired on identity-svc", "Clients get 'certificate has expired' calling identity-svc.", "g30"],
+    ["INC-0573", 152, "payments-api", "pay.settlement_delay", "Settlement file late from provider-a", "Today's settlement file from provider-a has not arrived; payouts on hold.", "g28"],
+    ["INC-0579", 160, "orders-api", "db.storage_full", "Disk almost full on db-orders-1", "Database volume on db-orders-1 at 91% and rising 6 GB a day.", "g29"]
+  ].map(([id, day, svc, cat, title, desc, g]) => ({ id, day, svc, cat, title, desc, g }))
+};
+const NOTE = /\s*(?:Recategorised to|Closed as) [a-z]+\.[a-z_]+(?: by the resolver)?\./;
+const PII = [['TOKEN', /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g], ['CARD', /\b(?:\d[ -]?){13,19}\b/g], ['EMAIL', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g], ['PHONE', /(?:\+\d{1,3}|\b0)[\d ()-]{8,}\d/g]];
+const luhn = d => { let t = 0, f = false; for (let i = d.length - 1; i >= 0; i--) { let x = +d[i]; if (f) { x *= 2; if (x > 9) x -= 9; } t += x; f = !f; } return t % 10 === 0; };
+function redact(text) { let out = text; const found = []; for (const [k, re] of PII) out = out.replace(re, m => { if (k === 'CARD' && !luhn(m.replace(/\D/g, ''))) return m; found.push(k); return `<${k}>`; }); return [out, found]; }
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function shuffle(a, seed) { const r = mulberry(seed), b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
+const S = { c: { retired: false, stubs: false, dedupe: false, notes: false, pii: false }, split: 'random', sel: 'INC-0413', busy: false, b: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const norm = r => { let d = r.desc.replace(NOTE, ''); d = redact(d)[0]; return (r.title + '|' + d).toLowerCase().replace(/\s+/g, ' ').trim(); };
+// Issues exist whatever the switches say; the switches decide which are acted on.
+const ISS = {}; (function () {
+  const grp = {}; DATA.rows.forEach(r => (grp[norm(r)] = grp[norm(r)] || []).push(r));
+  DATA.rows.forEach(r => { const g = grp[norm(r)], i = []; ISS[r.id] = i;
+    if (r.cat === 'legacy.other') i.push('R'); if (r.desc.trim().length < 12) i.push('S');
+    if (g.length > 1) i.push(new Set(g.map(x => x.cat)).size > 1 ? 'C' : (g[0] !== r ? 'D' : '')); if (NOTE.test(r.desc)) i.push('N'); if (redact(r.desc)[1].length) i.push('P'); });
+  DATA.rows.forEach(r => ISS[r.id] = ISS[r.id].filter(Boolean));
+})();
+function build() {
+  const st = {}; DATA.rows.forEach(r => st[r.id] = { r, drop: null, fix: [], desc: r.desc });
+  DATA.rows.forEach(r => { const s = st[r.id], i = ISS[r.id];
+    if (S.c.retired && i.includes('R')) s.drop = 'retired label'; else if (S.c.stubs && i.includes('S')) s.drop = 'empty or stub description';
+    else if (S.c.dedupe && i.includes('C')) s.drop = 'conflicting labels'; });
+  if (S.c.dedupe) { DATA.rows.forEach(r => { const s = st[r.id]; if (s.drop || !ISS[r.id].includes('D')) return; s.drop = 'repeat filing'; }); }
+  const kept = DATA.rows.filter(r => !st[r.id].drop);
+  kept.forEach(r => { const s = st[r.id];
+    if (S.c.notes && NOTE.test(s.desc)) { s.desc = s.desc.replace(NOTE, ''); s.fix.push('note'); }
+    if (S.c.pii) { const [t, f] = redact(s.desc); if (f.length) { s.desc = t; s.fix.push('pii'); } } });
+  kept.forEach(r => { const s = st[r.id], i = ISS[r.id]; s.open = [];
+    if (i.includes('R') && !S.c.retired) s.open.push('R'); if (i.includes('S') && !S.c.stubs) s.open.push('S');
+    if ((i.includes('D') || i.includes('C')) && !S.c.dedupe) s.open.push(i.includes('C') ? 'C' : 'D');
+    if (redact(s.desc)[1].length) s.open.push('P'); if (s.desc.includes(r.cat)) s.open.push('N'); });
+  let train = [], val = [], test = [];
+  if (S.split === 'random') { const o = shuffle(kept, DATA.seed); test = o.slice(0, DATA.nTest); val = o.slice(DATA.nTest, DATA.nTest + DATA.nVal); train = o.slice(DATA.nTest + DATA.nVal); }
+  else if (S.split === 'time') { const o = kept.slice().sort((a, b) => a.day - b.day || (a.id < b.id ? -1 : 1)), n = o.length; train = o.slice(0, n - DATA.nTest - DATA.nVal); val = o.slice(n - DATA.nTest - DATA.nVal, n - DATA.nTest); test = o.slice(n - DATA.nTest); }
+  else { const gs = {}; kept.forEach(r => (gs[r.g] = gs[r.g] || []).push(r)); shuffle(Object.keys(gs), DATA.seed).forEach(g => { if (test.length < DATA.nTest) test.push(...gs[g]); else if (val.length < DATA.nVal) val.push(...gs[g]); else train.push(...gs[g]); }); }
+  const tg = new Set(train.map(r => r.g)), leak = new Set([...test, ...val].filter(r => tg.has(r.g)).map(r => r.id));
+  const reasons = {}; Object.values(st).forEach(s => s.drop && (reasons[s.drop] = (reasons[s.drop] || 0) + 1));
+  return { st, kept, train, val, test, leak, reasons, leakT: test.filter(r => leak.has(r.id)).length, leakV: val.filter(r => leak.has(r.id)).length,
+    pii: kept.filter(r => st[r.id].open.includes('P')).length, ans: kept.filter(r => st[r.id].open.includes('N')).length, rareTrain: train.filter(r => DATA.rare.includes(r.cat)).length };
+}
+const NAMES = { random: 'a random split', time: 'a split by time', group: 'a split by incident' };
+function line(r) {
+  const s = S.b.st[r.id], o = { systemInstruction: { role: 'system', parts: [{ text: DATA.sys }] },
+    contents: [{ role: 'user', parts: [{ text: `Service: ${r.svc}\nTitle: ${r.title}\nDescription: ${s.desc}` }] }, { role: 'model', parts: [{ text: r.cat }] }] };
+  let h = esc(JSON.stringify(o));
+  PII.forEach(([k, re]) => { h = h.replace(re, m => (k === 'CARD' && !luhn(m.replace(/\D/g, ''))) ? m : `<mark>${m}</mark>`); });
+  h = h.replace(/&lt;(PHONE|EMAIL|CARD|TOKEN)&gt;/g, '<span class="ph">&lt;$1&gt;</span>');
+  if (s.open.includes('N')) h = h.replace(/(Recategorised to|Closed as) [a-z]+\.[a-z_]+( by the resolver)?\./, '<mark>$&</mark>');
+  return h;
+}
+function render() {
+  svg.innerHTML = ''; const b = S.b, rows = DATA.rows, cw = 60, pitch = 66.5;
+  el('text', { x: 16, y: 20, 'font-size': 12.5, 'font-weight': 700, text: `Raw export: ${rows.length} tickets` }, svg);
+  rows.forEach((r, i) => {
+    const s = b.st[r.id], x = 16 + (i % 13) * pitch, y = 30 + Math.floor(i / 13) * 44, g = el('g', {}, svg), sel = S.sel === r.id;
+    const dropped = !!s.drop, bad = !dropped && s.open.length, fixed = !dropped && s.fix.length && !bad;
+    el('rect', { x, y, width: cw, height: 38, rx: 6, fill: dropped ? 'var(--surface)' : bad ? 'var(--warn-soft)' : 'var(--ok-soft)', stroke: sel ? 'var(--accent)' : dropped ? 'var(--border)' : bad ? 'var(--warn)' : 'var(--ok)', 'stroke-width': sel ? 3 : 1, 'stroke-dasharray': dropped ? '4 3' : '' }, g);
+    el('text', { x: x + 6, y: y + 15, 'font-size': 11, 'font-weight': 700, 'font-family': 'var(--mono)', class: dropped ? 'muted' : '', text: r.id.slice(-3) + (DATA.rare.includes(r.cat) ? ' r' : '') }, g);
+    const L = { 'retired label': 'R', 'empty or stub description': 'S', 'repeat filing': 'D', 'conflicting labels': 'C' };
+    const tag = dropped ? '✗ ' + L[s.drop] : bad ? s.open.join(' ') : fixed ? '✎' : '';
+    el('text', { x: x + 6, y: y + 31, 'font-size': 10.5, 'font-weight': 600, fill: dropped ? 'var(--muted)' : bad ? 'var(--warn)' : 'var(--ok)', text: tag }, g);
+    svgButton(g, `Ticket ${r.id}: ${dropped ? 'dropped, ' + s.drop : 'kept'}`, () => { S.sel = r.id; show(); });
+  });
+  // funnel
+  const names = [['Raw export', rows.length], ['− retired labels', b.reasons['retired label'] || 0], ['− empty or stub descriptions', b.reasons['empty or stub description'] || 0], ['− repeat filings merged', b.reasons['repeat filing'] || 0], ['− conflicting labels', b.reasons['conflicting labels'] || 0], ['= clean examples', b.kept.length]];
+  el('text', { x: 16, y: 178, 'font-size': 12.5, 'font-weight': 700, text: 'Funnel' }, svg);
+  names.forEach(([n, v], i) => { const y = 190 + i * 24, first = i === 0 || i === 5;
+    el('text', { x: 16, y: y + 11, 'font-size': 11, text: n }, svg);
+    el('rect', { x: 200, y, width: Math.max(2, v * 5.2), height: 14, rx: 3, fill: first ? 'var(--accent)' : 'var(--bad)', opacity: first ? 1 : .8 }, svg);
+    el('text', { x: 206 + Math.max(2, v * 5.2), y: y + 11, 'font-size': 11, 'font-weight': 700, text: v }, svg); });
+  // split
+  el('text', { x: 470, y: 178, 'font-size': 12.5, 'font-weight': 700, text: `After ${NAMES[S.split]}` }, svg);
+  const draw = (arr, x0, y0, per, label, col) => {
+    el('text', { x: x0, y: y0 - 8, 'font-size': 11, 'font-weight': 600, text: `${label} ${arr.length}` }, svg);
+    arr.forEach((r, i) => { const g = el('g', {}, svg), lk = b.leak.has(r.id), sel = S.sel === r.id;
+      el('rect', { x: x0 + (i % per) * 20, y: y0 + Math.floor(i / per) * 20, width: 16, height: 16, rx: 3, fill: col, stroke: sel ? 'var(--text)' : lk ? 'var(--bad)' : 'none', 'stroke-width': sel || lk ? 3 : 0 }, g);
+      svgButton(g, `Ticket ${r.id} in ${label}${lk ? ', shares an incident with a training row' : ''}`, () => { S.sel = r.id; show(); }); }); };
+  draw(b.train, 470, 204, 12, 'Train', 'var(--p0)'); draw(b.val, 740, 204, 7, 'Validation', 'var(--p3)'); draw(b.test, 740, 266, 7, 'Test', 'var(--p1)');
+  el('text', { x: 470, y: 320, 'font-size': 10.5, class: 'muted', text: 'Red outline: an evaluation row whose incident also appears in training.' }, svg);
+}
+function show() {
+  S.b = build(); render(); const b = S.b, r = DATA.rows.find(x => x.id === S.sel), s = b.st[r.id];
+  document.querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', S.c[x.dataset.c]));
+  document.querySelectorAll('#splitSeg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === S.split));
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${b.kept.length}</b><span>examples kept of ${DATA.rows.length}</span></div><div class="stat"><b>${b.train.length} / ${b.val.length} / ${b.test.length}</b><span>train / validation / test</span></div>` +
+    `<div class="stat"><b>${b.pii}</b><span>kept rows with personal data</span></div><div class="stat"><b>${b.ans}</b><span>inputs that contain the answer</span></div><div class="stat"><b>${b.leakT} + ${b.leakV}</b><span>leaky test + validation rows</span></div><div class="stat"><b>${b.rareTrain}</b><span>rare-category rows in train</span></div>`;
+  const probs = []; if (b.pii) probs.push(`${b.pii} row${b.pii === 1 ? '' : 's'} with personal data`); if (b.ans) probs.push(`${b.ans} with the answer in the text`);
+  const open = b.kept.filter(x => b.st[x.id].open.some(c => 'RSDC'.includes(c))).length; if (open) probs.push(`${open} row${open === 1 ? '' : 's'} with a quality problem you have not acted on`);
+  if (b.leakT + b.leakV) probs.push(`${b.leakT + b.leakV} evaluation row${b.leakT + b.leakV === 1 ? '' : 's'} that share an incident with training`);
+  const v = document.getElementById('verdict');
+  if (probs.length) { v.className = 'note warn'; v.innerHTML = `<b>Not ready to write the files:</b> ${probs.join('; ')}.`; }
+  else { v.className = 'note ok'; v.innerHTML = `<b>Ready:</b> ${b.kept.length} examples, no personal data, no answers in the inputs and no shared incidents across the split. Write <code>train.jsonl</code> (${b.train.length}) and <code>validation.jsonl</code> (${b.val.length}); keep the ${b.test.length} test rows out of both.`; }
+  const where = b.train.includes(r) ? 'train.jsonl' : b.val.includes(r) ? 'validation.jsonl' : b.test.includes(r) ? 'the test set (not written to a tuning file)' : null;
+  document.getElementById('jTitle').textContent = s.drop ? `${r.id}: dropped (${s.drop})` : `${r.id} → ${where}${b.leak.has(r.id) ? ' (shares an incident with a training row)' : ''}`;
+  document.getElementById('jsonl').innerHTML = s.drop ? `<span class="cm"># not written. Raw text: ${esc(r.title)}. ${esc(r.desc || '(empty)')}  [label: ${esc(r.cat)}]</span>` : line(r);
+}
+async function runAll() {
+  if (S.busy) return; S.busy = true; document.getElementById('runBtn').disabled = true;
+  Object.keys(S.c).forEach(k => S.c[k] = false); S.split = 'random'; show();
+  const msg = { retired: 'retired labels', stubs: 'empty stubs', dedupe: 'repeat and conflicting rows', notes: 'resolver notes', pii: 'personal data' };
+  for (const k of DATA.order) { await sleep(reducedMotion ? 0 : 500); S.c[k] = true; show(); logLine(logEl, `${k === 'dedupe' ? 'Merged' : 'Handled'} ${msg[k]}: ${S.b.kept.length} rows kept.`); }
+  await sleep(reducedMotion ? 0 : 500); S.split = 'group'; show(); logLine(logEl, `Split by incident: ${S.b.leakT + S.b.leakV} leaky evaluation rows.`, true);
+  S.busy = false; document.getElementById('runBtn').disabled = false;
+}
+document.querySelectorAll('[data-c]').forEach(x => x.onclick = () => { const k = x.dataset.c; S.c[k] = !S.c[k]; show(); logLine(logEl, `${x.textContent}: ${S.c[k] ? 'on' : 'off'}. ${S.b.kept.length} rows kept, ${S.b.pii} with personal data.`); });
+segBind('splitSeg', v => { S.split = v; show(); logLine(logEl, `${NAMES[v][0].toUpperCase() + NAMES[v].slice(1)}: ${S.b.leakT} leaky test and ${S.b.leakV} leaky validation rows, ${S.b.rareTrain} rare-category rows in train.`); });
+document.getElementById('runBtn').onclick = runAll;
+document.getElementById('resetBtn').onclick = () => { if (S.busy) return; Object.keys(S.c).forEach(k => S.c[k] = false); S.split = 'random'; S.sel = 'INC-0413'; show(); logLine(logEl, 'Reset: every check off, random split.'); };
+show();
+logLine(logEl, 'All checks start off. Click INC-0413 (selected) to see the email address that would go into the file, then run the checks.');
+
+renderQuiz('quiz', [
+  { q: 'INC-0512 and INC-0513 have identical text but different labels (<code>avail.error_rate</code> and <code>deploy.feature_flag</code>). Why does the build drop both instead of keeping one?',
+    options: [
+      'Duplicates are always dropped, whatever their labels',
+      'The same text with two labels means at least one is wrong and you cannot tell which; keeping either teaches an arbitrary answer. Send the pair for review',
+      'The model needs fewer than 40 examples per category',
+      'Conflicting labels are fine; the model averages them'],
+    answer: 1,
+    explain: 'Repeat filings with the same label are merged to one row (INC-0421, 0453 and 0454 here). When the labels disagree, merging would pick a winner at random, so the check drops the whole group and leaves it for a person to relabel.' },
+  { q: 'With every check on and a random split, 2 of the 6 test rows and 2 of the 4 validation rows share an incident with a training row. What does that do, and what fixes it?',
+    options: [
+      'Nothing: the rows are different tickets',
+      'It makes the scores pessimistic',
+      'It only matters for the validation set, not the test set',
+      'It makes both scores optimistic, because the model has seen near-identical cases. Splitting by incident group leaves no shared incidents'],
+    answer: 3,
+    explain: 'Follow-ups about one incident (the three DEP-8412 tickets, the two provider-b tickets) read alike. A random split scatters them across train and test. Switch to “By incident” and the leak count falls to 0 + 0. A time split leaves one validation row leaking, because the DEP-8412 incident straddles the cut-off.' },
+  { q: '6 of the 39 raw tickets contain an email address, a phone number, a card number or a bearer token. What do you do before the file goes to Cloud Storage?',
+    options: [
+      'Redact each match with a placeholder, then scan the output again and fail the build if anything is left',
+      'Nothing: only the label matters to the model',
+      'Keep them, so the model learns what real tickets look like',
+      'Delete the description field from every example'],
+    answer: 0,
+    explain: 'A model trained on text can repeat it. The check redacts with <code>&lt;EMAIL&gt;</code>, <code>&lt;PHONE&gt;</code>, <code>&lt;CARD&gt;</code> and <code>&lt;TOKEN&gt;</code>, and the stat “kept rows with personal data” is the second scan: it must read 0.' },
+  { q: 'A resolver’s note, “Recategorised to avail.error_rate by the resolver.”, sits in a ticket’s description. Why is it removed from the training input?',
+    options: [
+      'It makes the line too long for the 131,072-token limit',
+      'Notes are personal data',
+      'It contains the answer, so the model learns to copy it. At serving time the note does not exist, so accuracy falls',
+      'It is harmless extra context'],
+    answer: 2,
+    explain: 'Only fields known when the ticket is created may appear in the input. Anything written after triage (a resolution, a recategorisation, a note) leaks the label. The stat “inputs that contain the answer” counts these, and the check strips them.' },
+  { q: 'After all five checks, how many examples are kept from the 39 tickets, and where do the rest go?',
+    options: [
+      '39: nothing is dropped, only fixed',
+      '35: only the retired labels and stubs are dropped',
+      '32: retired labels, stubs and repeat filings are dropped',
+      '30: 2 retired labels, 2 stubs, 3 repeat filings and 2 conflicting rows are dropped'],
+    answer: 3,
+    explain: '39 − 2 − 2 − 3 − 2 = 30. Stripping the resolver notes and redacting personal data change rows but do not remove them. The funnel on the page shows each step, and the full-size dataset uses the same checks.' }
+]);
+</script>
+</body>
+</html>

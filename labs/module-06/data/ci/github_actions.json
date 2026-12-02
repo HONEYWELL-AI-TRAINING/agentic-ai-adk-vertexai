@@ -1,0 +1,71 @@
+{
+ "_about": "Synthetic GitHub Actions data for the offline stand-in (ci_standin_server.py), one repository per service under GITHUB_OWNER. Field names follow the GitHub MCP server v2.3.0 minimal types (MinimalWorkflowRun, MinimalWorkflowJob). Every ID is fictional.",
+ "repositories": {
+  "payments-api": {
+   "workflows": [
+    {"id": 6120417, "name": "ci", "path": ".github/workflows/ci.yml", "state": "active"},
+    {"id": 6120533, "name": "deploy", "path": ".github/workflows/deploy.yml", "state": "active"}
+   ],
+   "runs": [
+    {"id": 88120412, "name": "deploy", "display_title": "DEP-8812 payments-api release", "workflow_id": 6120533,
+     "run_number": 412, "run_attempt": 1, "event": "workflow_dispatch", "status": "completed", "conclusion": "failure",
+     "head_branch": "release/2026.11.28", "head_sha": "3f9c2e1a7d04b58e26c91f3a0b7e5d4c8a26f1e9",
+     "head_commit": {"message": "Warm the routing cache before serving traffic (PAY-388)"},
+     "path": ".github/workflows/deploy.yml", "actor": {"login": "release-bot"}, "triggering_actor": {"login": "release-bot"},
+     "created_at": "2026-11-28T00:40:11Z", "updated_at": "2026-11-28T01:10:47Z", "run_started_at": "2026-11-28T00:40:11Z"},
+    {"id": 88120297, "name": "ci", "display_title": "Warm the routing cache before serving traffic (PAY-388)", "workflow_id": 6120417,
+     "run_number": 2297, "run_attempt": 1, "event": "push", "status": "completed", "conclusion": "success",
+     "head_branch": "release/2026.11.28", "head_sha": "3f9c2e1a7d04b58e26c91f3a0b7e5d4c8a26f1e9",
+     "head_commit": {"message": "Warm the routing cache before serving traffic (PAY-388)"},
+     "path": ".github/workflows/ci.yml", "actor": {"login": "eng-077"}, "triggering_actor": {"login": "eng-077"},
+     "created_at": "2026-11-27T23:58:12Z", "updated_at": "2026-11-28T00:09:40Z", "run_started_at": "2026-11-27T23:58:12Z"},
+    {"id": 88110411, "name": "deploy", "display_title": "payments-api release 2026.11.20 (CR-3301)", "workflow_id": 6120533,
+     "run_number": 411, "run_attempt": 1, "event": "workflow_dispatch", "status": "completed", "conclusion": "success",
+     "head_branch": "release/2026.11.20", "head_sha": "5b0e9d4c27a1f3e86d2c90b4a7f15e3d8c6b2a01",
+     "head_commit": {"message": "Raise the connection pool size to 40 (INC-1964)"},
+     "path": ".github/workflows/deploy.yml", "actor": {"login": "release-bot"}, "triggering_actor": {"login": "release-bot"},
+     "created_at": "2026-11-20T20:52:18Z", "updated_at": "2026-11-20T21:19:47Z", "run_started_at": "2026-11-20T20:52:18Z"}
+   ],
+   "jobs": {
+    "88120412": [
+     {"id": 51001, "name": "build", "conclusion": "success", "started_at": "2026-11-28T00:40:20Z", "completed_at": "2026-11-28T00:47:02Z",
+      "log": "51001-build.log", "steps": [["Set up job", "success"], ["Checkout", "success"], ["Build and push image", "success"], ["Complete job", "success"]]},
+     {"id": 51002, "name": "contract-tests", "conclusion": "success", "started_at": "2026-11-28T00:47:10Z", "completed_at": "2026-11-28T00:54:31Z",
+      "log": "51002-contract-tests.log", "steps": [["Set up job", "success"], ["Start test stack", "success"], ["Run contract tests", "success"], ["Complete job", "success"]]},
+     {"id": 51003, "name": "rollout", "conclusion": "failure", "started_at": "2026-11-28T00:54:40Z", "completed_at": "2026-11-28T01:10:44Z",
+      "log": "51003-rollout.log", "steps": [["Set up job", "success"], ["Checkout", "success"], ["kubectl apply", "success"],
+                                           ["kubectl rollout status --timeout=15m", "failure"], ["Smoke test", "skipped"], ["Complete job", "success"]]}
+    ],
+    "88120297": [
+     {"id": 50871, "name": "unit-tests", "conclusion": "success", "started_at": "2026-11-27T23:58:20Z", "completed_at": "2026-11-28T00:03:11Z",
+      "log": null, "steps": [["Set up job", "success"], ["Run tests", "success"], ["Complete job", "success"]]},
+     {"id": 50872, "name": "integration-tests", "conclusion": "success", "started_at": "2026-11-28T00:03:15Z", "completed_at": "2026-11-28T00:09:38Z",
+      "log": "50872-integration-tests.log", "steps": [["Set up job", "success"], ["Start test stack", "success"], ["Run integration tests", "success"], ["Complete job", "success"]]}
+    ],
+    "88110411": [
+     {"id": 49211, "name": "build", "conclusion": "success", "started_at": "2026-11-20T20:52:25Z", "completed_at": "2026-11-20T20:58:02Z", "log": null, "steps": []},
+     {"id": 49212, "name": "contract-tests", "conclusion": "success", "started_at": "2026-11-20T20:58:10Z", "completed_at": "2026-11-20T21:05:40Z", "log": null, "steps": []},
+     {"id": 49213, "name": "rollout", "conclusion": "success", "started_at": "2026-11-20T21:05:44Z", "completed_at": "2026-11-20T21:19:45Z", "log": null, "steps": []}
+    ]
+   }
+  },
+  "orders-api": {
+   "workflows": [{"id": 6118802, "name": "deploy", "path": ".github/workflows/deploy.yml", "state": "active"}],
+   "runs": [
+    {"id": 88070398, "name": "deploy", "display_title": "DEP-8807 orders-api release", "workflow_id": 6118802,
+     "run_number": 398, "run_attempt": 1, "event": "workflow_dispatch", "status": "completed", "conclusion": "success",
+     "head_branch": "release/2026.11.26", "head_sha": "9b1d07a4e2c853f1d06b7a9e3c5f28d4b1a07e63",
+     "head_commit": {"message": "Quarantine the flaky refund contract test (ORD-1207)"},
+     "path": ".github/workflows/deploy.yml", "actor": {"login": "release-bot"}, "triggering_actor": {"login": "release-bot"},
+     "created_at": "2026-11-26T14:00:05Z", "updated_at": "2026-11-26T14:39:52Z", "run_started_at": "2026-11-26T14:00:05Z"}
+   ],
+   "jobs": {
+    "88070398": [
+     {"id": 50201, "name": "build", "conclusion": "success", "started_at": "2026-11-26T14:00:12Z", "completed_at": "2026-11-26T14:07:40Z", "log": null, "steps": []},
+     {"id": 50202, "name": "contract-tests", "conclusion": "success", "started_at": "2026-11-26T14:07:45Z", "completed_at": "2026-11-26T14:16:02Z", "log": null, "steps": []},
+     {"id": 50203, "name": "rollout", "conclusion": "success", "started_at": "2026-11-26T14:16:10Z", "completed_at": "2026-11-26T14:39:49Z", "log": null, "steps": []}
+    ]
+   }
+  }
+ }
+}

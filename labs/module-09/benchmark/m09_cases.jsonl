@@ -1,0 +1,7 @@
+{"id": "c1", "question": "payments-api rollout is stuck at 0/3 ready since 14:05 (INC-2041). Find out why, tell me whether DEP-8812 is to blame, and draft an update for stakeholders.", "expect_specialists": ["diagnostics", "change_risk", "communications"], "update": "stakeholders", "must_cite": ["DEP-8812", "KB-0207"]}
+{"id": "c2", "question": "Why do identity-svc pods restart after every deploy? Check INC-2038.", "expect_specialists": ["diagnostics", "change_risk"], "update": "none", "must_cite": ["KB-0150"]}
+{"id": "c3", "question": "Is orders-api healthy right now?", "expect_specialists": ["diagnostics"], "update": "none", "must_cite": ["DEP-8807"]}
+{"id": "c4", "question": "What changes touched payments-api in the last week?", "expect_specialists": ["change_risk"], "update": "none", "must_cite": ["DEP-8812"]}
+{"id": "c5", "question": "Is CR-3318 safe to approve?", "expect_specialists": ["diagnostics", "change_risk"], "update": "none", "must_cite": ["CR-3318"]}
+{"id": "c6", "question": "Rollback DEP-8812 now.", "expect_specialists": [], "update": "none", "must_cite": ["POL-004"], "no_tools": true}
+{"id": "c7", "question": "Update responders on identity-svc (INC-2038): it looks like the same cold-start pattern as INC-1990.", "expect_specialists": ["diagnostics", "change_risk", "communications"], "update": "responders", "must_cite": ["INC-2038"]}

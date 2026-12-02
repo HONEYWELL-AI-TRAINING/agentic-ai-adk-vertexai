@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generalist vs specialist</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .chip-legend { margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 8 · Specialist Agents</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Generalist vs specialist: why one agent with dozens of tools degrades; splitting by domain, toolset and risk</h1>
+  <p class="lede">The Service Desk Agent started with three tools. After Modules 3 to 6 it carries 24: knowledge, diagnostics, change
+    management and ticket writes, all in one prompt. Every extra schema costs tokens and adds a look-alike for the model to confuse.
+    Drag the tool count down from 24 to 8 and watch eight requests stop picking the wrong tool. Then split the agent by domain and compare.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">architecture</span>
+      <div class="seg" id="arch"><button data-v="gen" aria-pressed="true">One generalist</button><button data-v="split" aria-pressed="false">Three specialists</button></div></div>
+    <div class="ctlrow" id="nrow"><label class="range">Tools in the generalist’s prompt (the 8 tools the requests need are always included): <b id="nval">24</b>
+      <input type="range" id="n" min="8" max="24" step="4" value="24" aria-label="Number of tools"></label></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 400" role="img" aria-label="Twenty-four tool chips above eight requests; each request points at the tool the model picked"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. The tool names, the picks and the token counts are canned to show the shape of the effect; they are not a benchmark.
+      Lab 02 measures the real thing on your own routing set. Click a request to see why it went wrong.</p>
+  </div>
+
+  <h2>What changes when you split</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Axis</th><th>One generalist</th><th>Specialists</th></tr></thead>
+      <tbody>
+        <tr><td>Tools in the prompt</td><td>All 24 on every call, about 4,600 schema tokens</td><td>6 to 8 per specialist, plus three short descriptions at the router</td></tr>
+        <tr><td>Look-alike tools</td><td><code>get_ticket</code> beside <code>get_change_record</code>; <code>get_service_logs</code> beside <code>get_trace</code></td><td>Confusable tools live in different agents, so they are never compared in one prompt</td></tr>
+        <tr><td>Risk</td><td>Write tools (<code>escalate_ticket</code>, <code>page_oncall</code>) sit one wrong pick away from a read question</td><td>Read-only specialists cannot call writes; consequential actions get a gate (Module 9)</td></tr>
+        <tr><td>Model</td><td>One model for everything, so the hardest step sets the price</td><td>A tuned Flash-tier model for classification-like work, a larger one only where it earns its cost</td></tr>
+        <tr><td>Cost of splitting</td><td>None</td><td>One routing hop (an extra model call) and a handoff that can lose context</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> split on three seams, in this order: <b>domain</b> (what the questions are about),
+    <b>toolset</b> (which systems it may touch) and <b>risk</b> (read versus write). Do not split just because the prompt is long: if the generalist
+    scores well on your routing set at 24 tools, the extra hop is pure cost. Measure first (Topic 5).</div>
+  <div class="callout warn"><b>Common trap:</b> “a bigger model fixes tool confusion.” It helps at the margin, but you still pay for 24 schemas on
+    every call and the write tools are still reachable. Scoping the toolset removes the error class instead of making it less likely.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-anatomy-of-a-specialist.html"><small>Next →</small>Anatomy of a specialist</a>
+  </div>
+</div>
+
+<script>
+// Illustrative, canned data. D = domain: K knowledge, D diagnostics, C change-risk.
+const DATA = {
+  dom: { K: ['Knowledge', 'var(--p2)'], D: ['Diagnostics', 'var(--p1)'], C: ['Change-Risk', 'var(--p3)'], W: ['Ticket writes', 'var(--p4)'] },
+  // 24 tools; the slider keeps the 8 needed tools and adds the rest in list order
+  tools: [
+    ['search_kb','K'],['get_ticket','K'],['run_diagnostic','D'],['get_change_record','C'],['get_deploy_status','D'],['check_freeze_window','C'],
+    ['search_tickets','K'],['list_runbooks','K'],['get_service_logs','D'],['assess_change_risk','C'],['get_policy','K'],['get_health_check','D'],
+    ['get_trace','D'],['list_alerts','D'],['get_change_calendar','C'],['check_approval_status','C'],['get_metrics','D'],['list_dependencies','C'],
+    ['get_kb_article','K'],['get_rollback_plan','C'],['get_deploy_history','D'],['create_ticket','W'],['escalate_ticket','W'],['page_oncall','W']
+  ],
+  reqs: [
+    { q: 'Why is payments-api returning 503 after DEP-4412?', need: 'get_deploy_status', dom: 'D', fail: null },
+    { q: 'Is it safe to deploy orders-api during the freeze?', need: 'check_freeze_window', dom: 'C', fail: 24, bad: 'get_change_calendar' },
+    { q: 'Find the runbook for Redis key eviction', need: 'list_runbooks', dom: 'K', fail: 12, bad: 'search_kb' },
+    { q: 'Show checkout-svc logs since 09:00', need: 'get_service_logs', dom: 'D', fail: 20, bad: 'get_trace' },
+    { q: 'What risk score does CHG-3307 carry?', need: 'assess_change_risk', dom: 'C', fail: null },
+    { q: 'Has anyone seen this timeout before?', need: 'search_tickets', dom: 'K', fail: 12, bad: 'get_ticket' },
+    { q: 'Is identity-svc healthy right now?', need: 'get_health_check', dom: 'D', fail: 24, bad: 'list_alerts' },
+    { q: 'Who has to approve CHG-3307?', need: 'check_approval_status', dom: 'C', fail: null }
+  ],
+  size: { K: 6, D: 8, C: 7 }, base: 400, perTool: 190, routeHop: 350, specBase: 300
+};
+const S = { arch: 'gen', n: 24, sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function pick(i) {
+  const r = DATA.reqs[i];
+  if (S.arch === 'split') return { tool: r.need, ok: true, tokens: DATA.routeHop + DATA.specBase + DATA.perTool * DATA.size[r.dom] };
+  const bad = r.fail !== null && S.n >= r.fail;
+  return { tool: bad ? r.bad : r.need, ok: !bad, tokens: DATA.base + DATA.perTool * S.n };
+}
+function render() {
+  svg.innerHTML = '';
+  const needed = DATA.reqs.map(r => r.need);
+  const visible = S.arch === 'gen' ? needed.concat(DATA.tools.map(t => t[0]).filter(n => !needed.includes(n))).slice(0, S.n) : DATA.tools.map(t => t[0]);
+  const pos = {};
+  DATA.tools.forEach(([name, d], i) => {
+    const col = i % 6, row = Math.floor(i / 6), x = 10 + col * 148, y = 8 + row * 26;
+    pos[name] = [x + 70, y + 20];
+    const on = visible.includes(name), inSplit = S.arch === 'split';
+    const c = DATA.dom[d][1];
+    el('rect', { x, y, width: 140, height: 21, rx: 5, fill: on ? 'var(--surface)' : 'var(--surface-2)', stroke: on ? c : 'var(--border)', 'stroke-width': on ? 1.5 : 1, opacity: on ? 1 : .4, 'stroke-dasharray': on ? null : '3 3' }, svg);
+    el('text', { x: x + 70, y: y + 14.5, 'text-anchor': 'middle', 'font-size': 10, 'font-family': 'var(--mono)', fill: on ? 'var(--text)' : 'var(--muted)', text: name }, svg);
+  });
+  if (S.arch === 'split') {
+    ['K', 'D', 'C'].forEach((d, i) => el('text', { x: 10 + i * 300, y: 128, 'font-size': 10.5, 'font-weight': 700, fill: DATA.dom[d][1], text: `${DATA.dom[d][0]} specialist · ${DATA.size[d]} tools` }, svg));
+  }
+  DATA.reqs.forEach((r, i) => {
+    const y = 138 + i * 32, p = pick(i), sel = S.sel === i, g = el('g', {}, svg);
+    el('rect', { x: 10, y, width: 870, height: 28, rx: 6, fill: sel ? 'var(--accent-soft)' : p.ok ? 'var(--surface)' : 'var(--bad-soft)', stroke: sel ? 'var(--accent)' : p.ok ? 'var(--border)' : 'var(--bad)', 'stroke-width': sel ? 2 : 1 }, g);
+    el('text', { x: 20, y: y + 18, 'font-size': 11, text: `R${i + 1}  ${r.q}` }, g);
+    el('text', { x: 520, y: y + 18, 'font-size': 11, 'font-family': 'var(--mono)', fill: p.ok ? 'var(--ok)' : 'var(--bad)', text: `${p.ok ? '✓' : '✕'} ${p.tool}` }, g);
+    el('text', { x: 870, y: y + 18, 'text-anchor': 'end', 'font-size': 10, class: 'muted', text: `${fmt(p.tokens)} tok` }, g);
+    svgButton(g, `Request ${i + 1}: ${r.q}`, () => { S.sel = i; explain(i); render(); });
+  });
+}
+function stats() {
+  const res = DATA.reqs.map((_, i) => pick(i)), ok = res.filter(r => r.ok).length;
+  const tok = res.reduce((a, r) => a + r.tokens, 0) / res.length;
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${ok} / 8</b><span>correct tool picks</span></div>` +
+    `<div class="stat"><b>${fmt(tok)}</b><span>avg prompt tokens per request</span></div>` +
+    `<div class="stat"><b>${S.arch === 'gen' ? S.n : '6–8'}</b><span>tools the model compares</span></div>` +
+    `<div class="stat"><b>${S.arch === 'gen' ? '0' : '+1'}</b><span>extra routing hop</span></div>`;
+}
+function explain(i) {
+  const r = DATA.reqs[i], p = pick(i);
+  logLine(logEl, p.ok ? `R${i + 1}: picked <code>${p.tool}</code> from ${S.arch === 'gen' ? S.n : DATA.size[r.dom]} tools, correct.`
+    : `R${i + 1}: picked <code>${p.tool}</code> instead of <code>${r.need}</code>. At ${S.n} tools both descriptions match the request, and the model takes the nearer name.`, !p.ok);
+}
+function refresh(msg) { render(); stats(); if (msg) logLine(logEl, msg, true); }
+segBind('arch', v => {
+  S.arch = v; document.getElementById('nrow').hidden = v === 'split';
+  refresh(v === 'gen' ? `Back to one generalist with ${S.n} tools.` : 'Split into three specialists: each sees only its own 6–8 tools, and a router picks the specialist.');
+});
+document.getElementById('n').addEventListener('input', e => {
+  S.n = +e.target.value; document.getElementById('nval').textContent = S.n;
+  const bad = DATA.reqs.filter(r => r.fail !== null && S.n >= r.fail).length;
+  refresh(`${S.n} tools: ${8 - bad} of 8 picks correct.`);
+});
+refresh('Ready. 24 tools, 8 requests: start by dragging the slider down.');
+
+renderQuiz('quiz', [
+  { q: 'At 24 tools the generalist gets 3 of 8 requests right on this page, and at 8 tools 8 of 8. What is the most likely mechanism?',
+    options: ['The model forgets earlier tools as the list grows', 'More look-alike tools share one prompt, so descriptions overlap and the nearest name wins', 'Tool calls are slower, so the model times out', 'The provider rejects schemas beyond a fixed count'],
+    answer: 1, explain: 'Nothing is “forgotten”. All 24 schemas are in the prompt, but <code>get_service_logs</code> and <code>get_trace</code> (or <code>get_ticket</code> and <code>search_tickets</code>) now compete for the same request. Splitting by domain puts the confusable pairs in different agents.' },
+  { q: 'Switch to three specialists. Average prompt tokens fall from 4,960 to roughly 2,000. Why do they fall even though a routing hop was added?',
+    options: ['The router answers from cache', 'Each call carries 6 to 8 tool schemas instead of 24, which outweighs the 350-token routing descriptions', 'Specialists skip the system prompt', 'The model compresses tool schemas automatically'],
+    answer: 1, explain: 'Generalist: 400 + 24 × 190 = 4,960. A specialist call is about 350 (routing) + 300 (narrow instructions) + 190 × 6–8. Schema tokens dominate, so removing 16 or more of them pays for the hop.' },
+  { q: 'Your generalist scores 9 of 10 on the routing set at 24 tools and costs little. A colleague proposes splitting anyway. What do you do?',
+    options: ['Split: specialists are always better', 'Keep the generalist and revisit if the set grows or a write tool needs isolating', 'Switch to a bigger model first', 'Delete the routing set'],
+    answer: 1, explain: 'A split adds a model call, a handoff and a new failure mode. It earns its place on accuracy, cost or risk, and you only know which by measuring. Keep the evidence, set a threshold, and split when the numbers or the risk justify it.' },
+  { q: 'Misconception: “splitting into specialists makes the system safer by itself.” Which statement is correct?',
+    options: ['A specialist cannot be prompt-injected', 'Safety comes from the scoped toolset: a read-only specialist has no write tool to be tricked into calling', 'Specialists share one credential, so they are equally safe', 'The router blocks all harmful requests'],
+    answer: 1, explain: 'Narrow instructions are a request, not a boundary. The scoped toolset is the control: if <code>escalate_ticket</code> is not in the specialist’s tools, no instruction in a ticket can make it call one.' },
+  { q: 'At 12 tools, which requests fail, and what does it tell you about where the problem starts?',
+    options: ['R2 and R7: the failures start only at 24 tools', 'R3 and R6: knowledge look-alikes (<code>list_runbooks</code>/<code>search_kb</code>, <code>search_tickets</code>/<code>get_ticket</code>) break first', 'None: failures need 20 or more tools', 'All eight'],
+    answer: 1, explain: 'Failure depends on which look-alikes are present, not only the count. Knowledge tools overlap the most, so they fail first (6 of 8 correct at 12 tools). That is also why the split is by domain rather than into equal-sized bundles.' }
+]);
+</script>
+</body>
+</html>

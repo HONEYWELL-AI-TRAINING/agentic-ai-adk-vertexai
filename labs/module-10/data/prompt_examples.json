@@ -1,0 +1,7 @@
+{
+  "_note": "Questions used as few-shot examples in the Diagnostics specialist's prompt. A golden case that matches one is leaked: it may only sit in dev.",
+  "diagnostics_few_shot": [
+    "Why is payments-api stuck at 0/3 ready pods?",
+    "Is there a KB article on readiness probe timeouts?"
+  ]
+}

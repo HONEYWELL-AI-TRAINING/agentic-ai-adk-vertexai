@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 5 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-04/index.html">← Module 4</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 5 · Day 2 · 1.5 hours</div>
+  <h1>MCP Foundations &amp; Integration</h1>
+  <p class="lede">Interactive visualizations for each Module 5 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model,
+    GitHub or any MCP server.</p>
+  <div class="note">The outline vs the current spec: the MCP specification revision of 28 July 2026 made the protocol
+    stateless. There is no <code>initialize</code> handshake: a client may call <code>server/discover</code>, and every request carries
+    its protocol version. Sampling and roots are deprecated, and server-to-client requests became multi round-trip
+    requests. Most hosts and servers still speak <code>2025-11-25</code>, including ADK 2.15.1’s <code>McpToolset</code>, so these pages show
+    both. The message shapes were captured from a local mock server on the MCP Python SDK 2.3.0 and 1.30.0.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Integrate agents with enterprise systems through MCP, including a secured custom MCP server, and compose specialist and
+    multi-agent systems with human approval gates. <i>(Programme learning outcome 3. This module covers consuming and
+    reviewing prebuilt MCP servers; Module 6 builds the secured custom server.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">MCP Inspector</span><span class="pill">VS Code / Gemini CLI</span><span class="pill">Google ADK</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-why-mcp.html">
+      <div class="num">01</div><h3>Why MCP: the N × M integration problem</h3>
+      <p>Add agents and enterprise systems, and count the adapters you would write and maintain with and without MCP. Then let GitHub rename its CI tools and see what breaks.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-mcp-architecture.html">
+      <div class="num">02</div><h3>MCP architecture: hosts, clients, servers; tools, resources and prompts</h3>
+      <p>Click through the Service Desk Agent’s host, its clients and two servers. See who controls each primitive and the message that carries it, then follow one request end to end.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-transports.html">
+      <div class="num">03</div><h3>Transports: stdio vs streamable HTTP; local vs remote</h3>
+      <p>Send discover, list and call over stdio and over HTTP, in the current and the legacy protocol. Then drop a header, call from a web page and print to stdout to see what each transport rejects.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-consuming-mcp.html">
+      <div class="num">04</div><h3>Consuming MCP from VS Code, Gemini CLI and ADK</h3>
+      <p>Connect the GitHub MCP server to each host, choose its toolsets, filters and confirmations, and run the use case: why did the payments-api deployment fail CI?</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-reviewing-servers.html">
+      <div class="num">05</div><h3>Reviewing prebuilt servers: capability vs risk; MCP Inspector</h3>
+      <p>Inspect two candidate servers, choose mitigations, replay a poisoned tool description, an injected CI log and a silent update, and generate the risk-review note.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-elicitation-adapters.html">
+      <div class="num">06</div><h3>Stretch: sampling, roots and elicitation; MCP adapters for LangGraph</h3>
+      <p>Ask the on-call engineer for confirmation mid-call in both protocol versions, compare sampling and roots, and count the sessions a LangGraph node opens.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: connect the Service Desk Agent to a prebuilt GitHub MCP server to read CI status for a failing deployment, with no custom integration code</li>
+      <li>Lab: connect a prebuilt MCP server to the Solution Build agent; inspect traffic with MCP Inspector and write a short risk review</li>
+      <li>Solution Build: agent consuming MCP tools; MCP server risk-review note</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 1.5 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+  <div class="note">The <a href="../../labs/module-05/README.md">labs</a> run these steps for real: Lab 01 connects the agent to the GitHub server (or its offline stand-in, which serves the real v2.3.0 tool definitions), inspects the traffic with MCP Inspector and a wiretap, and adds the evidence adapter; Lab 02 reviews the server, catches a rug pull and writes the risk-review note. These pages use their own illustrative scenario (repository <code>eoc-demo/payments-api</code>, run 912204, a <code>ci-digest-mcp</code> server); the labs use <code>training-org/payments-api</code>, deploy run 412 (ID 88120412) and a <code>status-page</code> server. Two more differences: the lab agent keeps the server's own tool names (no <code>tool_name_prefix</code>), and the token is exported as <code>GITHUB_PAT</code> and handed to the server as <code>GITHUB_PERSONAL_ACCESS_TOKEN</code>.</div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 5 runs on Day 2,
+    after durable workflows and before the custom MCP server you build in Module 6.</p>
+</div>
+<script>renderProgramme('progmap', 'M05', ['M01', 'M02', 'M03', 'M04', 'M05']);</script>
+</body>
+</html>

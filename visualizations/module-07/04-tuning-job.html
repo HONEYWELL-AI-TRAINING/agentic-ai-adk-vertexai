@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running a tuning job</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 7 · Fine-Tuning LLMs on Vertex AI</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Running a tuning job: epochs, adapter size, learning-rate multiplier; reading loss curves</h1>
+  <p class="lede">A tuning job gives you two curves before it gives you a model. Training loss says the model is fitting the examples. Validation loss says whether
+    what it learned carries over to tickets it has not seen. Move the epochs, the adapter size, the multiplier and the amount of data, and learn to tell a good fit from underfitting,
+    overfitting and an unstable run before you look at any accuracy figure. The page starts on a job someone launched with 8 epochs.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><label class="range">epoch_count <input id="ep" type="range" min="1" max="12" step="1" value="8" aria-label="Epochs"> <b id="epV"></b></label>
+        <label class="range">learning_rate_multiplier <input id="lr" type="range" min="0.1" max="4" step="0.1" value="1" aria-label="Learning-rate multiplier"> <b id="lrV"></b></label></div>
+      <div class="ctlrow"><span class="ctl-label">adapter size</span>
+        <div class="seg" role="group" aria-label="Adapter size" id="aSeg"><button data-v="1" aria-pressed="false">1</button><button data-v="2" aria-pressed="false">2</button><button data-v="4" aria-pressed="false">4</button><button data-v="8" aria-pressed="true">8</button><button data-v="16" aria-pressed="false">16</button></div>
+        <span class="ctl-label">training examples</span>
+        <div class="seg" role="group" aria-label="Training examples" id="nSeg"><button data-v="300" aria-pressed="false">300</button><button data-v="1244" aria-pressed="true">1,244</button><button data-v="5000" aria-pressed="false">5,000</button></div></div>
+      <div class="ctlrow"><button class="primary" id="defBtn">First job: use the defaults</button><button id="resetBtn">Reset to the 8-epoch job</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Training loss and validation loss against epochs, with the lowest validation loss marked"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. The curves come from a small deterministic formula, not from a model: they show the shapes of underfitting, a good fit, overfitting and instability, not real loss values.
+      The Vertex AI docs give no range for the multiplier (the default is 1), so 0.1 to 4 is this page’s range. “Defaults” here means 4 epochs, adapter size 4 and multiplier 1: when you leave <code>epoch_count</code> and <code>adapter_size</code> unset, Vertex AI chooses for you.
+      Tokens billed = dataset tokens × epochs (the docs’ rule), with about 205 tokens an example; the $3 per 1M training tokens is the list rate for supervised tuning of Gemini 3.5 Flash-Lite ($0.003 per 1,000 tokens, read on 2 December 2026; Gemini 3.5 Flash is $10 per 1M).</p>
+  </div>
+
+  <h2>Reading the curves</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>What you see</th><th>Reading</th><th>What to try (one change at a time)</th></tr></thead>
+      <tbody>
+        <tr><td>Both curves still falling at the last epoch</td><td>Underfit: it has not finished learning</td><td>More epochs, a slightly higher multiplier (the docs: increase it to converge faster), more or cleaner data</td></tr>
+        <tr><td>Training keeps falling, validation turns up</td><td>Overfit: it is memorising the training examples</td><td>Fewer epochs, a lower multiplier (the docs: decrease it to avoid overfitting), a smaller adapter, more data, or serve an earlier checkpoint</td></tr>
+        <tr><td>Validation flattens near its minimum at the last epoch</td><td>Good fit</td><td>Stop tuning the settings and evaluate on held-out tickets (Topic 5)</td></tr>
+        <tr><td>Both curves jump about</td><td>The multiplier is too high</td><td>Lower it</td></tr>
+        <tr><td>Both stay high</td><td>Too little learning or inconsistent labels</td><td>Check the data first (Topic 3): conflicting labels cap how low loss can go</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h2>Before you launch, and what to read back</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Step</th><th>What to do</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Supply a validation set</td><td><code>validation_dataset=TuningValidationDataset(gcs_uri=…)</code></td><td>Without it there are no <code>/eval_</code> metrics, so you cannot see overfitting. The docs strongly recommend one</td></tr>
+        <tr><td>First job: defaults</td><td>Leave <code>epoch_count</code>, <code>adapter_size</code> and the multiplier unset</td><td>The docs recommend submitting the first job without changing hyperparameters. Then change one setting at a time</td></tr>
+        <tr><td>Keep the checkpoints</td><td><code>export_last_checkpoint_only=False</code></td><td>The SDK populates <code>tuned_model.checkpoints</code> only when intermediate checkpoints are enabled</td></tr>
+        <tr><td>Read back what was accepted</td><td><code>job.tuning_data_stats.supervised_tuning_data_stats</code></td><td>It reports the example count, <code>total_billable_token_count</code> and <code>tuning_step_count</code>, plus the number of examples dropped (<code>total_truncated_example_count</code>) with reasons such as too many tokens</td></tr>
+        <tr><td>Tag the run</td><td><code>tuned_model_display_name</code> and <code>labels</code></td><td>Taxonomy version and dataset date, so the loss curves can be traced to the data that produced them</td></tr>
+        <tr><td>Use the wait</td><td>Evaluate the lab’s pre-tuned reference model against the prompted baseline</td><td>The module’s lab runs the comparison while your own job trains (Topic 5)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Metric names, as the Vertex AI docs list them: <code>/train_total_loss</code>, <code>/train_fraction_of_correct_next_step_preds</code> and <code>/train_num_predictions</code> for the training set, and the same three with <code>/eval_</code> for the validation set. The <code>/eval_</code> metrics exist only if you supply a validation dataset. Confirm the names in your console before you build dashboards on them.</p>
+  <div class="callout"><b>Engineering takeaway:</b> run the first job with the defaults, as the docs advise, then change one setting at a time and keep the intermediate checkpoints (<code>export_last_checkpoint_only=False</code>), so that if validation loss turns up at epoch 4 you can serve the epoch-4 checkpoint instead of paying again. While the job runs, evaluate the lab’s pre-tuned reference model against the prompted baseline.</div>
+  <div class="callout warn"><b>Common trap:</b> treating loss as accuracy. Loss measures how well the model predicts the next token of the answer text, averaged over the examples. A lower validation loss is a good sign, not a result: score the tuned model on held-out tickets, rare categories included, before you say it is better (Topic 5).</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-tuning-dataset.html"><small>← Previous</small>Building a tuning dataset from historical tickets: JSONL, quality, train/validation split, leakage and PII checks</a>
+    <a class="next" href="05-evaluate-and-serve.html"><small>Next →</small>Evaluating the tuned model against the prompted baseline; serving and versioning the tuned endpoint</a>
+  </div>
+</div>
+
+<script>
+// A deterministic toy: curves for the shapes you will meet. Not a model of Gemini training.
+const DATA = { tokPerEx: 205, rate: 3.0, L0: 2.4, cap: 2.6, xmax: 12 };
+const S = { E: 8, r: 8, lr: 1.0, n: 1244 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+function model() {
+  const { E, r, lr, n } = S, c = Math.log2(r) + 1, f = n / 1244, L0 = DATA.L0;
+  const k = 0.85 * Math.pow(lr, 0.85) * (0.8 + 0.08 * c), trF = 0.04 + 0.22 / c, vF = 0.16 + 0.03 * (5 - c);
+  const rate = 0.0085 * c * Math.pow(lr, 0.8) / Math.pow(f, 0.8), spike = lr > 2.5 ? lr - 2.5 : 0, ramp = t => Math.min(1, t / 2);
+  const tr = t => trF + (L0 - trF) * Math.exp(-1.15 * k * t) + spike * 0.22 * Math.abs(Math.sin(5.3 * t)) * ramp(t);
+  const va = t => Math.min(DATA.cap, vF + (L0 - vF) * Math.exp(-k * t) + rate * Math.pow(Math.max(0, t - 3), 1.6) + spike * 0.25 * Math.abs(Math.sin(5.3 * t + 0.6)) * ramp(t));
+  const ep = []; for (let e = 1; e <= E; e++) ep.push([e, tr(e), va(e)]);
+  let best = ep[0]; ep.forEach(x => { if (x[2] < best[2]) best = x; });
+  const last = ep[ep.length - 1], prev = ep.length > 1 ? ep[ep.length - 2] : [0, L0, L0];
+  let diag = 'good';
+  if (spike > 0.15) diag = 'unstable'; else if (best[0] < E && last[2] - best[2] > 0.03) diag = 'overfit'; else if (prev[2] - last[2] > 0.08) diag = 'underfit';
+  return { tr, va, ep, best, last, diag };
+}
+const TXT = {
+  good: ['Good fit', 'ok', m => `Validation loss has levelled off near its lowest value (${m.best[2].toFixed(2)} at epoch ${m.best[0]}) and the gap to training loss is modest. Keep these settings and evaluate on held-out tickets.`],
+  underfit: ['Underfit', 'warn', m => `Validation loss is still falling at the last epoch (${m.last[2].toFixed(2)}). Add epochs, raise the multiplier a little or add data, one at a time.`],
+  overfit: ['Overfit', 'bad', m => `Validation loss bottomed at epoch ${m.best[0]} (${m.best[2].toFixed(2)}) and then rose to ${m.last[2].toFixed(2)} while training loss kept falling to ${m.last[1].toFixed(2)}. Serve the epoch-${m.best[0]} checkpoint, and next time set <code>epoch_count=${m.best[0]}</code>, or lower the multiplier or the adapter size.`],
+  unstable: ['Unstable', 'bad', m => `Both curves jump about from step to step. The multiplier (${S.lr.toFixed(1)}) is too high: lower it, towards the default of 1.`]
+};
+const sx = t => 60 + t * (810 / DATA.xmax), sy = v => 290 - v * (260 / DATA.cap);
+function poly(fn, col) {
+  const pts = [[0, DATA.L0]]; for (let t = 0.25; t <= S.E + 1e-9; t += 0.25) pts.push([t, fn(t)]);
+  el('polyline', { points: pts.map(p => sx(p[0]).toFixed(1) + ',' + sy(p[1]).toFixed(1)).join(' '), fill: 'none', stroke: col, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, svg);
+}
+function render(m) {
+  svg.innerHTML = '';
+  [0, 0.5, 1, 1.5, 2, 2.5].forEach(v => { el('line', { x1: 60, y1: sy(v), x2: 870, y2: sy(v), stroke: 'var(--border)', 'stroke-width': 1 }, svg); el('text', { x: 52, y: sy(v) + 4, 'text-anchor': 'end', 'font-size': 10.5, class: 'muted', text: v.toFixed(1) }, svg); });
+  for (let e = 0; e <= DATA.xmax; e++) el('text', { x: sx(e), y: 308, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: e }, svg);
+  el('text', { x: 465, y: 324, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'epoch' }, svg);
+  el('text', { x: 16, y: 18, 'font-size': 11, class: 'muted', text: 'loss' }, svg);
+  if (m.diag === 'overfit') el('rect', { x: sx(m.best[0]), y: 28, width: sx(S.E) - sx(m.best[0]), height: 262, fill: 'var(--bad-soft)', opacity: .5 }, svg);
+  poly(m.tr, 'var(--p0)'); poly(m.va, 'var(--p1)');
+  m.ep.forEach(([e, t, v]) => { el('circle', { cx: sx(e), cy: sy(t), r: 3.5, fill: 'var(--p0)' }, svg); el('circle', { cx: sx(e), cy: sy(v), r: 3.5, fill: 'var(--p1)' }, svg); });
+  const bx = sx(m.best[0]);
+  el('line', { x1: bx, y1: 28, x2: bx, y2: 290, stroke: 'var(--ok)', 'stroke-width': 2, 'stroke-dasharray': '5 4' }, svg);
+  el('text', { x: bx + (m.best[0] > 8 ? -6 : 6), y: 42, 'text-anchor': m.best[0] > 8 ? 'end' : 'start', 'font-size': 11, 'font-weight': 700, fill: 'var(--ok)', text: `★ lowest validation loss: epoch ${m.best[0]}` }, svg);
+  const g = el('g', {}, svg);
+  el('rect', { x: 640, y: 54, width: 224, height: 44, rx: 6, fill: 'var(--surface)', stroke: 'var(--border)' }, g);
+  el('line', { x1: 652, y1: 70, x2: 676, y2: 70, stroke: 'var(--p0)', 'stroke-width': 3 }, g); el('text', { x: 682, y: 74, 'font-size': 11.5, text: `training loss ${m.last[1].toFixed(2)}` }, g);
+  el('line', { x1: 652, y1: 88, x2: 676, y2: 88, stroke: 'var(--p1)', 'stroke-width': 3 }, g); el('text', { x: 682, y: 92, 'font-size': 11.5, text: `validation loss ${m.last[2].toFixed(2)}` }, g);
+}
+function show() {
+  const m = model(); render(m);
+  document.getElementById('epV').textContent = S.E; document.getElementById('lrV').textContent = S.lr.toFixed(1);
+  document.querySelectorAll('#aSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(S.r)));
+  document.querySelectorAll('#nSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(S.n)));
+  const [name, tone, fn] = TXT[m.diag], tokens = S.n * DATA.tokPerEx * S.E, cost = tokens / 1e6 * DATA.rate;
+  const v = document.getElementById('verdict'); v.className = 'note ' + tone; v.innerHTML = `<b>${name}.</b> ${fn(m)}`;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${name}</b><span>diagnosis</span></div><div class="stat"><b>epoch ${m.best[0]}</b><span>lowest validation loss (${m.best[2].toFixed(2)})</span></div>` +
+    `<div class="stat"><b>${fmt(tokens)}</b><span>training tokens billed (${fmt(S.n * DATA.tokPerEx)} × ${S.E})</span></div><div class="stat"><b>$${cost.toFixed(2)}</b><span>at $3 per 1M (Flash-Lite)</span></div>`;
+  return m;
+}
+const say = () => { const m = model(); return `${TXT[m.diag][0]}: validation ${m.last[2].toFixed(2)} at the end, lowest ${m.best[2].toFixed(2)} at epoch ${m.best[0]}.`; };
+document.getElementById('ep').oninput = e => { S.E = +e.target.value; show(); };
+document.getElementById('ep').onchange = () => logLine(logEl, `epoch_count=${S.E}. ${say()}`);
+document.getElementById('lr').oninput = e => { S.lr = +e.target.value; show(); };
+document.getElementById('lr').onchange = () => logLine(logEl, `learning_rate_multiplier=${S.lr.toFixed(1)}. ${say()}`);
+segBind('aSeg', v => { S.r = +v; show(); logLine(logEl, `Adapter size ${S.r}. ${say()}`); });
+segBind('nSeg', v => { S.n = +v; show(); logLine(logEl, `${fmt(S.n)} training examples. ${say()}`); });
+function set(o) { Object.assign(S, o); document.getElementById('ep').value = S.E; document.getElementById('lr').value = S.lr; show(); }
+document.getElementById('defBtn').onclick = () => { set({ E: 4, r: 4, lr: 1.0, n: 1244 }); logLine(logEl, `Defaults: 4 epochs, adapter size 4, multiplier 1. ${say()}`, true); };
+document.getElementById('resetBtn').onclick = () => { set({ E: 8, r: 8, lr: 1.0, n: 1244 }); logLine(logEl, `The 8-epoch job. ${say()}`); };
+show();
+logLine(logEl, 'The starting job overfits. Cut the epochs to the starred one, or press “First job: use the defaults”.');
+
+renderQuiz('quiz', [
+  { q: 'On the 8-epoch job the page starts with, training loss keeps falling but validation loss bottoms at epoch 4 and then rises. What is this, and what do you do?',
+    options: [
+      'Underfitting: add more epochs',
+      'A good fit: validation loss is what matters, so ignore the rise',
+      'A data leak: the validation set is too small',
+      'Overfitting: the model is memorising the examples. Serve the epoch-4 checkpoint, and next time set <code>epoch_count=4</code> (or lower the multiplier or adapter size)'],
+    answer: 3,
+    explain: 'A widening gap with validation loss turning up is the signature of overfitting. The docs’ guidance on the multiplier points the same way: decrease it to avoid overfitting. Keeping intermediate checkpoints is what lets you serve epoch 4 from an 8-epoch run.' },
+  { q: 'Set adapter size 16, 300 training examples and 4 epochs. What do the curves show?',
+    options: [
+      'A good fit: a bigger adapter always helps',
+      'Validation loss bottoms at epoch 3 and rises: a large adapter on a small dataset overfits sooner',
+      'Underfitting, because there are too few examples to learn from',
+      'Nothing changes: adapter size does not affect the curves'],
+    answer: 1,
+    explain: 'The docs say a larger adapter can learn more complex tasks but needs a larger dataset and longer training. With 300 examples there is too little signal for the extra capacity, so it starts fitting noise. With 1,244 or 5,000 examples the same adapter holds up.' },
+  { q: 'The 8-epoch job has finished with intermediate checkpoints exported. What is the best move, and what does the next run cost in training tokens?',
+    options: [
+      'Serve the epoch-4 checkpoint from <code>tuned_model.checkpoints</code>. Next time set <code>epoch_count=4</code>, which halves the training tokens from about 2.04 million to about 1.02 million',
+      'Throw it away and run 8 more epochs',
+      'Serve the final checkpoint: later is always better',
+      'Raise the multiplier to 4 and re-run'],
+    answer: 0,
+    explain: 'Tokens billed = dataset tokens × epochs, so 255,020 × 8 = 2,040,160 and 255,020 × 4 = 1,020,080. The epoch-4 checkpoint already exists, so serving it costs nothing extra.' },
+  { q: 'Training loss is 0.10 and still falling. A colleague says the model is excellent. What is missing?',
+    options: [
+      'Nothing: low training loss means a good model',
+      'A larger adapter size',
+      'The validation curve and a held-out evaluation. Training loss only shows the model fits the examples it was trained on, and memorising lowers it too',
+      'A higher multiplier'],
+    answer: 2,
+    explain: 'Both curves at epoch 8 on the starting job: training 0.10 and validation 0.64. The gap is the overfitting. Only validation loss, and then a held-out accuracy check, say whether the learning transfers.' },
+  { q: 'Moving from adapter size 4 to 8 at 4 epochs lowers validation loss from 0.31 to 0.27. Does that show accuracy on the rare categories improved?',
+    options: [
+      'No. Loss is a token-level proxy for the answer text, so it is a good sign and not a result. Score the held-out rare categories to find out',
+      'Yes: lower loss always means higher accuracy',
+      'Yes, but only on the head categories',
+      'No: validation loss cannot change with adapter size'],
+    answer: 0,
+    explain: 'Loss averages over every token of every example, so the common categories dominate it. A 0.04 drop could come entirely from the head categories. The evaluation in Topic 5 scores accuracy overall and on the rare categories separately.' }
+]);
+</script>
+</body>
+</html>

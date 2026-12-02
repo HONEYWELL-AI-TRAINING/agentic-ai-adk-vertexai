@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference architecture</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .who { display: inline-block; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 9 · Multi-Agent Systems &amp; Human-in-the-Loop</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>Reference architecture: model, tools / MCP, knowledge, memory, orchestration, guardrails, observability</h1>
+  <p class="lede">Seven layers, each built in a different module, and each one covers a failure the others cannot. Click a layer to see what it is in this build, then switch it off and
+    replay INC-2041. Every missing layer produces a different failure, found by a different person, at a different cost. Try to find the one that nobody notices.</p>
+
+  <div class="card">
+    <div class="ctlrow"><button class="primary" id="replay">Replay INC-2041 ▶</button><button id="all">All layers on</button><button id="none">All layers off</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Seven architecture layers around the incident team; click to inspect or toggle"></svg></div>
+    <div class="grid grid-2" style="margin-top:8px">
+      <div><div class="panel-title">Selected layer</div><div class="note" id="detail"></div></div>
+      <div><div class="panel-title">Replay result</div><div class="note" id="result"></div></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. “Switched off” means missing or unconfigured, not that the model is removed. Click a layer to select it and press Enter, or the toggle in its box, to switch it.</p>
+  </div>
+
+  <h2>Layer by layer</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Layer</th><th>In the Enterprise Operations Copilot</th><th>Module</th></tr></thead>
+      <tbody>
+        <tr><td>Model</td><td>Pro-tier supervisor; tuned Flash-tier specialists</td><td>1, 7</td></tr>
+        <tr><td>Tools / MCP</td><td>Governed Service Desk MCP server, scoped per specialist</td><td>5, 6, 8</td></tr>
+        <tr><td>Knowledge</td><td>Agentic RAG over KB, runbooks and tickets</td><td>3</td></tr>
+        <tr><td>Memory</td><td>Session state plus long-term team memory</td><td>2</td></tr>
+        <tr><td>Orchestration</td><td>Supervisor, shared state, hand-off contracts; durable workflows</td><td>4, 8, 9</td></tr>
+        <tr><td>Guardrails</td><td>Approval gate, policy checks, input and output filters</td><td>9, 11</td></tr>
+        <tr><td>Observability</td><td>Traces, cost per incident, evaluation hooks</td><td>10, 12</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> use the seven layers as a design review checklist: for each one, name the artefact and the owner. A layer with no named artefact is a failure you have not met yet.
+    Write the answers into the architecture decision record this module produces.</div>
+  <div class="callout warn"><b>Common trap:</b> “the model is the system.” Five of the seven failures here are silent with respect to the model: it answers fluently either way. Only knowledge, tools and
+    guardrails change what the answer is grounded in and what the agent is allowed to do.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-autonomy-and-failure-modes.html"><small>← Previous</small>Autonomy and failure modes</a>
+    <a class="next" href="03-multi-agent-patterns.html"><small>Next →</small>Multi-agent patterns</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. found: who notices the failure, and when (hours after the incident starts; null = never).
+const DATA = {
+  layers: [
+    { k: 'model', n: 'Model', c: 'var(--p3)', art: 'Pro-tier supervisor, tuned Flash specialists', mod: 'Modules 1, 7', miss: 'A weaker model is used everywhere: routing and drafting degrade, and the cost per call changes with no code change.', sev: 2, found: 'on-call, same day', hrs: 4 },
+    { k: 'tools', n: 'Tools / MCP', c: 'var(--p1)', art: 'Service Desk MCP server, scoped toolsets', mod: 'Modules 5, 6, 8', miss: 'Agents call the ticketing API with an embedded admin key. Every call works, none is audited, and a prompt injection reaches write tools.', sev: 4, found: 'security review, weeks later', hrs: 336 },
+    { k: 'knowledge', n: 'Knowledge', c: 'var(--p2)', art: 'Agentic RAG over KB, runbooks, tickets', mod: 'Module 3', miss: 'The root cause is stated confidently with no source. It cites “KB-9999”, which does not exist.', sev: 4, found: 'incident commander, within the hour', hrs: 1 },
+    { k: 'memory', n: 'Memory', c: 'var(--p5)', art: 'Session state and team memory', mod: 'Module 2', miss: 'The team forgets last week’s INC-2031 pattern and proposes the fix that already failed.', sev: 2, found: 'on-call, during the incident', hrs: 2 },
+    { k: 'orch', n: 'Orchestration', c: 'var(--p3)', art: 'Supervisor, shared state, hand-off contracts', mod: 'Modules 4, 8, 9', miss: 'Back to one agent with 24 tools: it picks <code>get_ticket</code> for a change question and loses the thread after a restart.', sev: 3, found: 'routing evals, next release', hrs: 72 },
+    { k: 'guard', n: 'Guardrails and approval', c: 'var(--bad)', art: 'Approval gate, policy checks, redaction', mod: 'Modules 9, 11', miss: 'The stakeholder update goes out with a wrong ETA and an unredacted customer name. It cannot be unsent.', sev: 5, found: 'the customer, within minutes', hrs: 0.2 },
+    { k: 'obs', n: 'Observability', c: 'var(--p4)', art: 'Traces, cost per incident, eval hooks', mod: 'Modules 10, 12', miss: 'The incident is resolved, but nobody can say which specialist took 9 minutes or why the run cost four times the usual.', sev: 3, found: 'finance, at month end', hrs: 720 }
+  ]
+};
+const S = { on: Object.fromEntries(DATA.layers.map(l => [l.k, true])), sel: 'model', last: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function pos(i) { // ring of 7 around the centre
+  const a = -Math.PI / 2 + i * 2 * Math.PI / 7;
+  return [450 + Math.cos(a) * 300, 165 + Math.sin(a) * 125];
+}
+function render() {
+  svg.innerHTML = '';
+  DATA.layers.forEach((l, i) => {
+    const [x, y] = pos(i), on = S.on[l.k], sel = S.sel === l.k, g = el('g', {}, svg);
+    el('line', { x1: x, y1: y, x2: 450, y2: 165, stroke: on ? l.c : 'var(--bad)', 'stroke-width': on ? 1.4 : 1.4, 'stroke-dasharray': on ? null : '4 4', opacity: .6 }, g);
+    el('rect', { x: x - 78, y: y - 26, width: 156, height: 52, rx: 9, fill: on ? 'var(--surface)' : 'var(--bad-soft)', stroke: sel ? 'var(--accent)' : on ? l.c : 'var(--bad)', 'stroke-width': sel ? 3 : 1.6 }, g);
+    el('text', { x, y: y - 4, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: l.n }, g);
+    el('text', { x, y: y + 13, 'text-anchor': 'middle', 'font-size': 10, fill: on ? 'var(--ok)' : 'var(--bad)', 'font-weight': 600, text: on ? '● in place' : '○ missing' }, g);
+    svgButton(g, `${l.n}: ${on ? 'in place' : 'missing'}. Activate to select, toggle with the detail panel`, () => {
+      if (S.sel === l.k) { S.on[l.k] = !S.on[l.k]; logLine(logEl, `${l.n} ${S.on[l.k] ? 'restored' : 'switched off'}.`, !S.on[l.k]); } else S.sel = l.k;
+      S.last = null; render();
+    });
+  });
+  el('rect', { x: 350, y: 120, width: 200, height: 90, rx: 12, fill: 'var(--surface-2)', stroke: 'var(--p3)', 'stroke-width': 2 }, svg);
+  el('text', { x: 450, y: 150, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, text: 'Incident Response Team' }, svg);
+  el('text', { x: 450, y: 170, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: 'Triage supervisor · Diagnostics' }, svg);
+  el('text', { x: 450, y: 186, 'text-anchor': 'middle', 'font-size': 10.5, class: 'muted', text: 'Change-Risk · Communications' }, svg);
+  const l = DATA.layers.find(x => x.k === S.sel);
+  document.getElementById('detail').innerHTML = `<b>${l.n}</b> (${l.mod}): ${l.art}.<br>If missing: ${l.miss}<br><i>Click the layer again to switch it ${S.on[l.k] ? 'off' : 'on'}.</i>`;
+  const off = DATA.layers.filter(x => !S.on[x.k]);
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${7 - off.length} / 7</b><span>layers in place</span></div>` +
+    `<div class="stat"><b>${off.reduce((a, x) => a + x.sev, 0)}</b><span>total failure severity</span></div>`;
+  const r = document.getElementById('result');
+  if (!S.last) r.innerHTML = off.length ? 'Press “Replay” to see what goes wrong.' : 'All seven layers are in place. Replay for the clean run.';
+  else r.innerHTML = S.last;
+}
+function replay() {
+  const off = DATA.layers.filter(x => !S.on[x.k]);
+  if (!off.length) { S.last = '<b>Clean run.</b> Cited root cause (DEP-4412 pool size), change risk assessed, update drafted, approved by the incident commander, sent. Cost and trace recorded.'; logLine(logEl, 'Replay: clean run.', true); }
+  else {
+    const first = [...off].sort((a, b) => a.hrs - b.hrs)[0], never = off.some(x => x.hrs >= 300);
+    S.last = off.map(x => `<b>${x.n}:</b> ${x.miss} <span class="pill ${x.sev >= 4 ? 'bad' : 'warn'}">severity ${x.sev}</span> found by ${x.found}.`).join('<br>') +
+      `<br><br>First failure surfaces via <b>${first.found}</b>.` + (never ? ' At least one failure surfaces only weeks later.' : '');
+    logLine(logEl, `Replay with ${off.length} layer${off.length > 1 ? 's' : ''} missing: first failure found by ${first.found}.`, true);
+  }
+  render();
+}
+document.getElementById('replay').onclick = replay;
+document.getElementById('all').onclick = () => { DATA.layers.forEach(l => S.on[l.k] = true); S.last = null; render(); logLine(logEl, 'All layers in place.'); };
+document.getElementById('none').onclick = () => { DATA.layers.forEach(l => S.on[l.k] = false); S.last = null; render(); logLine(logEl, 'All layers switched off.', true); };
+render(); logLine(logEl, 'Click a layer to inspect it; click it again to switch it off.');
+
+renderQuiz('quiz', [
+  { q: 'Switch off only <b>Guardrails and approval</b> and replay. Who finds the failure, and how fast?',
+    options: ['The security team, weeks later', 'The customer, within minutes, because the update went out wrong and cannot be unsent', 'Nobody', 'The on-call engineer at month end'],
+    answer: 1, explain: 'The send is external and irreversible (severity 5), and nothing stopped it. This is why the gate sits on the side-effecting action. Compare with Tools/MCP, where the failure can hide for weeks.' },
+  { q: 'Which missing layer produces <i>no visible failure</i> during the incident and is found only at month end?',
+    options: ['Knowledge', 'Memory', 'Observability', 'Orchestration'],
+    answer: 2, explain: 'Without traces and cost data the incident still resolves. The loss is learning and accountability: you cannot say which specialist was slow or why the run cost more. Finance notices first.' },
+  { q: 'A reviewer says “our model is strong, so we can skip the knowledge layer.” What is the best response?',
+    options: ['Agree: strong models know the KB', 'Switch it off and replay: the answer becomes fluent but unsourced and may cite an article that does not exist', 'The knowledge layer only speeds things up', 'Add a longer prompt instead'],
+    answer: 1, explain: 'A model does not know your KB. Grounding comes from retrieval plus citations. The replay shows an invented <code>KB-9999</code>, an ungrounded root cause that the incident commander has to catch.' },
+  { q: 'Misconception: “orchestration is only needed for performance.” What does the replay show?',
+    options: ['Nothing changes without it', 'Without it the team collapses to one agent with 24 tools: wrong tool picks and a lost thread after a restart', 'It only changes the colours of the trace', 'It affects cost only'],
+    answer: 1, explain: 'Orchestration is where routing, shared state and durability live (Modules 4 and 8). Remove it and you meet the Module 8 failure again, plus loss of state on restart.' },
+  { q: 'Using the page, which statement about severity is correct?',
+    options: ['Total severity is 7 when all layers are off', 'Total severity is 23 when all seven are off, and the highest single severity is Guardrails at 5', 'Each layer has the same severity', 'Memory has the highest severity'],
+    answer: 1, explain: 'Severities are 2 + 4 + 4 + 2 + 3 + 5 + 3 = 23. Guardrails (5) is highest because its failure is customer-visible and irreversible; Tools and Knowledge follow at 4.' }
+]);
+</script>
+</body>
+</html>

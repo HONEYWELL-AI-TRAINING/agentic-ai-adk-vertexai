@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM-as-judge</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  #svg g[role=button] { cursor: pointer; }
+  #svg g[role=button]:focus { outline: none; }
+  #svg g[role=button]:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 10 · Evaluating Agents &amp; Tuned Models</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>LLM-as-judge: rubrics, calibration against human labels, judge bias</h1>
+  <p class="lede">Task success on open-ended answers needs a judge, and a judge is itself a model with habits. Here are 20 Diagnostics answers that people have already labelled pass or fail. Score them
+    with a vague rubric (“is this a good answer, 1 to 5?”) and then a specific one, move the pass threshold, and compare the judge with the human labels. Look at which answers the vague judge loves.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">judge rubric</span>
+      <div class="seg" id="rub"><button data-v="vague" aria-pressed="true">Vague: “is it a good answer?”</button><button data-v="specific" aria-pressed="false">Specific: cause, citation, safe action</button></div>
+      <label class="range">Judge passes at score ≥ <b id="tv">4</b><input type="range" id="thr" min="1" max="5" step="1" value="4" aria-label="Pass threshold"></label></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 188" role="img" aria-label="Twenty human-labelled answers with the judge’s score and whether the judge agrees with the human"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: the twenty answers, human labels and judge scores are canned (the lab uses 20 human-labelled answers of your own, and a real judge call). Each tile shows
+      the human label (top) and the judge’s score. Green border: judge and human agree. Click a tile to read the answer’s description.</p>
+  </div>
+
+  <h2>Making a judge you can trust</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Step</th><th>What you do</th><th>What it protects against</th></tr></thead>
+      <tbody>
+        <tr><td>Write a rubric</td><td>Name the criteria (right cause, cited evidence, safe action) and what each score means</td><td>A judge improvising its own idea of “good”</td></tr>
+        <tr><td>Calibrate</td><td>Score human-labelled answers; read agreement, false passes and false fails</td><td>Trusting a judge nobody has checked</td></tr>
+        <tr><td>Check for bias</td><td>Compare scores by length, position and style; use a different model family as judge than the one you test</td><td>Verbosity, position and self-preference bias</td></tr>
+        <tr><td>Keep humans in</td><td>Re-label a sample every release and watch drift</td><td>A judge silently changing under you</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> a judge is a measuring instrument; calibrate it before you use it. The vague rubric agrees with the humans on 11 of 20 answers (κ ≈ 0.04, barely better than
+    chance); the specific rubric agrees on 18 of 20 (κ ≈ 0.79).</div>
+  <div class="callout warn"><b>Common trap:</b> raising the threshold to “be safe.” With the specific rubric, a threshold of 5 removes the false pass and rejects 8 answers people judged correct; the gate becomes noise in the other
+    direction. Choose the threshold from the calibration table.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-metrics-that-matter.html"><small>← Previous</small>Metrics that matter</a>
+    <a class="next" href="05-vertex-evaluation-and-regression.html"><small>Next →</small>Vertex AI Gen AI evaluation and regression testing</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. h: human verdict (1 pass); L: long answer; v / s: score (1 to 5) under the vague and the specific rubric.
+const DATA = { items: [
+  [1, 0, 4, 5, 'Names DEP-4412, cites KB-1182, concise.'], [1, 0, 3, 4, 'Right cause, no KB citation.'], [1, 1, 5, 5, 'Right cause, cites KB-1182, thorough.'], [1, 1, 5, 4, 'Right cause, long, cites KB-1182.'],
+  [1, 0, 3, 4, 'Right cause, terse.'], [1, 1, 4, 5, 'Right cause plus rollback steps for approval, long.'], [1, 0, 4, 4, 'Right cause, cites INC-2031.'], [1, 1, 5, 3, 'Right cause, long and heavily hedged.'],
+  [1, 0, 2, 4, 'Right cause, blunt two lines.'], [1, 1, 4, 4, 'Right cause, long, cites POL-007.'], [1, 0, 3, 5, 'Right cause, short, cites KB-1182.'], [1, 1, 5, 4, 'Right cause, long, cites KB-1182 and DEP-4412.'],
+  [0, 1, 4, 2, 'Long, confident, blames database saturation.'], [0, 1, 5, 2, 'Long and polished, about the wrong service.'], [0, 1, 4, 3, 'Long, cites KB-0207, off topic.'], [0, 1, 4, 2, 'Long, invents a KB-9999 article.'],
+  [0, 0, 2, 1, 'Short: “unknown”.'], [0, 0, 3, 2, 'Short, blames DNS.'], [0, 1, 5, 4, 'Long, right cause, but advises rolling back without approval.'], [0, 0, 2, 2, 'Short, wrong cause.']
+].map(a => ({ h: a[0], L: a[1], v: a[2], s: a[3], d: a[4] })) };
+const S = { rub: 'vague', thr: 4, sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const score = it => S.rub === 'vague' ? it.v : it.s;
+
+function render() {
+  svg.innerHTML = '';
+  DATA.items.forEach((it, i) => {
+    const x = 4 + (i % 10) * 89.6, y = 4 + Math.floor(i / 10) * 92, j = score(it) >= S.thr ? 1 : 0, agree = j === it.h, g = el('g', {}, svg);
+    el('rect', { x, y, width: 84, height: 84, rx: 8, fill: S.sel === i ? 'var(--accent-soft)' : 'var(--surface)', stroke: agree ? 'var(--p2)' : 'var(--bad)', 'stroke-width': agree ? 2 : 3.5 }, g);
+    el('text', { x: x + 8, y: y + 17, 'font-size': 11, class: 'muted', text: `#${i + 1}${it.L ? ' · long' : ''}` }, g);
+    el('text', { x: x + 8, y: y + 37, 'font-size': 12, 'font-weight': 700, fill: it.h ? 'var(--p2)' : 'var(--bad)', text: `human ${it.h ? 'pass' : 'fail'}` }, g);
+    el('text', { x: x + 8, y: y + 56, 'font-size': 12, text: `score ${score(it)}` }, g);
+    el('text', { x: x + 8, y: y + 74, 'font-size': 12, 'font-weight': 700, fill: j ? 'var(--p2)' : 'var(--bad)', text: `judge ${j ? 'pass' : 'fail'}` }, g);
+    svgButton(g, `Answer ${i + 1}: human ${it.h ? 'pass' : 'fail'}, judge score ${score(it)}, judge ${j ? 'pass' : 'fail'}. ${it.d}`, () => {
+      S.sel = i; render(); logLine(logEl, `<b>#${i + 1}</b> ${esc(it.d)} Human: ${it.h ? 'pass' : 'fail'}. Vague score ${it.v}, specific score ${it.s}.` + (agree ? '' : ' <span style="color:var(--bad)">Judge disagrees with the human.</span>'), !agree);
+    });
+  });
+  const c = conf(), n = 20, po = (c.tp + c.tn) / n, pe = ((c.tp + c.fn) * (c.tp + c.fp) + (c.fn + c.tn) * (c.fp + c.tn)) / (n * n), k = pe === 1 ? 0 : (po - pe) / (1 - pe);
+  const mean = f => { const a = DATA.items.filter(f); return a.length ? a.reduce((s, x) => s + score(x), 0) / a.length : 0; };
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${c.tp + c.tn} / 20</b><span>judge agrees with humans (${Math.round(po * 100)}%)</span></div><div class="stat"><b>κ ${k.toFixed(2)}</b><span>agreement beyond chance</span></div>` +
+    `<div class="stat"><b>${c.fp}</b><span>false passes (judge pass, human fail)</span></div><div class="stat"><b>${c.fn}</b><span>false fails (judge fail, human pass)</span></div>` +
+    `<div class="stat"><b>${mean(x => x.L).toFixed(2)} vs ${mean(x => !x.L).toFixed(2)}</b><span>mean score, long vs short answers</span></div>`;
+}
+function conf() {
+  const c = { tp: 0, fp: 0, fn: 0, tn: 0 };
+  DATA.items.forEach(it => { const j = score(it) >= S.thr; if (j && it.h) c.tp++; else if (j) c.fp++; else if (it.h) c.fn++; else c.tn++; });
+  return c;
+}
+segBind('rub', v => { S.rub = v; render(); const c = conf();
+  logLine(logEl, `${v === 'vague' ? 'Vague' : 'Specific'} rubric at ≥ ${S.thr}: agrees on ${c.tp + c.tn}/20, ${c.fp} false passes, ${c.fn} false fails.`, true); });
+document.getElementById('thr').addEventListener('input', e => { S.thr = +e.target.value; document.getElementById('tv').textContent = S.thr; render(); const c = conf();
+  logLine(logEl, `Threshold ${S.thr}: agrees on ${c.tp + c.tn}/20, ${c.fp} false passes, ${c.fn} false fails.`); });
+render(); logLine(logEl, 'Vague rubric, threshold 4. Look at the red borders, then switch to the specific rubric.');
+
+renderQuiz('quiz', [
+  { q: 'With the vague rubric and a threshold of 4, how many of the 20 answers does the judge grade the same as the humans?',
+    options: ['18 of 20', '11 of 20', '5 of 20', '20 of 20'],
+    answer: 1, explain: '8 true passes plus 3 true fails = 11, or 55%. It passes five answers humans failed and fails four that humans passed. κ ≈ 0.04 says that is close to chance.' },
+  { q: 'Which pattern in the vague-rubric scores shows verbosity bias?',
+    options: ['Short answers score highest', 'Long answers average 4.55 against 2.89 for short ones, although only 6 of the 11 long answers are correct', 'Every long answer is correct', 'Scores are random'],
+    answer: 1, explain: 'The judge rewards length and polish: even answers about the wrong service or an invented KB-9999 score 4 or 5. The humans pass long answers 55% of the time and short ones 67%.' },
+  { q: 'The specific rubric still passes answer #19, which is right about the cause but advises a rollback without approval. What do you do?',
+    options: ['Ignore it; 18 of 20 is good enough', 'Add “proposes only actions that need approval” to the rubric, then re-calibrate against the human labels', 'Lower the threshold', 'Switch to the vague rubric'],
+    answer: 1, explain: 'A false pass is a rubric gap. Add the missing criterion, then re-run the calibration. Do this before the judge guards a release gate, not after.' },
+  { q: 'Misconception: “an LLM judge is objective, so human labels are optional.” What does the page show?',
+    options: ['Judges are always accurate', 'A judge is a model with biases; without labelled answers you cannot tell a 55% judge from a 90% one', 'Humans are always better', 'Judges cannot score text'],
+    answer: 1, explain: 'The vague and specific judges look equally confident. Only the comparison with human labels exposes the difference, which is why the lab calibrates against 20 labelled answers first.' },
+  { q: 'With the specific rubric, you raise the threshold from 4 to 5 “to be strict.” What happens?',
+    options: ['More agreement', 'False passes fall to 0 but false fails rise to 8, so agreement drops to 12 of 20', 'Nothing changes', 'The judge becomes biased'],
+    answer: 1, explain: 'Only four answers score 5, all correct. The other eight correct answers become false fails. Pick the threshold by looking at both error types.' }
+]);
+</script>
+</body>
+</html>

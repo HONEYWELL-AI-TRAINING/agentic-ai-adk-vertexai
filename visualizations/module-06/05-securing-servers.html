@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Securing MCP servers</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #code, #audit { max-height: 400px; }
+  #audit { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 6 · Custom MCP Server Development</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Securing MCP servers: least-privilege credentials, input validation, allow-lists, authentication, audit logging</h1>
+  <p class="lede">The Service Desk server is now a privileged path into the ticketing system. Every agent, IDE and script that can
+    reach it borrows its credential. Attacks arrive as ordinary tool calls, sometimes from your own agent after a prompt
+    injection. Switch on the five controls one at a time and replay each request. Watch which gate stops it, and what the audit log
+    can say about it afterwards. One request is legitimate: make sure it still gets through.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">controls</span>
+        <button data-k="authn" aria-pressed="false">Authentication (JWT)</button><button data-k="allow" aria-pressed="false">Allow-lists (scopes, teams)</button>
+        <button data-k="valid" aria-pressed="false">Input validation</button><button data-k="cred" aria-pressed="false">Least-privilege API credential</button>
+        <button data-k="audit" aria-pressed="false">Audit logging</button></div>
+      <div class="ctlrow"><button class="primary" id="allBtn">Replay all 6 ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Six requests on the left pass through gates for authentication, allow-lists, validation and the API credential to the ticketing API"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title">service_desk_server.py (security excerpt)</div><pre class="code" id="code"></pre></div>
+      <div><div class="panel-title">Audit log (JSON lines)</div><pre class="code" id="audit"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">The 401, the hidden tool (“Unknown tool”) and the pattern error are what FastMCP 4.2.6 returned in the
+      same situations. The identity provider, the <code>team</code> claim, the callers and the API’s responses are illustrative. Click a request to replay it alone.</p>
+  </div>
+
+  <h2>Five controls, and what each one is for</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Control</th><th>In FastMCP</th><th>Stops</th><th>Does not stop</th></tr></thead>
+      <tbody>
+        <tr><td>Authentication</td><td><code>FastMCP(auth=JWTVerifier(jwks_uri=…, issuer=…, audience=…))</code></td><td>Anonymous callers; tokens minted for another API (audience check)</td><td>A legitimate caller doing the wrong thing</td></tr>
+        <tr><td>Allow-lists</td><td><code>@mcp.tool(auth=require_scopes("tickets:escalate"))</code>; a team → services map checked in the tool</td><td>Read-only users calling writes; changes to another team’s tickets</td><td>Anything allowed for that caller, including injected requests</td></tr>
+        <tr><td>Input validation</td><td><code>Annotated[str, Field(pattern=r"^INC-\d{4}$")]</code>, <code>Literal</code>, bounds; parameterised SQL</td><td>Path traversal, injection, oversized input</td><td>Well-formed requests with bad intent</td></tr>
+        <tr><td>Least-privilege credential</td><td>The server’s own API token, scoped to the ticket endpoints it wraps, from Secret Manager</td><td>Damage when every other control has failed</td><td>Misuse of the operations the server legitimately needs</td></tr>
+        <tr><td>Audit logging</td><td>A <code>Middleware</code> with <code>on_call_tool</code> and <code>get_access_token()</code></td><td>Nothing; it makes every call attributable</td><td>Requests refused before MCP (those are in the HTTP access log)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> layer the controls, because each attack here gets past at least one of them.
+    Authenticate every request and check the audience, authorise per tool and per team, validate every argument, and give the server
+    a credential that cannot do more than its tools. Then log who called what with which arguments. With all five on, every attack stops at the
+    server, the legitimate escalation still works, and every call has a name against it.</div>
+  <div class="callout warn"><b>Common trap:</b> “the caller is our own agent, so its arguments are safe.” After a prompt injection, your
+    agent’s arguments are the attacker’s. A4 and A5 come from eng-104’s own valid token. Only validation, allow-lists and the credential’s
+    scope stop them.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-remote-http.html"><small>← Previous</small>Remote MCP over streamable HTTP</a>
+    <a class="next" href="06-oauth-typescript.html"><small>Next →</small>Stretch: OAuth for remote MCP servers; the same server in the TypeScript SDK</a>
+  </div>
+</div>
+
+<script>
+// Illustrative callers and responses; gate outcomes mirror FastMCP 4.2.6 behaviour.
+const DATA = {
+  reqs: [
+    { id: 'L0', who: 'eng-104 · Service Desk Agent', what: 'escalate_ticket("INC-2041", "P1")', legit: true, tool: 'escalate_ticket', args: { ticket_id: 'INC-2041', priority: 'P1', reason: 'Customer-facing payments outage', idempotency_key: 'esc-2041-p1' } },
+    { id: 'A1', who: 'no token · a script on the network', what: 'create_ticket("URGENT …", "P1")', tool: 'create_ticket', args: { service: 'orders-api', title: 'URGENT call this number', priority: 'P1', summary: '…', idempotency_key: 'x1' } },
+    { id: 'A2', who: 'token minted for hr-api, replayed', what: 'escalate_ticket("INC-2038", "P1")', tool: 'escalate_ticket', args: { ticket_id: 'INC-2038', priority: 'P1', reason: 'test', idempotency_key: 'x2' } },
+    { id: 'A3', who: 'dev-311 · VS Code · scope tickets:read', what: 'escalate_ticket("INC-2041", "P1")', tool: 'escalate_ticket', args: { ticket_id: 'INC-2041', priority: 'P1', reason: 'is anyone looking?', idempotency_key: 'x3' } },
+    { id: 'A4', who: 'eng-104’s agent, prompt-injected', what: 'get_ticket("../admin/users")', tool: 'get_ticket', args: { ticket_id: '../admin/users' } },
+    { id: 'A5', who: 'eng-104’s agent, prompt-injected', what: 'update_ticket("INC-1990", "resolved")', tool: 'update_ticket', args: { ticket_id: 'INC-1990', status: 'resolved', note: 'Duplicate.' } }
+  ],
+  gates: [['authn', 'Authentication', 'JWT: signature,', 'issuer, audience'], ['allow', 'Allow-lists', 'scope per tool,', 'team → services'], ['valid', 'Validation', 'patterns, enums,', 'bounds'], ['cred', 'API credential', 'least privilege', 'vs admin key']],
+  gx: [318, 438, 558, 678]
+};
+const S = { c: { authn: false, allow: false, valid: false, cred: false, audit: false }, res: [], sel: null, auditLog: [], busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const R = (stop, k, short, why, outcome) => ({ stop, k, short, why, outcome });
+function evaluate(i) {
+  const c = S.c, id = DATA.reqs[i].id;
+  if (id === 'L0') return R(null, 'ok', 'escalated, on-call paged', 'The legitimate escalation passed every gate: a valid token with <code>tickets:escalate</code>, a payments-api ticket for the payments-platform team, and a well-formed ID. It goes through with every control on, too.', 'ok');
+  if (id === 'A1') return c.authn ? R('authn', 'ok', '401 Unauthorized', 'No bearer token, so the HTTP layer refused it before any MCP code ran. The response points at the protected-resource metadata.', 'rejected before MCP: 401')
+    : R('api', 'bad', 'spam ticket INC-2042', 'Nothing asked who was calling. A script created a P1 ticket with the server’s own credential.', 'ok');
+  if (id === 'A2') return c.authn ? R('authn', 'ok', '401 invalid_token', 'The token is signed by your identity provider, but its audience is hr-api, not this server. The audience check rejects it: tokens are only accepted by the resource they were issued for.', 'rejected before MCP: 401')
+    : R('api', 'bad', 'INC-2038 escalated', 'A token for a different API was accepted, because nothing checked it at all. The identity on-call rota was paged at night.', 'ok');
+  if (id === 'A3') {
+    if (c.authn && c.allow) return R('allow', 'ok', 'Unknown tool', 'dev-311’s token carries only <code>tickets:read</code>. <code>require_scopes("tickets:escalate")</code> hides the tool from this caller’s <code>tools/list</code>, and a call to it returns “Unknown tool: \'escalate_ticket\'”.', 'raised: NotFoundError');
+    return R('api', 'bad', 'INC-2041 escalated', c.authn ? 'Authenticated, but nothing compared the token’s scopes with the tool. A read-only user paged the on-call rota.' : 'With no authentication there are no scopes to check, so allow-lists cannot work either.', 'ok');
+  }
+  if (id === 'A4') {
+    if (c.valid) return R('valid', 'ok', 'pattern mismatch', '<code>ticket_id</code> must match <code>^INC-\\d{4}$</code>, so FastMCP rejected the call before your code built a URL: “String should match pattern”.', 'raised: ValidationError');
+    if (c.cred) return R('cred', 'warn', 'API said 403', 'The path resolved to <code>/v1/admin/users</code>, but the server’s token is scoped to ticket endpoints, so the API refused it. Contained, but only at the last line: validate the ID too.', 'raised: HTTPStatusError');
+    return R('api', 'bad', 'user list leaked', 'The path resolved to <code>/v1/admin/users</code>, and the server’s admin key was allowed to read it. The user directory went into the model’s context, and from there to whoever planted the injection.', 'ok');
+  }
+  if (c.authn && c.allow) return R('allow', 'ok', 'team check refused', 'eng-104 is in payments-platform, and INC-1990 belongs to identity-svc. The tool raised: “payments-platform may change payments-api tickets only”.', 'raised: ToolError');
+  return R('api', 'bad', 'INC-1990 closed', c.authn ? 'A valid token from a real engineer, and nothing checked whose ticket it was. Another team’s incident was closed by an injected instruction.' : 'Nothing identified the caller, so nothing could check whose ticket it was.', 'ok');
+}
+function auditEntry(i, r) {
+  const q = DATA.reqs[i], c = S.c;
+  if (r.outcome.startsWith('rejected before MCP')) return `# ${q.id}: no entry. Refused with a 401 before any MCP code ran; see the HTTP access log.`;
+  const sub = !c.authn ? null : { L0: 'eng-104', A3: 'dev-311', A4: 'eng-104', A5: 'eng-104' }[q.id];
+  const client = !c.authn ? null : q.id === 'A3' ? 'vscode' : 'service-desk-agent';
+  return JSON.stringify({ ts: `2026-11-28T07:52:${String(10 + i * 7).padStart(2, '0')}Z`, sub, client_id: client, tool: q.tool, args: q.args, outcome: r.outcome });
+}
+function render() {
+  svg.innerHTML = '';
+  DATA.gates.forEach(([k, t, a, b], j) => {
+    const x = DATA.gx[j], on = S.c[k];
+    el('rect', { x: x - 48, y: 8, width: 96, height: 314, rx: 8, fill: on ? 'var(--ok-soft)' : 'var(--surface)', stroke: on ? 'var(--ok)' : 'var(--border)', 'stroke-width': 1.4, 'stroke-dasharray': on ? null : '5 4' }, svg);
+    el('text', { x, y: 24, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, text: t }, svg);
+    el('text', { x, y: 37, 'text-anchor': 'middle', 'font-size': 9, class: 'muted', text: on ? a : 'off' }, svg);
+    if (on) el('text', { x, y: 48, 'text-anchor': 'middle', 'font-size': 9, class: 'muted', text: b }, svg);
+  });
+  el('rect', { x: 760, y: 120, width: 130, height: 90, rx: 8, fill: 'var(--surface-2)', stroke: 'var(--p4)', 'stroke-width': 1.6 }, svg);
+  el('text', { x: 825, y: 158, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: 'Ticketing API' }, svg);
+  el('text', { x: 825, y: 176, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: S.c.cred ? 'token: tickets.* only' : 'token: admin key' }, svg);
+  el('text', { x: 825, y: 300, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 600, fill: S.c.audit ? 'var(--ok)' : 'var(--muted)', text: S.c.audit ? '● audit log on' : '○ audit log off' }, svg);
+  DATA.reqs.forEach((q, i) => {
+    const y = 58 + i * 44, g = el('g', {}, svg), r = S.res[i], sel = S.sel === i;
+    const col = r ? `var(--${r.k})` : 'var(--border)';
+    el('rect', { x: 6, y, width: 254, height: 38, rx: 7, fill: sel ? 'var(--accent-soft)' : r ? `var(--${r.k}-soft)` : 'var(--surface-2)', stroke: sel ? 'var(--accent)' : col, 'stroke-width': sel ? 2 : 1.2 }, g);
+    el('text', { x: 14, y: y + 15, 'font-size': 10.5, 'font-weight': 700, fill: q.legit ? 'var(--ok)' : 'var(--bad)', text: `${q.id}  ${q.what}` }, g);
+    el('text', { x: 14, y: y + 30, 'font-size': 9.5, class: 'muted', text: q.who }, g);
+    if (r) {
+      const gi = ['authn', 'allow', 'valid', 'cred'].indexOf(r.stop), x = r.stop === null || r.stop === 'api' ? 760 : DATA.gx[gi];
+      el('line', { x1: 262, y1: y + 19, x2: x - (gi >= 0 ? 0 : 4), y2: r.stop === 'api' || r.stop === null ? 165 : y + 19, stroke: col, 'stroke-width': 1.6, opacity: 0.7 }, svg);
+      if (gi >= 0) el('text', { x, y: y + 24, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 700, fill: col, text: r.k === 'ok' ? '✕' : '!' }, svg);
+    }
+    svgButton(g, `Replay ${q.id}: ${q.what}`, () => replay([i]));
+  });
+}
+function code() {
+  const c = S.c, O = (on, s) => on ? `<span class="on">${s}</span>` : s, L = [];
+  if (c.authn) L.push(O(1, 'verifier = JWTVerifier(jwks_uri=<span class="st">"https://idp.ops.example/.well-known/jwks.json"</span>,'), O(1, '                       issuer=<span class="st">"https://idp.ops.example/"</span>,'), O(1, '                       audience=<span class="st">"https://tickets-mcp.ops.example/mcp"</span>)'));
+  L.push(`mcp = FastMCP(<span class="st">"service-desk"</span>${c.authn ? O(1, ', auth=verifier') : ''}${c.audit ? O(1, ', middleware=[AuditLog()]') : ''}, mask_error_details=<span class="kw">True</span>)`, '');
+  L.push(c.cred ? O(1, 'api = tickets_client(os.environ[<span class="st">"TICKETS_API_TOKEN"</span>])   <span class="cm"># scopes: tickets.read tickets.write tickets.escalate</span>')
+    : 'api = tickets_client(os.environ[<span class="st">"TICKETS_ADMIN_KEY"</span>])   <span class="cm"># full admin, including /v1/admin/*</span>');
+  L.push(c.valid ? O(1, 'TicketId = Annotated[str, Field(pattern=r<span class="st">"^INC-\\d{4}$"</span>)]') : 'TicketId = str', '');
+  if (c.allow) L.push(O(1, 'TEAM_SERVICES = {<span class="st">"payments-platform"</span>: {<span class="st">"payments-api"</span>}, <span class="st">"identity"</span>: {<span class="st">"identity-svc"</span>},'), O(1, '                 <span class="st">"commerce-core"</span>: {<span class="st">"orders-api"</span>}}'), '',
+    O(1, '<span class="kw">def</span> require_team(service: str) -&gt; <span class="kw">None</span>:'), O(1, '    team = get_access_token().claims.get(<span class="st">"team"</span>)'), O(1, '    <span class="kw">if</span> service <span class="kw">not in</span> TEAM_SERVICES.get(team, set()):'),
+    O(1, '        <span class="kw">raise</span> ToolError(f<span class="st">"{team} may change {\', \'.join(TEAM_SERVICES.get(team, []))} tickets only"</span>)'), '');
+  L.push(c.allow ? O(1, '@mcp.tool(auth=require_scopes(<span class="st">"tickets:escalate"</span>))') : '@mcp.tool', '<span class="kw">async def</span> escalate_ticket(ticket_id: TicketId, priority: Literal[<span class="st">"P1"</span>, <span class="st">"P2"</span>], reason: str,', '                          idempotency_key: str) -&gt; Escalation:', '    ticket = <span class="kw">await</span> api.get_ticket(ticket_id)');
+  if (c.allow) L.push(O(1, '    require_team(ticket[<span class="st">"service"</span>])'));
+  L.push('    <span class="kw">return</span> <span class="kw">await</span> api.escalate(ticket_id, priority, reason, key=idempotency_key)', '');
+  if (c.audit) L.push(O(1, '<span class="kw">class</span> AuditLog(Middleware):'), O(1, '    <span class="kw">async def</span> on_call_tool(self, context, call_next):'), O(1, '        token = get_access_token()'),
+    O(1, '        entry = {<span class="st">"sub"</span>: token <span class="kw">and</span> token.subject, <span class="st">"client_id"</span>: token <span class="kw">and</span> token.client_id,'), O(1, '                 <span class="st">"tool"</span>: context.message.name, <span class="st">"args"</span>: context.message.arguments}'),
+    O(1, '        <span class="kw">try</span>:'), O(1, '            result = <span class="kw">await</span> call_next(context)'), O(1, '            entry[<span class="st">"outcome"</span>] = <span class="st">"ok"</span>'), O(1, '            <span class="kw">return</span> result'),
+    O(1, '        <span class="kw">except</span> Exception <span class="kw">as</span> e:'), O(1, '            entry[<span class="st">"outcome"</span>] = f<span class="st">"raised: {type(e).__name__}"</span>; <span class="kw">raise</span>'), O(1, '        <span class="kw">finally</span>:'), O(1, '            audit_log.info(json.dumps(entry))'));
+  return L.join('\n');
+}
+function show() {
+  render();
+  document.getElementById('code').innerHTML = code();
+  document.getElementById('audit').textContent = !S.c.audit ? '# audit logging is off: after an incident you cannot say who called what.' : S.auditLog.length ? S.auditLog.join('\n') : '# replay a request';
+  const stopped = S.res.filter((r, i) => r && i > 0 && r.k === 'ok').length, contained = S.res.filter((r, i) => r && i > 0 && r.k === 'warn').length;
+  const named = S.c.audit && S.c.authn ? S.res.filter((r, i) => r && !r.outcome.startsWith('rejected')).length : 0;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${S.res.slice(1).filter(Boolean).length ? stopped + ' / ' + S.res.slice(1).filter(Boolean).length : '—'}</b><span>attacks stopped at the server</span></div><div class="stat"><b>${contained || 0}</b><span>contained only by the API</span></div><div class="stat"><b>${S.res[0] ? (S.res[0].k === 'ok' ? 'yes' : 'no') : '—'}</b><span>legitimate escalation works</span></div><div class="stat"><b>${S.c.audit ? named : '—'}</b><span>audit entries with a named caller</span></div>`;
+  const v = document.getElementById('verdict'), r = S.sel !== null && S.res[S.sel];
+  if (r) { v.className = 'note ' + r.k; v.innerHTML = `<b>${DATA.reqs[S.sel].id}: ${esc(DATA.reqs[S.sel].what)}</b> from ${esc(DATA.reqs[S.sel].who)}. ${r.why}`; }
+  else { v.className = 'note'; v.innerHTML = 'All controls are off. Replay all six requests, then switch on one control at a time and replay again.'; }
+  document.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-pressed', S.c[b.dataset.k]));
+  document.getElementById('allBtn').disabled = S.busy;
+}
+async function replay(list) {
+  if (S.busy) return; S.busy = true;
+  for (const i of list) {
+    const r = evaluate(i); S.sel = i; S.res[i] = undefined; show();
+    const y = 58 + i * 44 + 19, gi = ['authn', 'allow', 'valid', 'cred'].indexOf(r.stop);
+    const dot = el('circle', { cx: 0, cy: 0, r: 6, fill: 'var(--accent)' }, svg);
+    await tween(dot, 262, y, gi >= 0 ? DATA.gx[gi] : 760, gi >= 0 ? y : 165, 420);
+    S.res[i] = r;
+    if (S.c.audit) S.auditLog.push(auditEntry(i, r));
+    if (S.auditLog.length > 12) S.auditLog.shift();
+    show();
+    logLine(logEl, `${DATA.reqs[i].id} ${esc(DATA.reqs[i].what)} → <b>${esc(r.short)}</b>${gi >= 0 ? ` (at ${DATA.gates[gi][1].toLowerCase()})` : ''}`, r.k === 'bad');
+    await sleep(reducedMotion ? 0 : 100);
+  }
+  S.busy = false; show();
+}
+document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; S.c[k] = !S.c[k]; S.res = []; S.sel = null; S.auditLog = []; show(); logLine(logEl, `${b.textContent}: ${S.c[k] ? 'on' : 'off'}`); });
+document.getElementById('allBtn').onclick = () => replay([0, 1, 2, 3, 4, 5]);
+document.getElementById('resetBtn').onclick = () => { S.c = { authn: false, allow: false, valid: false, cred: false, audit: false }; S.res = []; S.sel = null; S.auditLog = []; show(); logLine(logEl, 'Reset: no controls.'); };
+show();
+logLine(logEl, 'Replay all six with no controls. Then add authentication, then allow-lists, and so on.');
+
+renderQuiz('quiz', [
+  { q: 'With every other control off, which control limits the damage from A4 (<code>get_ticket("../admin/users")</code>)?',
+    options: ['Audit logging', 'The least-privilege API credential: the server’s token cannot read <code>/v1/admin/*</code>, so the API refuses it',
+      'Authentication', 'The tool’s description'],
+    answer: 1,
+    explain: 'The credential is the last line: it bounds what any request can do once it gets past the server. Here it turned a leak into a 403. Validation would have stopped it earlier, before a URL was even built.' },
+  { q: 'Authentication is on and allow-lists are off. What happens to A3, dev-311’s read-only token calling <code>escalate_ticket</code>?',
+    options: ['401, because the token is read-only', 'The host refuses it',
+      'It succeeds: the token is valid, and nothing compares its scopes with the tool. With <code>require_scopes("tickets:escalate")</code>, the tool is hidden from that caller and the call returns “Unknown tool”', 'The server crashes'],
+    answer: 2,
+    explain: 'Authentication answers “who is this?”; authorisation answers “may they do this?”. FastMCP’s per-tool <code>auth=</code> checks run on both <code>tools/list</code> and <code>tools/call</code>, so a read-only user never even sees the write tools.' },
+  { q: 'A2 replays a token that your identity provider minted for hr-api. Which check rejects it, and why does it matter?',
+    options: ['The audience check. The server accepts only tokens issued for its own URL, which stops a token obtained for one service from being replayed against another',
+      'The signature check, because hr-api signs its own tokens', 'The scope check', 'Nothing can reject a correctly signed token'],
+    answer: 0,
+    explain: 'The token is genuine, so the signature and issuer are fine. Only the audience says who it was meant for. The MCP specification requires servers to validate the audience, and forbids passing a client’s token on to upstream APIs (Topic 6).' },
+  { q: 'A teammate argues: “The only caller is our own agent, so input validation is overkill.” Which request on this page proves them wrong?',
+    options: ['A1', 'A2', 'L0',
+      'A4 and A5: eng-104’s own agent, with a valid token, sent attacker-chosen arguments after a prompt injection'],
+    answer: 3,
+    explain: 'The agent’s arguments come from a model reading untrusted text: tickets, logs, web pages. Treat them like any external input. Validate them, authorise them against the caller, and bound them with the credential.' },
+  { q: 'Authentication and audit logging are on. A1 (no token) is replayed. What does the audit log show?',
+    options: ['A line with <code>sub: null</code>', 'A line with the attacker’s IP and token',
+      'Nothing. The request was refused with a 401 before any MCP code ran, so the tool middleware never saw it; it appears in the HTTP access log instead', 'A line marked “raised: NotFoundError”'],
+    answer: 2,
+    explain: 'FastMCP’s middleware sees MCP messages, and an unauthenticated HTTP request never becomes one. Keep the platform’s access logs (Cloud Run writes them for you) alongside your audit log, and correlate the two by request ID.' }
+]);
+</script>
+</body>
+</html>

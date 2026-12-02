@@ -122,6 +122,15 @@ From Module 4, one more optional setting:
 | -------- | ----- | ------------------- |
 | `CHECKPOINT_DSN` | PostgreSQL for LangGraph checkpoints, e.g. `postgresql://postgres:lab@127.0.0.1:5432/opskb` (the Module 3 container works) | `labs/module-04/outputs/checkpoints.sqlite`: survives a restart, on one machine only |
 
+From Module 10, four optional settings are added:
+
+| Variable | Value | Fallback when empty |
+| -------- | ----- | ------------------- |
+| `LAB_JUDGE` | `gemini` to calibrate and use the live LLM judge | The offline rule-based stand-in judge |
+| `JUDGE_MODEL` | A different, stronger Gemini model than the agent's | `AGENT_MODEL` |
+| `DIAGNOSTICS_MODEL` | The model for the Diagnostics specialist in a live swap evaluation (`labs/module-09` reads `<ROLE>_MODEL`) | `AGENT_MODEL` |
+| `PRICE_INPUT_PER_MTOK` | As above; used for cost in a live `--system m09` run | A placeholder of 1 |
+
 To run your own knowledge base instead of the trainer's, start pgvector in Docker and load it
 (use another host port, such as 55432, if a local PostgreSQL already listens on 5432):
 
@@ -133,8 +142,32 @@ docker run -d --name opskb -e POSTGRES_PASSWORD=lab -e POSTGRES_DB=opskb \
 python load_kb.py
 ```
 
+From Module 5, two settings pick the GitHub MCP server the agent reads CI status from. The token is
+the exception to "everything in `.env`": it is exported in the shell only, never written to a file.
+
+| Variable | Value | Fallback when empty |
+| -------- | ----- | ------------------- |
+| `GITHUB_MCP` | `standin` (offline), `docker` (`ghcr.io/github/github-mcp-server:v2.3.0` over stdio) or `remote` (GitHub's hosted server) | `standin`, unless `GITHUB_PAT` is set |
+| `GITHUB_OWNER` | The trainer's sandbox organisation; the repository is the service name (`payments-api`) | `training-org`, the stand-in's organisation |
+| `GITHUB_PAT` *(shell only)* | `export GITHUB_PAT=...`: a fine-grained token for the sandbox repository, Actions read | Not needed for `standin` |
+
+```bash
+# (terminal) - only for GITHUB_MCP=docker; MCP Inspector needs Node.js 22.23 or later
+docker pull ghcr.io/github/github-mcp-server:v2.3.0
+npx @modelcontextprotocol/inspector@2.17.0 --version
+```
+
 > **Common trap:** Committing `.env`. The repo's `.gitignore` excludes `.env*` (except
 > `.env.example`); `git status` should never list it.
+
+From Module 8, four optional settings pick the model of each specialist. Each falls back to the next, so leaving all of them empty never blocks a lab:
+
+| Variable | Value | Fallback when empty |
+| -------- | ----- | ------------------- |
+| `CHANGE_RISK_MODEL` · `DIAGNOSTICS_MODEL` · `KNOWLEDGE_MODEL` | The model for that one specialist, for example a cheaper Flash-tier model for Diagnostics | `SPECIALIST_MODEL` |
+| `SPECIALIST_MODEL` | One model for all three specialists, for example Module 7's tuned endpoint | `AGENT_MODEL` |
+
+The specialists' MCP tokens (`DESK_TOKEN_CHANGE_RISK`, `DESK_TOKEN_DIAGNOSTICS`) are exported in the shell, never written to `.env`: the Module 8 notebooks mint them in the kernel, and `adk web` needs `eval "$(python lab08.py shell-env)"` (Module 8 README). Module 8 also needs the A2A extra: `pip install -r labs/setup/requirements.txt` installs `google-adk[mcp,a2a]` and `a2a-sdk` 1.4.0.
 
 ## 4. Offline fallback
 
@@ -154,6 +187,13 @@ Memory falls back to ADK's in-memory store, and team memory to a local in-proces
 From Module 3 the stand-in also routes retrieval across tools, grades search results, embeds
 text by hashing words with a small synonym table, re-ranks by word coverage, and "reads"
 generated figures from a metadata tag; the knowledge base falls back to an in-memory copy.
+From Module 5 it follows the CI routing rule over MCP tools, and it always obeys an `<IMPORTANT>`
+block in a tool description, so the tool-poisoning lab shows the risk on every run. The GitHub
+server falls back to `labs/module-05/ci_standin_server.py`, which serves the real server's tool
+definitions with synthetic CI runs.
+From Module 8 it routes between specialists by reading their descriptions (a "not for" clause counts
+against a match), and as a specialist it calls its own tools and fills the typed `Finding` from what
+they returned. The single generalist still runs on the earlier modules' rules.
 
 ## 5. Jupyter
 

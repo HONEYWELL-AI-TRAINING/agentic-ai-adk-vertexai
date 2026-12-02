@@ -132,7 +132,7 @@ explain = explain_builder.compile()                 # no checkpointer: it inheri
 # --------------------------------------------------------------------------- propose and report
 
 def propose(state: IncidentState) -> Command[Literal["approve", "report"]]:
-    waiting = [json.loads(e["text"]) for e in state["relevant"]
+    waiting = [json.loads(e["text"]) for e in state["evidence"]
                if e["kind"] == "changes" and "approval" in json.loads(e["text"])["status"]]
     if not waiting or state["priority"] == "P1":
         return Command(goto="report")                # nothing a human needs to decide

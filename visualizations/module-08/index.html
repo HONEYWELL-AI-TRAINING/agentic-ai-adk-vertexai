@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 8 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-06/index.html">← Module 6</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 8 · Day 3 · 2 hours</div>
+  <h1>Specialist Agents</h1>
+  <p class="lede">Interactive visualizations for each Module 8 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model,
+    an MCP server or an A2A endpoint.</p>
+  <div class="note">How the pages were checked: the ADK shapes (<code>LlmAgent</code>, <code>McpToolset</code> with <code>tool_filter</code>, <code>AgentTool</code> with its <code>request</code> argument,
+    <code>RemoteA2aAgent</code>, <code>to_a2a</code>) were checked against ADK 2.15.1, the version the labs pin. The A2A bodies follow the 0.3 JSON-RPC binding, and newer spec revisions rename some fields.
+    Tool counts, token figures, routing results and costs are canned to show the shape of each effect; Lab 02 measures the real ones on your own routing set.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Split a tool-heavy generalist into specialists with narrow instructions, scoped MCP toolsets and their own knowledge, expose them as tools or over A2A,
+    and measure routing accuracy, task success and cost per call against the single agent. <i>(Derived from the Module 8 topics in the programme outline, which gives no separate objective line.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Google ADK</span><span class="pill">MCP</span><span class="pill">A2A protocol</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-generalist-vs-specialist.html">
+      <div class="num">01</div><h3>Generalist vs specialist: why one agent with dozens of tools degrades; splitting by domain, toolset and risk</h3>
+      <p>Drag the tool count from 8 to 24 and watch eight requests start to pick look-alike tools. Then split by domain and compare accuracy and tokens.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-anatomy-of-a-specialist.html">
+      <div class="num">02</div><h3>Anatomy of a specialist: narrow instructions, scoped MCP toolset, own knowledge scope, the right model</h3>
+      <p>Flip four decisions and see the generated ADK code, the cost per call and three probes, including an injected ticket, change.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-capability-descriptions-and-agent-cards.html">
+      <div class="num">03</div><h3>Capability descriptions and agent cards for discovery and routing</h3>
+      <p>Switch between vague, overlapping and sharp descriptions and see ten requests route. Read the A2A agent card the same text becomes.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-exposing-specialists.html">
+      <div class="num">04</div><h3>Exposing specialists: agent-as-tool in ADK; the Agent2Agent (A2A) protocol</h3>
+      <p>Step one call through an in-process AgentTool and through A2A, read the payload at every hop, then take the specialist down.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-measuring-specialists.html">
+      <div class="num">05</div><h3>Measuring specialists: routing accuracy, task success, cost per call</h3>
+      <p>Run a 12-case routing set on the generalist and two specialist teams. Read the confusion matrix and the cost per successful task.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-stretch-a2a-and-langgraph.html">
+      <div class="num">06</div><h3>Stretch: serving a specialist over A2A; a LangGraph specialist called from ADK through A2A</h3>
+      <p>Serve the same specialist from ADK and from LangGraph. Break the card URL and the token, and watch a graph interrupt become input-required.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: the Service Desk Agent now carries dozens of tools and keeps picking the wrong one; splitting the work into Change-Risk, Diagnostics and Knowledge specialists makes routing measurable</li>
+      <li>Lab: build the three specialists with scoped MCP toolsets, using your tuned model; register them as tools and measure routing accuracy and task success against the single generalist</li>
+      <li>Solution Build: Change-Risk, Diagnostics and Knowledge specialists; routing test set</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 8 turns the agent into a team of specialists.
+    Module 9 puts them under a supervisor with an approval gate, and Module 10 evaluates the whole.</p>
+</div>
+<script>renderProgramme('progmap', 'M08', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M08']);</script>
+</body>
+</html>

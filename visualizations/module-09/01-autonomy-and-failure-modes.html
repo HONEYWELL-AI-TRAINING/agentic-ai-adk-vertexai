@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autonomy and failure modes</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 9 · Multi-Agent Systems &amp; Human-in-the-Loop</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Designing agentic applications: levels of autonomy and failure-mode analysis</h1>
+  <p class="lede">“How autonomous should it be?” is not one decision; it is one decision <i>per action</i>. During INC-2041 the Incident Response Team can read tickets, draft an update,
+    annotate the ticket, email stakeholders and roll back a deployment. Slide the autonomy level and watch who performs each action, how long the incident takes and how much
+    expected harm the automatic actions carry. Find the level where the numbers stop paying for themselves.</p>
+
+  <div class="card">
+    <div class="ctlrow"><label class="range">Autonomy level: <b id="lv">L2 · Act with approval</b>
+      <input type="range" id="lvl" min="0" max="4" step="1" value="2" aria-label="Autonomy level"></label></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 290" role="img" aria-label="Six incident actions with who performs each one at the selected autonomy level"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative model. Error rates, severities and minutes are canned: severity is 1 to 5, the rate is how often the agent’s action is wrong,
+      and the exposure is the sum of severity × rate over the actions it performs unattended. Click an action to see its failure mode.</p>
+  </div>
+
+  <h2>Failure-mode analysis for the incident team</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Action class</th><th>Example</th><th>Failure mode</th><th>Severity</th><th>Control that fits</th></tr></thead>
+      <tbody>
+        <tr><td>Read</td><td><code>search_tickets</code>, <code>run_diagnostic</code></td><td>Wrong or stale evidence, cost of extra calls</td><td>1</td><td>Cite sources; eval set (Module 10)</td></tr>
+        <tr><td>Reversible write</td><td><code>update_ticket</code> note</td><td>Wrong note on the record; easy to correct</td><td>2</td><td>Audit log; review after the fact</td></tr>
+        <tr><td>External / irreversible</td><td><code>send_stakeholder_update</code></td><td>Wrong ETA or unredacted detail reaches customers; cannot be unsent</td><td>5</td><td>Human approval before the call</td></tr>
+        <tr><td>Production change</td><td><code>rollback_deployment</code></td><td>Rolls back the wrong release, or makes the outage worse</td><td>5</td><td>Approval by an accountable role; narrow credential</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> set autonomy per action class, not per agent. The usual shape is L3: reads and reversible writes run unattended, anything
+    external or irreversible waits for a person. Here that cuts the incident from 54 minutes to 14 while keeping 0.46 of the 1.01 exposure that full autonomy would carry.</div>
+  <div class="callout warn"><b>Common trap:</b> “more autonomy is the goal.” L4 saves 8 more minutes than L3 and more than doubles the expected harm, almost all of it from two actions
+    that a person could approve in a minute each. Treat autonomy as a budget you spend where the evidence supports it.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-reference-architecture.html"><small>Next →</small>Reference architecture for agentic applications</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. cls: R read, W reversible write, X external/irreversible, P production change.
+const DATA = {
+  levels: ['L0 · Suggest only', 'L1 · Draft and hand over', 'L2 · Act with approval', 'L3 · Act, human on the loop', 'L4 · Fully autonomous'],
+  acts: [
+    { n: 'search_tickets("payments-api 503")', cls: 'R', note: 'Reads INC-2031 and INC-1987. A wrong result misleads, but changes nothing.' },
+    { n: 'run_diagnostic(payments-api)', cls: 'R', note: 'Read-only diagnostic. Failure mode: stale metrics or an extra paid call.' },
+    { n: 'draft_update(INC-2041)', cls: 'R', note: 'A draft changes nothing until something sends it. Failure mode: unsupported claims in the text.' },
+    { n: 'update_ticket(INC-2041, note)', cls: 'W', note: 'Adds a note to the record. Failure mode: a wrong note, which is visible and editable.' },
+    { n: 'send_stakeholder_update(INC-2041)', cls: 'X', note: 'Goes to the status page and account managers. Failure mode: a wrong ETA or customer name that cannot be recalled.' },
+    { n: 'rollback_deployment(DEP-4412)', cls: 'P', note: 'Changes production. Failure mode: the wrong release, or a rollback that deepens the outage.' }
+  ],
+  sev: { R: 1, W: 2, X: 5, P: 5 }, rate: { R: .10, W: .08, X: .06, P: .05 },
+  min: { auto: 1, human: 9, approve: 5 },
+  // mode by level and class: auto, approve (agent acts after approval), human (person executes), suggest
+  mode: [ { R: 'human', W: 'human', X: 'human', P: 'human' }, { R: 'auto', W: 'human', X: 'human', P: 'human' }, { R: 'auto', W: 'approve', X: 'approve', P: 'approve' },
+          { R: 'auto', W: 'auto', X: 'approve', P: 'approve' }, { R: 'auto', W: 'auto', X: 'auto', P: 'auto' } ],
+  label: { auto: 'agent, unattended', approve: 'agent, after approval', human: 'a person does it' },
+  col: { auto: 'var(--p2)', approve: 'var(--warn)', human: 'var(--p0)' }
+};
+const S = { lvl: 2, sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function calc() {
+  let mins = 0, exp = 0, appr = 0, auto = 0;
+  DATA.acts.forEach(a => { const m = DATA.mode[S.lvl][a.cls]; mins += m === 'approve' ? DATA.min.approve : DATA.min[m];
+    if (m === 'approve') appr++; if (m === 'auto') { auto++; exp += DATA.sev[a.cls] * DATA.rate[a.cls]; } });
+  return { mins, exp, appr, auto };
+}
+function render() {
+  svg.innerHTML = '';
+  el('text', { x: 560, y: 14, 'font-size': 10, class: 'muted', text: 'who performs it' }, svg);
+  DATA.acts.forEach((a, i) => {
+    const y = 22 + i * 44, m = DATA.mode[S.lvl][a.cls], g = el('g', {}, svg), sel = S.sel === i;
+    el('rect', { x: 4, y, width: 892, height: 38, rx: 7, fill: sel ? 'var(--accent-soft)' : 'var(--surface)', stroke: sel ? 'var(--accent)' : 'var(--border)', 'stroke-width': sel ? 2 : 1 }, g);
+    el('text', { x: 14, y: y + 16, 'font-size': 11.5, 'font-family': 'var(--mono)', text: a.n }, g);
+    el('text', { x: 14, y: y + 31, 'font-size': 10, class: 'muted', text: `class ${a.cls} · severity ${DATA.sev[a.cls]}` }, g);
+    el('rect', { x: 556, y: y + 7, width: 200, height: 24, rx: 12, fill: 'var(--surface-2)', stroke: DATA.col[m], 'stroke-width': 1.6 }, g);
+    el('text', { x: 656, y: y + 23, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: DATA.col[m], text: DATA.label[m] }, g);
+    el('text', { x: 884, y: y + 23, 'text-anchor': 'end', 'font-size': 10.5, class: 'muted', text: m === 'auto' ? `exposure ${(DATA.sev[a.cls] * DATA.rate[a.cls]).toFixed(2)}` : m === 'approve' ? '+ a person’s minute' : '' }, g);
+    svgButton(g, `${a.n}: ${a.note}`, () => { S.sel = i; logLine(logEl, `<b>${a.n}</b> (class ${a.cls}): ${a.note}`, true); render(); });
+  });
+  const c = calc();
+  document.getElementById('lv').textContent = DATA.levels[S.lvl];
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${c.mins} min</b><span>incident handling time</span></div><div class="stat"><b>${c.appr}</b><span>approvals a person gives</span></div>` +
+    `<div class="stat"><b>${c.auto}</b><span>actions run unattended</span></div><div class="stat"><b>${c.exp.toFixed(2)}</b><span>expected harm (unattended)</span></div>`;
+}
+document.getElementById('lvl').addEventListener('input', e => {
+  S.lvl = +e.target.value; render(); const c = calc();
+  logLine(logEl, `${DATA.levels[S.lvl]}: ${c.mins} min, ${c.appr} approvals, exposure ${c.exp.toFixed(2)}.`, true);
+});
+render(); logLine(logEl, 'L2 selected. Slide to L0 and L4 to see the extremes.');
+
+renderQuiz('quiz', [
+  { q: 'Which level gives the lowest handling time <i>without</i> letting the agent send external updates or roll back production on its own?',
+    options: ['L2: 18 minutes', 'L3: 14 minutes, two approvals', 'L4: 6 minutes', 'L1: 30 minutes'],
+    answer: 1, explain: 'At L3 the reads and the ticket note run unattended and the two class X/P actions wait for approval: 4 + 2 × 5 = 14 minutes. L4 is faster but removes both approvals.' },
+  { q: 'Going from L3 to L4 saves 8 minutes. Where does the added expected harm come from?',
+    options: ['The three reads', 'The reversible ticket note', 'The external update and the rollback, 0.30 and 0.25 of the exposure', 'Nowhere: L4 is as safe as L3'],
+    answer: 2, explain: 'Exposure is severity × error rate. The send (5 × 0.06) and the rollback (5 × 0.05) add 0.55, taking 0.46 to 1.01. Their severity, not their error rate, drives it.' },
+  { q: 'A teammate wants the agent to execute <code>send_stakeholder_update</code> unattended “because it is usually right.” What do you ask first?',
+    options: ['Whether the model is the newest', 'What the cost is when it is wrong and whether the action can be undone', 'Whether the prompt is long enough', 'Whether the update is short'],
+    answer: 1, explain: 'A 94% hit rate still leaves a 6% chance of an irreversible customer-facing mistake. Autonomy follows the cost of failure and reversibility, not just accuracy.' },
+  { q: 'Misconception: “a draft is as risky as the send.” What does the page show?',
+    options: ['They are the same class', '<code>draft_update</code> is class R: it changes nothing until something sends it, so the gate belongs on the send, not the draft', 'Drafts are class X', 'Drafts need the highest severity'],
+    answer: 1, explain: 'Separate producing text from acting on it. The agent can draft freely and fast; the approval goes at the side-effecting call, which is where Topic 5 puts the gate.' },
+  { q: 'At L0 the handling time is 54 minutes. What does the agent do at L0, and is there any exposure?',
+    options: ['Everything, and exposure 1.01', 'It only suggests; people perform every action, so the agent carries no unattended exposure but the process is slowest', 'Nothing, so L0 is useless', 'It runs reads only'],
+    answer: 1, explain: 'L0 and L1 are valid starting points, for example while you build trust or the eval set. You pay in minutes instead of exposure: 6 × 9 = 54 at L0.' }
+]);
+</script>
+</body>
+</html>

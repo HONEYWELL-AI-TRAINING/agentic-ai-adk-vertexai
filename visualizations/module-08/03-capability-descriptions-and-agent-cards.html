@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capability descriptions and agent cards</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #card { max-height: 400px; }
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 8 · Specialist Agents</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Capability descriptions and agent cards for discovery and routing</h1>
+  <p class="lede">A router never sees your specialists’ code. It sees a name and a description, and nothing else. If the description is vague, routing is
+    a coin toss; if two descriptions overlap, it is a coin toss on exactly the requests that matter. Switch the description set and watch ten requests
+    route. Click a request to see how each specialist scored it, then read the agent card the same text becomes.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">description set</span>
+      <div class="seg" id="set"><button data-v="vague" aria-pressed="false">Vague</button><button data-v="overlap" aria-pressed="false">Overlapping</button><button data-v="sharp" aria-pressed="true">Sharp</button></div>
+      <span class="ctl-label">show card for</span>
+      <div class="seg" id="who"><button data-v="C" aria-pressed="true">Change-Risk</button><button data-v="D" aria-pressed="false">Diagnostics</button><button data-v="K" aria-pressed="false">Knowledge</button></div></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 360" role="img" aria-label="Ten requests, each with a score bar per specialist and the routed specialist"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:8px">
+      <div><div class="panel-title">Description the router reads</div><div class="note" id="desc"></div></div>
+      <div><div class="panel-title">/.well-known/agent-card.json (illustrative)</div><pre class="code" id="card"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0"><b>Toy router.</b> To keep the page offline it scores a request by how many words it shares with each description’s key terms.
+      A real router is an LLM reading the same descriptions; it is far better at paraphrase, but it fails in the same places: no signal, or two descriptions claiming one request.</p>
+  </div>
+
+  <h2>What a good capability description contains</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Part</th><th>Example (Change-Risk)</th><th>Why the router needs it</th></tr></thead>
+      <tbody>
+        <tr><td>What it does</td><td>“Assesses the risk of a planned change.”</td><td>Positive match on the request’s intent</td></tr>
+        <tr><td>Inputs it expects</td><td>“Takes a CHG-… id or a service and a time window.”</td><td>Lets the router check the request carries what the specialist needs</td></tr>
+        <tr><td>What it does <i>not</i> do</td><td>“Does not diagnose outages; does not write.”</td><td>Breaks ties with the neighbour that overlaps</td></tr>
+        <tr><td>Examples</td><td><code>skills[].examples</code>: “Is CHG-3307 safe on Friday?”</td><td>Few-shot signal for the routing model and for humans</td></tr>
+        <tr><td>Contract</td><td>Output shape and an owner</td><td>Whoever calls it can test it (Topic 5)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> write the description for the <i>router</i>, not for the code. Put the exclusion in as an explicit sentence, add two or three
+    example requests per specialist, and keep the same text in <code>LlmAgent(description=…)</code> and the A2A agent card so in-process and remote routing agree.</div>
+  <div class="callout warn"><b>Common trap:</b> “the router will figure out the overlap.” A request that fits two descriptions equally well goes to whichever the model happens to weigh first.
+    R10 (“Did CHG-3307 cause the 503s?”) is cross-domain even with sharp descriptions. It needs a supervisor that can call both (Module 9), or a test that expects the miss.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-anatomy-of-a-specialist.html"><small>← Previous</small>Anatomy of a specialist</a>
+    <a class="next" href="04-exposing-specialists.html"><small>Next →</small>Exposing specialists: agent-as-tool and A2A</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. Key terms stand in for what an LLM router would read; a key ending in "-" matches an ID prefix.
+const DATA = {
+  names: { K: 'Knowledge', D: 'Diagnostics', C: 'Change-Risk' }, cols: { K: 'var(--p2)', D: 'var(--p1)', C: 'var(--p3)' },
+  agent: { K: 'knowledge_specialist', D: 'diagnostics_specialist', C: 'change_risk_specialist' },
+  reqs: [
+    ['Why is payments-api returning 503 after DEP-4412?', 'D'], ['Is it safe to deploy orders-api during the freeze?', 'C'],
+    ['Find the runbook for Redis key eviction', 'K'], ['Show checkout-svc logs since 09:00', 'D'],
+    ['What risk score does CHG-3307 carry?', 'C'], ['Has anyone seen this timeout before?', 'K'],
+    ['Is identity-svc healthy right now?', 'D'], ['Who has to approve CHG-3307?', 'C'],
+    ['Summarise INC-2031 and say if a runbook covers the fix', 'K'], ['Did CHG-3307 cause the 503s on payments-api?', 'D']
+  ],
+  sets: {
+    vague: {
+      K: { d: 'Helps with questions and information about issues.', k: ['help', 'questions', 'information', 'issues', 'problem'] },
+      D: { d: 'Helps with service problems and issues.', k: ['help', 'service', 'problem', 'issues', 'failing'] },
+      C: { d: 'Helps with change requests and issues.', k: ['help', 'change', 'requests', 'issues'] } },
+    overlap: {
+      K: { d: 'Troubleshoots failures: finds KB articles, runbooks and past tickets for errors, timeouts and unhealthy services.', k: ['runbook', 'runbooks', 'kb', 'article', 'seen', 'before', 'inc-', 'kb-', 'pol-', 'timeout', 'errors', 'healthy', '503', 'failing'] },
+      D: { d: 'Troubleshoots incidents: deployments, logs, errors, timeouts, health and past tickets for a failing service.', k: ['logs', 'latency', '503', 'dep-', 'deployment', 'deploy', 'healthy', 'health', 'failing', 'errors', 'timeout', 'inc-', 'tickets', 'returning'] },
+      C: { d: 'Assesses planned changes: risk, freeze windows, rollback and approvals.', k: ['change', 'chg-', 'freeze', 'approve', 'approval', 'rollback', 'risk', 'planned'] } },
+    sharp: {
+      K: { d: 'Finds prior art: KB articles, runbooks, past tickets and policies. Takes an INC-/KB-/POL- id or a symptom. Does not run live diagnostics or assess changes. Read-only.', k: ['runbook', 'runbooks', 'kb', 'article', 'seen', 'before', 'precedent', 'policy', 'inc-', 'kb-', 'pol-', 'ticket', 'tickets'] },
+      D: { d: 'Finds why a service is failing now: deployments, logs, metrics, health and traces. Takes a service name or DEP- id. Does not judge change risk or search past tickets. Read-only.', k: ['logs', 'latency', '503', 'dep-', 'deployment', 'deploy', 'healthy', 'health', 'failing', 'trace', 'metrics', 'returning'] },
+      C: { d: 'Assesses a planned change: freeze windows, dependencies, rollback plans and approvals. Takes a CHG- id or a service and time. Does not diagnose outages. Read-only.', k: ['change', 'chg-', 'freeze', 'approve', 'approval', 'rollback', 'risk', 'planned', 'release', 'deploy'] } }
+  },
+  skill: { C: ['assess_change_risk', 'Assess change risk', ['change', 'risk', 'freeze', 'approval'], ['Is CHG-3307 safe to apply on Friday?', 'Who has to approve CHG-3307?']],
+    D: ['diagnose_service', 'Diagnose a failing service', ['logs', 'metrics', 'deployments'], ['Why is payments-api returning 503 after DEP-4412?', 'Show checkout-svc logs since 09:00']],
+    K: ['find_prior_art', 'Find prior art', ['kb', 'runbooks', 'tickets'], ['Find the runbook for Redis key eviction', 'Has anyone seen this timeout before?']] }
+};
+const S = { set: 'sharp', who: 'C', sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function score(req, ag) {
+  const toks = req.toLowerCase().match(/[a-z0-9-]+/g) || [];
+  return DATA.sets[S.set][ag].k.filter(k => toks.some(t => t === k || (k.endsWith('-') && t.startsWith(k)))).length;
+}
+function route(i) {
+  const sc = { K: score(DATA.reqs[i][0], 'K'), D: score(DATA.reqs[i][0], 'D'), C: score(DATA.reqs[i][0], 'C') };
+  const max = Math.max(...Object.values(sc)), top = Object.keys(sc).filter(k => sc[k] === max);
+  const clear = max > 0 && top.length === 1;
+  return { sc, pick: top[0], clear, why: max === 0 ? 'no match' : top.length > 1 ? 'tie' : 'clear' };
+}
+function render() {
+  svg.innerHTML = '';
+  ['K', 'D', 'C'].forEach((a, j) => el('text', { x: 560 + j * 100, y: 16, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: DATA.cols[a], text: DATA.names[a] }, svg));
+  DATA.reqs.forEach(([q, exp], i) => {
+    const y = 26 + i * 33, r = route(i), ok = r.pick === exp, sel = S.sel === i, g = el('g', {}, svg);
+    el('rect', { x: 6, y, width: 888, height: 29, rx: 6, fill: sel ? 'var(--accent-soft)' : ok ? 'var(--surface)' : 'var(--bad-soft)', stroke: sel ? 'var(--accent)' : ok ? 'var(--border)' : 'var(--bad)', 'stroke-width': sel ? 2 : 1 }, g);
+    el('text', { x: 14, y: y + 19, 'font-size': 11, text: `R${i + 1}  ${q}` }, g);
+    ['K', 'D', 'C'].forEach((a, j) => {
+      el('rect', { x: 520 + j * 100, y: y + 8, width: 80, height: 12, rx: 3, fill: 'var(--surface-2)' }, g);
+      if (r.sc[a]) el('rect', { x: 520 + j * 100, y: y + 8, width: Math.min(80, r.sc[a] * 16), height: 12, rx: 3, fill: DATA.cols[a], opacity: a === exp ? 1 : .55 }, g);
+      el('text', { x: 524 + j * 100, y: y + 18, 'font-size': 9, fill: 'var(--text)', text: r.sc[a] }, g);
+    });
+    const label = r.why === 'clear' ? DATA.names[r.pick] : r.why === 'tie' ? 'tie → ' + DATA.names[r.pick] : 'none → ' + DATA.names[r.pick];
+    el('text', { x: 884, y: y + 19, 'text-anchor': 'end', 'font-size': 10.5, 'font-weight': 700, fill: ok ? 'var(--ok)' : 'var(--bad)', text: `${ok ? '✓' : '✕'} ${label}` }, g);
+    svgButton(g, `R${i + 1}: ${q}`, () => { S.sel = i; say(i); render(); });
+  });
+}
+function side() {
+  const sp = DATA.sets[S.set][S.who], [id, nm, tags, ex] = DATA.skill[S.who];
+  document.getElementById('desc').innerHTML = `<b>${DATA.names[S.who]}:</b> ${sp.d}`;
+  const card = { name: DATA.agent[S.who], description: sp.d, url: `https://${DATA.agent[S.who].replace(/_/g, '-')}.ops.example/a2a/`, version: '1.0.0',
+    capabilities: { streaming: false }, defaultInputModes: ['text/plain'], defaultOutputModes: ['text/plain'],
+    skills: [{ id, name: nm, description: S.set === 'sharp' ? sp.d.split('. ').slice(0, 2).join('. ') + '.' : sp.d, tags, examples: S.set === 'sharp' ? ex : [] }] };
+  document.getElementById('card').innerHTML = jsonHtml(card);
+  const res = DATA.reqs.map((_, i) => route(i)), ok = res.filter((r, i) => r.pick === DATA.reqs[i][1]).length;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${ok} / 10</b><span>routed correctly</span></div>` +
+    `<div class="stat"><b>${res.filter(r => r.why === 'tie').length}</b><span>ties (router guesses)</span></div><div class="stat"><b>${res.filter(r => r.why === 'no match').length}</b><span>no signal at all</span></div>`;
+}
+function say(i) {
+  const r = route(i), exp = DATA.reqs[i][1];
+  logLine(logEl, `R${i + 1}: scores K ${r.sc.K} · D ${r.sc.D} · C ${r.sc.C}; routed to ${DATA.names[r.pick]} (${r.why}), expected ${DATA.names[exp]}.`, r.pick !== exp);
+}
+segBind('set', v => { S.set = v; render(); side(); logLine(logEl, { vague: 'Vague descriptions: most requests share no words with any of them.', overlap: 'Overlapping: Knowledge and Diagnostics both claim errors, timeouts and unhealthy services.', sharp: 'Sharp: what it does, the input it takes, and what it does not do.' }[v], true); });
+segBind('who', v => { S.who = v; side(); });
+render(); side(); logLine(logEl, 'Sharp descriptions loaded. Switch to Vague or Overlapping and compare.', true);
+
+renderQuiz('quiz', [
+  { q: 'With <b>vague</b> descriptions, most requests score 0 for every specialist. What does a real LLM router do in that situation?',
+    options: ['It refuses to route', 'It guesses from weak cues such as the order of the descriptions, so accuracy is close to chance', 'It reads the specialists’ source code', 'It always picks the cheapest specialist'],
+    answer: 1, explain: 'The router only has the names and descriptions. With no distinguishing text it falls back on position and wording accidents. The toy router shows the same thing as “none → Knowledge” (the first listed).' },
+  { q: 'Which line, added to the Diagnostics description, does the most to fix the <b>overlap</b> set’s ties?',
+    options: ['“Very capable and fast.”', '“Does not search past tickets or KB articles; use Knowledge for that.”', '“Handles everything about incidents.”', '“Uses the Pro-tier model.”'],
+    answer: 1, explain: 'A negative boundary tells the router who to prefer for the shared words. The other lines add more overlap or no routing information at all.' },
+  { q: 'You change <code>LlmAgent(description=…)</code> but forget the A2A agent card for the same specialist. What happens?',
+    options: ['Nothing: the card is regenerated from the model', 'In-process callers and remote callers route on different text, so the same request can reach different specialists', 'ADK rejects the mismatch at startup', 'The agent card is ignored by all clients'],
+    answer: 1, explain: 'The card is what a remote client reads at <code>/.well-known/agent-card.json</code>. Keep one source of truth for the description and derive both, or a deploy can change routing for remote callers only.' },
+  { q: 'Misconception: “a longer description is always better routing.” Which change would hurt?',
+    options: ['Adding a “does not” sentence', 'Adding three example requests', 'Adding a paragraph of general capabilities that mentions the neighbours’ topics', 'Naming the input ids it expects'],
+    answer: 2, explain: 'Words that overlap a neighbour’s domain create ties. Precision matters more than length: each sentence should either attract the right requests or repel the wrong ones.' },
+  { q: 'On the sharp set, R10 (“Did CHG-3307 cause the 503s on payments-api?”) is still misrouted to Change-Risk. What is the right response?',
+    options: ['Add more keywords until it passes', 'Treat it as a cross-domain request: have a supervisor call both specialists, or record it in the routing set as an expected miss', 'Merge all three specialists back into one', 'Lower the temperature'],
+    answer: 1, explain: 'The request genuinely spans Diagnostics (the 503s) and Change-Risk (the change). Tuning descriptions to win one such case usually breaks others. Module 9 covers the supervisor; Topic 5 shows how to keep it in the test set.' }
+]);
+</script>
+</body>
+</html>

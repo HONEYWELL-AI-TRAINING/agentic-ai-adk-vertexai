@@ -1,0 +1,20 @@
+2026-11-28T00:54:40.4183311Z Requested labels: ubuntu-24.04
+2026-11-28T00:54:41.1027415Z ##[group]Run actions/checkout@v5
+2026-11-28T00:54:42.8810239Z ##[endgroup]
+2026-11-28T00:54:43.0201876Z ##[group]Run kubectl apply -f deploy/payments-api.yaml
+2026-11-28T00:54:43.0202318Z image: registry.ops.internal/payments/payments-api:3f9c2e1
+2026-11-28T00:54:43.0202741Z replicas: 3   readinessProbe: GET /ready timeoutSeconds=30 initialDelaySeconds=0   startupProbe: none
+2026-11-28T00:54:43.0203102Z KUBE_TOKEN: ***
+2026-11-28T00:54:46.9120056Z deployment.apps/payments-api configured
+2026-11-28T00:54:47.0331847Z ##[endgroup]
+2026-11-28T00:54:47.1557109Z ##[group]Run kubectl rollout status deployment/payments-api -n payments --timeout=15m
+2026-11-28T00:55:02.9821550Z Waiting for deployment "payments-api" rollout to finish: 0 of 3 updated replicas are available...
+2026-11-28T00:55:38.2084113Z payments-api-7d9c6b5f4-x2k4q  startup complete after 41.0s (routing-cache warm-up 35.2s)
+2026-11-28T00:56:17.0011745Z Warning: Readiness probe failed: Get "http://10.4.2.17:8080/ready": context deadline exceeded
+2026-11-28T01:02:15.0012260Z Warning: Readiness probe failed: Get "http://10.4.2.17:8080/ready": context deadline exceeded
+2026-11-28T01:05:02.9833017Z Waiting for deployment "payments-api" rollout to finish: 0 of 3 updated replicas are available...
+2026-11-28T01:10:41.1150034Z error: deployment "payments-api" exceeded its progress deadline
+2026-11-28T01:10:44.1205813Z ##[error]Process completed with exit code 1.
+2026-11-28T01:10:44.1311462Z ##[endgroup]
+2026-11-28T01:10:44.2016549Z Smoke test skipped: a previous step failed.
+2026-11-28T01:10:44.3402177Z Cleaning up orphan processes

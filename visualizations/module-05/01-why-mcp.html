@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why MCP: the N × M integration problem</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #matrix td, #matrix th { text-align: center; padding: 5px 6px; font-size: 12px; }
+  #matrix td:first-child, #matrix th:first-child { text-align: left; white-space: nowrap; }
+  #matrix td.a { background: var(--accent-soft); font-family: var(--mono); }
+  #matrix td.bad { background: var(--bad-soft); }
+  #matrix td.warn { background: var(--warn-soft); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 5 · MCP Foundations &amp; Integration</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Why MCP: the N × M integration problem</h1>
+  <p class="lede">In Module 4 the investigation reached its five systems through Python imports, and only that graph could use
+    them. Now engineers want the same systems from VS Code and Gemini CLI, and the Service Desk Agent needs GitHub CI status for
+    DEP-8812. Every new agent multiplies the adapters you own. Move the sliders and compare bespoke adapters with MCP. Then let
+    the GitHub MCP server ship a release that renames its CI tools, and see what breaks in each world.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow">
+        <label class="range">agents and hosts (N) <input type="range" id="nIn" min="1" max="6" value="4"> <b id="nOut">4</b></label>
+        <label class="range">enterprise systems (M) <input type="range" id="mIn" min="1" max="8" value="6"> <b id="mOut">6</b></label>
+      </div>
+      <div class="ctlrow"><span class="ctl-label">integration</span>
+        <div class="seg" role="group" aria-label="Integration style" id="modeSeg">
+          <button data-v="direct" aria-pressed="true">bespoke adapters</button><button data-v="mcp">MCP</button></div>
+        <button class="danger" id="evtBtn">GitHub changes ▶</button><button id="resetBtn">Reset</button>
+      </div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="Agents and hosts on the left, enterprise systems on the right, joined by adapters or through MCP"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="table-wrap" style="margin-top:10px"><table id="matrix" aria-label="Who owns each integration"></table></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative hosts and systems. The GitHub MCP server is real and prebuilt;
+      its earlier releases exposed <code>list_workflow_runs</code> as its own tool, and the current README folds it into
+      <code>actions_list</code> with <code>method: "list_workflow_runs"</code> (checked on 1 Dec 2026).</p>
+  </div>
+
+  <h2>Bespoke function tools or MCP servers?</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>Bespoke adapters (function tools per agent)</th><th>MCP servers</th></tr></thead>
+      <tbody>
+        <tr><td>Code you own</td><td>N × M adapters, each in its host’s language and framework</td><td>M servers (fewer when prebuilt ones exist); hosts ship the client</td></tr>
+        <tr><td>Discovery</td><td>Compiled in: the agent knows its tools at build time</td><td><code>tools/list</code> at run time; a server can add tools without a host release</td></tr>
+        <tr><td>Upstream API change</td><td>Patch every adapter that calls it</td><td>One server release; hosts that name tools in config or instructions must follow</td></tr>
+        <tr><td>Credentials</td><td>Copied into every agent that calls the system</td><td>Held by the server process, or passed by the host per connection</td></tr>
+        <tr><td>Runtime connections</td><td>N × M HTTP clients</td><td>Still N × M: each host opens one client per server it uses</td></tr>
+        <tr><td>Context cost</td><td>Only the tools you wrote</td><td>Every tool the server exposes, unless you scope it (Topic 4)</td></tr>
+        <tr><td>Best when</td><td>One agent, one private system, nobody else needs it</td><td>Several hosts or agents share a system, or a vendor already maintains a server</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> MCP turns N × M adapters into M servers plus N clients that the hosts already
+    ship. Here that is 24 adapters against 5 servers to build, because GitHub’s is prebuilt. It does not remove the runtime connections,
+    the credentials or the review work. Those move to one place per system, which is where you govern them (Topic 5, Module 6).</div>
+  <div class="callout warn"><b>Common trap:</b> treating a server upgrade as free. When the GitHub server folded
+    <code>list_workflow_runs</code> into <code>actions_list</code>, nothing failed loudly. A <code>tool_filter</code> or <code>includeTools</code> list that
+    names the old tool simply matches nothing, and the agent loses CI access. Pin the server version, and diff <code>tools/list</code>
+    before you upgrade.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-mcp-architecture.html"><small>Next →</small>MCP architecture: hosts, clients, servers; tools, resources and prompts</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative hosts and systems for the Enterprise Operations Copilot. `filters` marks hosts whose config names tools.
+const DATA = {
+  hosts: [
+    { name: 'Service Desk Agent', sub: 'ADK · McpToolset', filters: true },
+    { name: 'Investigation graph', sub: 'LangGraph · MCP adapters', filters: false },
+    { name: 'VS Code', sub: 'agent mode', filters: false },
+    { name: 'Gemini CLI', sub: 'includeTools', filters: true },
+    { name: 'Triage bot', sub: 'ADK', filters: true },
+    { name: 'Ops chat assistant', sub: 'any MCP host', filters: false }
+  ],
+  systems: [
+    { name: 'GitHub CI', prebuilt: true }, { name: 'Change records' }, { name: 'Tickets' }, { name: 'Knowledge base' },
+    { name: 'Diagnostics' }, { name: 'Pod logs' }, { name: 'Status page' }, { name: 'Paging' }
+  ]
+};
+const S = { n: 4, m: 6, mode: 'direct', event: false, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function geom(count, i) { const step = Math.min(50, 300 / count); const h = Math.min(40, step - 6); const top = 165 - (step * count) / 2; return { y: top + i * step + (step - h) / 2, h }; }
+function counts() {
+  const prebuilt = S.m >= 1 ? 1 : 0;
+  const direct = S.n * S.m, servers = S.m - prebuilt;
+  const filtering = DATA.hosts.slice(0, S.n).filter(h => h.filters).length;
+  return { direct, servers, conns: S.n * S.m, filtering };
+}
+function render() {
+  svg.innerHTML = '';
+  const hosts = DATA.hosts.slice(0, S.n), systems = DATA.systems.slice(0, S.m), mcp = S.mode === 'mcp';
+  const lines = el('g', {}, svg);
+  if (mcp) {
+    el('rect', { x: 425, y: 12, width: 50, height: 306, rx: 10, fill: 'var(--accent-soft)', stroke: 'var(--accent)', 'stroke-width': 1.5 }, svg);
+    el('text', { x: 450, y: 160, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: 'MCP' }, svg);
+    el('text', { x: 450, y: 176, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: 'one' }, svg);
+    el('text', { x: 450, y: 188, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: 'protocol' }, svg);
+  }
+  hosts.forEach((h, i) => {
+    const g = geom(S.n, i), yc = g.y + g.h / 2;
+    const hit = S.event && mcp && h.filters;
+    el('rect', { x: 16, y: g.y, width: 200, height: g.h, rx: 8, fill: hit ? 'var(--warn-soft)' : 'var(--surface)', stroke: hit ? 'var(--warn)' : 'var(--p3)', 'stroke-width': hit ? 2.5 : 1.5 }, svg);
+    el('text', { x: 28, y: yc - (g.h > 30 ? 2 : -4), 'font-size': 12, 'font-weight': 700, text: h.name }, svg);
+    if (g.h > 30) el('text', { x: 28, y: yc + 12, 'font-size': 9.5, class: 'muted', text: mcp ? 'client built in · ' + h.sub : h.sub }, svg);
+    if (mcp) el('line', { x1: 216, y1: yc, x2: 425, y2: yc, stroke: 'var(--p1)', 'stroke-width': 1.6 }, lines);
+    else systems.forEach((s, j) => {
+      const t = geom(S.m, j), y2 = t.y + t.h / 2, broken = S.event && j === 0;
+      el('line', { x1: 216, y1: yc, x2: 684, y2, stroke: broken ? 'var(--bad)' : 'var(--p1)', 'stroke-width': broken ? 2 : 1.1, opacity: broken ? 0.95 : 0.5 }, lines);
+    });
+  });
+  systems.forEach((s, j) => {
+    const g = geom(S.m, j), yc = g.y + g.h / 2;
+    const hot = S.event && j === 0;
+    if (mcp) el('line', { x1: 475, y1: yc, x2: 684, y2: yc, stroke: 'var(--p1)', 'stroke-width': 1.6 }, lines);
+    el('rect', { x: 684, y: g.y, width: 200, height: g.h, rx: 8, fill: hot ? (mcp ? 'var(--ok-soft)' : 'var(--bad-soft)') : 'var(--surface)', stroke: hot ? (mcp ? 'var(--ok)' : 'var(--bad)') : 'var(--p4)', 'stroke-width': hot ? 2.5 : 1.5 }, svg);
+    el('text', { x: 696, y: yc - (g.h > 30 ? 2 : -4), 'font-size': 12, 'font-weight': 700, text: s.name }, svg);
+    if (g.h > 30) el('text', { x: 696, y: yc + 12, 'font-size': 9.5, class: 'muted', text: mcp ? (s.prebuilt ? 'prebuilt MCP server' : 'MCP server you build') : 'REST / SQL / CLI' }, svg);
+  });
+}
+function renderMatrix() {
+  const mcp = S.mode === 'mcp', hosts = DATA.hosts.slice(0, S.n), systems = DATA.systems.slice(0, S.m);
+  let h = '<thead><tr><th>Who owns it</th>' + systems.map(s => `<th>${esc(s.name)}</th>`).join('') + '</tr></thead><tbody>';
+  if (mcp) h += '<tr><td><b>server</b></td>' + systems.map((s, j) => `<td class="${S.event && j === 0 ? '' : 'a'}">${s.prebuilt ? 'vendor' : 'you'}</td>`).join('') + '</tr>';
+  hosts.forEach(ho => {
+    h += `<tr><td>${esc(ho.name)}</td>` + systems.map((s, j) => {
+      if (!mcp) return `<td class="${S.event && j === 0 ? 'bad' : 'a'}">adapter</td>`;
+      if (j === 0 && ho.filters) return `<td class="${S.event ? 'warn' : ''}">${S.event ? 'filter stale' : 'tool filter'}</td>`;
+      return '<td>config</td>';
+    }).join('') + '</tr>';
+  });
+  document.getElementById('matrix').innerHTML = h + '</tbody>';
+}
+function show() {
+  render(); renderMatrix();
+  const c = counts(), mcp = S.mode === 'mcp';
+  document.getElementById('nOut').textContent = S.n; document.getElementById('mOut').textContent = S.m;
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${mcp ? c.servers : c.direct}</b><span>${mcp ? 'servers you build' : 'adapters you build'}</span></div>` +
+    `<div class="stat"><b>${mcp ? 0 : c.direct}</b><span>client code you write</span></div>` +
+    `<div class="stat"><b>${c.conns}</b><span>runtime connections</span></div>` +
+    `<div class="stat"><b>${S.event ? (mcp ? c.filtering : S.n) : '—'}</b><span>${S.event ? (mcp ? 'configs to update' : 'adapters to patch') : 'after the change'}</span></div>`;
+  const v = document.getElementById('verdict');
+  if (!S.event) { v.className = 'note'; v.innerHTML = mcp ? `<b>${c.servers} server${c.servers === 1 ? '' : 's'} to build, ${c.direct} adapter${c.direct === 1 ? '' : 's'} avoided.</b> Each host’s MCP client is built in, and GitHub’s server is prebuilt. The ${c.conns} runtime connection${c.conns === 1 ? ' remains' : 's remain'}: one client per server per host.` : `<b>${c.direct} adapter${c.direct === 1 ? '' : 's'}.</b> Each host calls each system its own way, with its own copy of the credentials. Add one host and you write ${S.m} more.`; }
+  else if (mcp) { v.className = 'note warn'; v.innerHTML = `<b>No code to patch: the vendor shipped the server.</b> But ${c.filtering} host${c.filtering === 1 ? '' : 's'} name${c.filtering === 1 ? 's' : ''} <code>list_workflow_runs</code> in a tool filter. The filter now matches nothing, so ${c.filtering === 1 ? 'that agent' : 'those agents'} silently lose CI access. Update the filters to <code>actions_list</code>.`; }
+  else { v.className = 'note bad'; v.innerHTML = `<b>${S.n} adapter${S.n === 1 ? '' : 's'} to patch, in ${S.n} codebase${S.n === 1 ? '' : 's'}.</b> Each host called GitHub’s API its own way; each one must change and be released.`; }
+}
+async function fireEvent() {
+  if (S.busy || S.event) return; S.busy = true;
+  const mcp = S.mode === 'mcp', g = geom(S.m, 0), yc = g.y + g.h / 2;
+  logLine(logEl, mcp ? 'GitHub MCP server release: <code>list_workflow_runs</code> is now <code>actions_list</code> with <code>method: "list_workflow_runs"</code>' : 'GitHub API change reaches every adapter that calls it', true);
+  const dots = DATA.hosts.slice(0, S.n).map((h, i) => { const t = geom(S.n, i); return [el('circle', { cx: 0, cy: 0, r: 6, fill: mcp ? 'var(--warn)' : 'var(--bad)' }, svg), t.y + t.h / 2]; });
+  await Promise.all(dots.map(([d, y]) => tween(d, 684, yc, 216, y, 700)));
+  S.event = true; S.busy = false; show();
+  const c = counts();
+  logLine(logEl, mcp ? `${c.filtering} host config${c.filtering === 1 ? '' : 's'} with a stale tool filter; nothing else changed` : `${S.n} adapter${S.n === 1 ? '' : 's'} to patch and release`, !mcp);
+}
+function reset(msg) { S.event = false; show(); if (msg) logLine(logEl, msg); }
+document.getElementById('nIn').oninput = e => { S.n = +e.target.value; reset(); };
+document.getElementById('mIn').oninput = e => { S.m = +e.target.value; reset(); };
+document.getElementById('nIn').onchange = () => logLine(logEl, `${S.n} host${S.n === 1 ? '' : 's'} × ${S.m} system${S.m === 1 ? '' : 's'}: ${S.n * S.m} adapter${S.n * S.m === 1 ? '' : 's'}, or ${counts().servers} server${counts().servers === 1 ? '' : 's'} with MCP`);
+document.getElementById('mIn').onchange = document.getElementById('nIn').onchange;
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => {
+  if (S.busy) return; S.mode = b.dataset.v;
+  document.querySelectorAll('#modeSeg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  reset(`Integration: ${b.textContent}.`);
+});
+document.getElementById('evtBtn').onclick = fireEvent;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) { S.n = 4; S.m = 6; document.getElementById('nIn').value = 4; document.getElementById('mIn').value = 6; reset('Reset to 4 hosts and 6 systems.'); } };
+show();
+logLine(logEl, 'Start with bespoke adapters, then switch to MCP. Try “GitHub changes” in both modes.');
+
+renderQuiz('quiz', [
+  { q: 'What does MCP standardise?',
+    options: ['The REST APIs of the systems behind each server',
+      'The protocol between a host’s client and a server: how tools, resources and prompts are discovered and invoked. Each system is wrapped once, and every MCP host can use it',
+      'The model’s function-calling format', 'How agents talk to each other'],
+    answer: 1,
+    explain: 'MCP sits between hosts and servers. The systems keep their own APIs, the model keeps its own function-calling format, and agent-to-agent traffic is A2A (Module 8). What MCP removes is the per-host adapter.' },
+  { q: 'With 4 hosts and 6 systems, and GitHub’s server prebuilt, how many integrations do you build with bespoke adapters, and how many with MCP?',
+    options: ['24 and 10', '6 and 6', '10 and 4', '24 adapters, against 5 MCP servers. The 4 hosts already ship their MCP clients'],
+    answer: 3,
+    explain: 'Bespoke means one adapter per host per system: 4 × 6 = 24. With MCP you build one server per system you own (6 − 1 prebuilt = 5). ADK’s <code>McpToolset</code>, the LangGraph adapters, VS Code and Gemini CLI are clients you configure, not code you write.' },
+  { q: 'After upgrading the GitHub MCP server, the Service Desk Agent stops mentioning CI status, and nothing errors. What do you check first?',
+    options: ['Whether the agent’s <code>tool_filter</code> (or Gemini CLI’s <code>includeTools</code>) still names tools that exist. The release folded <code>list_workflow_runs</code> into <code>actions_list</code>, so the old name matches nothing',
+      'The model’s temperature', 'Whether GitHub is down', 'The PAT’s expiry date'],
+    answer: 0,
+    explain: 'A filter is a list of names. A missing name is not an error: the tool is just absent, and the model works without it. Pin server versions and diff <code>tools/list</code> before upgrading (Topic 5).' },
+  { q: 'A teammate says: “With MCP, each agent opens one connection to one hub, so we save connections.” Is that right?',
+    options: ['Yes: MCP multiplexes all servers over one connection', 'Yes, for stdio servers only',
+      'No. A host opens one client per server it uses, so 4 hosts using 6 servers still make 24 connections. MCP saves adapter code, not connections', 'No: MCP needs two connections per server'],
+    answer: 2,
+    explain: 'The saving is in what you build and maintain. Runtime topology is unchanged: each client holds a 1:1 connection to its server (Topic 2). Gateways can consolidate remote servers, but that is a deployment choice, not the protocol.' },
+  { q: 'One agent needs one internal API that no other host or team will ever call. What do you build?',
+    options: ['An MCP server, because every integration should be MCP', 'A plain function tool in the agent. MCP pays off when several hosts share a system or a vendor maintains the server',
+      'Both, for redundancy', 'An A2A agent'],
+    answer: 1,
+    explain: 'With N = 1 and M = 1, N × M equals N + M: there is nothing to save, and a server adds a process, a transport and a review. Promote it to an MCP server when a second host needs it.' }
+]);
+</script>
+</body>
+</html>

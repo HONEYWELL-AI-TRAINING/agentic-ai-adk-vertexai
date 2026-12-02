@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP architecture: hosts, clients, servers</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #detail h3 { margin: 0 0 6px; }
+  #detail .kv td:first-child { width: 90px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 5 · MCP Foundations &amp; Integration</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>MCP architecture: hosts, clients and servers; tools, resources and prompts</h1>
+  <p class="lede">MCP has three roles and three server primitives, and a different party controls each primitive. The model
+    chooses tools, the application attaches resources, and the user picks prompts. Mixing them up is how runbooks go unread
+    and prompts become hidden instructions. Click any part of the Service Desk Agent below to see what it holds, what it trusts
+    and the message that carries it. Then follow one request from the on-call engineer to GitHub and back.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">protocol</span>
+        <div class="seg" role="group" aria-label="Protocol version" id="verSeg">
+          <button data-v="modern" aria-pressed="true">2026-07-28</button><button data-v="legacy">2025-11-25 (ADK 2.15.1)</button></div>
+        <button class="primary" id="playBtn">Follow one request ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 340" role="img" aria-label="The Service Desk Agent host with two MCP clients, each connected to one server"></svg></div>
+    <div class="legend"><span><i style="background:var(--p0)"></i>user</span><span><i style="background:var(--p3)"></i>host and model</span><span><i style="background:var(--p1)"></i>MCP clients and tools</span><span><i style="background:var(--p4)"></i>servers and systems</span><span>Every box is clickable (Tab, then Enter)</span></div>
+    <div class="grid grid-2" style="margin-top:10px">
+      <div id="detail"></div>
+      <div><div class="panel-title" id="msgTitle">Message</div><pre class="code" id="msg"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative repository (<code>eoc-demo/payments-api</code>), run IDs and runbook server.
+      The GitHub tool names and parameters are from the GitHub MCP server README; the message shapes were captured from a local
+      mock server on the MCP Python SDK 2.3.0, and the legacy <code>initialize</code> from ADK 2.15.1.</p>
+  </div>
+
+  <h2>Three primitives, three controllers</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Primitive</th><th>Who decides to use it</th><th>Methods</th><th>Service Desk example</th><th>Watch for</th></tr></thead>
+      <tbody>
+        <tr><td><b>Tools</b></td><td>The model (model-controlled)</td><td><code>tools/list</code>, <code>tools/call</code></td><td><code>get_job_logs</code> for run 912204</td><td>Side effects; every definition costs context</td></tr>
+        <tr><td><b>Resources</b></td><td>The application (host code or the user picks them)</td><td><code>resources/list</code>, <code>resources/read</code>, <code>resources/templates/list</code></td><td><code>runbook://payments-api/readiness</code>, attached whenever payments-api is in scope</td><td>Size; stale content (results carry <code>ttlMs</code>)</td></tr>
+        <tr><td><b>Prompts</b></td><td>The user (for example, a slash command)</td><td><code>prompts/list</code>, <code>prompts/get</code></td><td><code>triage_ci_failure(run_id)</code></td><td>Instructions you did not write, entering the conversation</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Role</th><th>What it is here</th><th>Responsible for</th><th>Never sees</th></tr></thead>
+      <tbody>
+        <tr><td><b>Host</b></td><td>The Service Desk Agent (an ADK app); VS Code or Gemini CLI in Topic 4</td><td>Which servers to connect, which tools the model sees, confirmations, consent</td><td>—</td></tr>
+        <tr><td><b>Client</b></td><td>One <code>McpToolset</code> per server, inside the host</td><td>One connection to one server: discovery, calls, version</td><td>Other servers’ traffic</td></tr>
+        <tr><td><b>Server</b></td><td>The GitHub MCP server; a runbooks server</td><td>Exposing primitives, holding its credential, calling its system</td><td>The conversation, the model, other servers</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> the host is the control point. It decides which servers to connect, which of
+    their tools reach the model, and when a person must confirm. A server sees only the arguments of the calls the model makes,
+    never the conversation. Put governance in the host and in the server’s credential, not in the model’s instructions.</div>
+  <div class="callout warn"><b>Common trap:</b> exposing the readiness runbook as a tool and hoping the model calls it. The model
+    skips it when it feels confident. If the runbook must be in context whenever payments-api is in scope, make it a resource and
+    have the host attach it.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-why-mcp.html"><small>← Previous</small>Why MCP: the N × M integration problem</a>
+    <a class="next" href="03-transports.html"><small>Next →</small>Transports: stdio vs streamable HTTP; local vs remote</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative architecture for the Service Desk Agent. Shapes follow the MCP 2026-07-28 and 2025-11-25 messages captured offline.
+const META = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'service-desk', version: '0.5.0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+const JOB_SCHEMA = { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, run_id: { type: 'number' }, job_id: { type: 'number' }, failed_only: { type: 'boolean' }, return_content: { type: 'boolean' }, tail_lines: { type: 'number' } }, required: ['owner', 'repo'] };
+const LOG = '00:55:03 readiness probe failed: GET /ready timed out after 30s\n01:07:44 error: timed out waiting for the condition\n##[error]Process completed with exit code 1.';
+const DATA = {
+  nodes: {
+    user: { t: 'On-call engineer (eng-104)', role: 'Asks the question; approves risky calls; may pick a prompt', trusts: 'The host’s confirmations', sees: 'The answer, confirmations, prompt menus',
+      title: 'What the user types', msg: () => '“Why did the payments-api deployment for DEP-8812 fail CI?”' },
+    host: { t: 'Host: the Service Desk Agent', role: 'Owns the conversation, the model and one client per server', trusts: 'Only the servers you configure', sees: 'Everything: the conversation, every tool result',
+      title: 'agent.py (ADK)', msg: () => 'github_ci = McpToolset(\n    connection_params=StreamableHTTPConnectionParams(\n        url="https://api.githubcopilot.com/mcp/x/actions/readonly",\n        headers={"Authorization": f"Bearer {os.environ[\'GITHUB_PAT\']}"}),\n)\nrunbooks = McpToolset(connection_params=StdioConnectionParams(\n    server_params=StdioServerParameters(command="python", args=["runbooks_server.py"])))\n\nroot_agent = LlmAgent(name="service_desk", model=os.environ["AGENT_MODEL"],\n    instruction="…", tools=[github_ci, runbooks])   # two servers → two clients' },
+    llm: { t: 'Model (Gemini via AGENT_MODEL)', role: 'Chooses which tool to call and with what arguments', trusts: 'Whatever is in its context, including tool descriptions', sees: 'Tool declarations and results the host passes in; never the servers',
+      title: 'One tool as the model sees it (ADK FunctionDeclaration)', msg: () => jsonHtml({ name: 'get_job_logs', description: 'Get GitHub Actions workflow job logs', parameters_json_schema: JOB_SCHEMA }) },
+    cgh: { t: 'MCP client: github', role: 'One connection to one server: capabilities, discovery, calls', trusts: 'Its one server', sees: 'Only this server’s messages',
+      title: () => S.ver === 'modern' ? 'server/discover (optional, 2026-07-28)' : 'initialize, as ADK 2.15.1 sends it', msg: () => S.ver === 'modern'
+        ? jsonHtml({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: META } }) + '\n<span class="cm">// result</span>\n' + jsonHtml({ resultType: 'complete', supportedVersions: ['2026-07-28'], capabilities: { tools: { listChanged: true } }, ttlMs: 0, cacheScope: 'private' })
+        : jsonHtml({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'google-adk', version: '2.15.1' } } }) + '\n<span class="cm">// then the notification, before any other request</span>\n' + jsonHtml({ jsonrpc: '2.0', method: 'notifications/initialized' }) },
+    crb: { t: 'MCP client: runbooks', role: 'A second, independent client for the second server', trusts: 'Its one server', sees: 'Only the runbooks server',
+      title: 'tools/list over stdio', msg: () => jsonHtml(S.ver === 'modern' ? { jsonrpc: '2.0', id: 2, method: 'tools/list', params: { _meta: META } } : { jsonrpc: '2.0', id: 2, method: 'tools/list' }) },
+    sgh: { t: 'Server: GitHub MCP server (prebuilt)', role: 'Exposes the actions toolset; holds the PAT; calls GitHub’s REST API', trusts: 'The token it was given', sees: 'Only the arguments of each call',
+      title: 'tools/list result (excerpt, read-only actions toolset)', msg: () => jsonHtml({ tools: [{ name: 'actions_list', description: 'List GitHub Actions workflows in a repository', inputSchema: '{…method, owner, repo, resource_id…}' }, { name: 'actions_get', description: 'Get details of GitHub Actions resources (workflows, workflow runs, jobs, and artifacts)', inputSchema: '{…}' }, { name: 'get_job_logs', description: 'Get GitHub Actions workflow job logs', inputSchema: JOB_SCHEMA }], ...(S.ver === 'modern' ? { resultType: 'complete', ttlMs: 0, cacheScope: 'private' } : {}) }) },
+    srb: { t: 'Server: runbooks (illustrative)', role: 'Exposes runbook resources, a triage prompt and a search tool; reads local files', trusts: 'Its folder of runbooks', sees: 'Only the arguments of each call',
+      title: 'resources/list result', msg: () => jsonHtml({ resources: [{ uri: 'runbook://payments-api/readiness', name: 'payments-api readiness', mimeType: 'text/markdown' }], ...(S.ver === 'modern' ? { resultType: 'complete', ttlMs: 300000, cacheScope: 'private' } : {}) }) },
+    tools: { t: 'Tools: model-controlled', role: 'The model picks the tool and the arguments; the host may ask the user first', trusts: '—', sees: '—',
+      title: 'tools/call and its result', msg: () => jsonHtml({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_job_logs', arguments: { owner: 'eoc-demo', repo: 'payments-api', run_id: 912204, failed_only: true, return_content: true, tail_lines: 40 }, ...(S.ver === 'modern' ? { _meta: '{…version, clientInfo, capabilities…}' } : {}) } }) + '\n<span class="cm">// result</span>\n' + jsonHtml({ content: [{ type: 'text', text: LOG }], isError: false, ...(S.ver === 'modern' ? { resultType: 'complete' } : {}) }) },
+    resources: { t: 'Resources: application-controlled', role: 'The host (or the user) decides what to read and attach; the model does not call them', trusts: '—', sees: '—',
+      title: 'resources/read', msg: () => jsonHtml({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'runbook://payments-api/readiness' } }) + '\n<span class="cm">// result</span>\n' + jsonHtml({ contents: [{ uri: 'runbook://payments-api/readiness', mimeType: 'text/markdown', text: '# Readiness probe failures\nIf start-up exceeds the probe timeout, add a startupProbe… (KB-0207)' }], ...(S.ver === 'modern' ? { resultType: 'complete', ttlMs: 300000, cacheScope: 'private' } : {}) }) },
+    prompts: { t: 'Prompts: user-controlled', role: 'The user picks a template, for example from a slash-command menu; it fills messages into the conversation', trusts: '—', sees: '—',
+      title: 'prompts/get', msg: () => jsonHtml({ jsonrpc: '2.0', id: 5, method: 'prompts/get', params: { name: 'triage_ci_failure', arguments: { run_id: '912204' } } }) + '\n<span class="cm">// result</span>\n' + jsonHtml({ description: 'Explain why a CI run failed', messages: [{ role: 'user', content: { type: 'text', text: 'Read the failed job logs for run 912204 and explain the first error.' } }] }) }
+  },
+  steps: [
+    ['user', 'loop', 'eng-104 asks why DEP-8812’s pipeline failed'],
+    ['loop', 'llm', 'the host sends the question and 4 tool declarations (3 from github, 1 from runbooks)'],
+    ['llm', 'loop', 'model: call <code>actions_list</code>(method="list_workflow_runs", owner="eoc-demo", repo="payments-api", resource_id="deploy.yml")'],
+    ['cgh', 'sgh', '<code>tools/call actions_list</code> over streamable HTTP'],
+    ['sgh', 'gh', 'the server calls GitHub’s REST API with its PAT'],
+    ['sgh', 'cgh', 'result: run 912204 · deploy #418 · conclusion failure'],
+    ['llm', 'loop', 'model: call <code>get_job_logs</code>(run_id=912204, failed_only=true, return_content=true, tail_lines=40)'],
+    ['cgh', 'sgh', '<code>tools/call get_job_logs</code>; the server fetches the failed job’s log'],
+    ['crb', 'srb', 'the host reads <code>runbook://payments-api/readiness</code> (a resource: the application decides, not the model)'],
+    ['loop', 'user', 'answer: the canary-smoke job failed because GET /ready timed out after 30 s; the readiness runbook (KB-0207) says add a startupProbe']
+  ]
+};
+const POS = { user: [10, 148, 62, 44], loop: [96, 150, 170, 50], llm: [96, 46, 170, 56], cgh: [300, 70, 160, 54], crb: [300, 220, 160, 54], sgh: [560, 40, 210, 112], srb: [560, 190, 210, 112], gh: [800, 70, 92, 54], fs: [800, 220, 92, 54] };
+const S = { sel: 'host', ver: 'modern', busy: false, hot: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const centre = k => { const [x, y, w, h] = POS[k]; return [x + w / 2, y + h / 2]; };
+
+function box(k, label, sub, stroke, clickable) {
+  const [x, y, w, h] = POS[k], g = el('g', {}, svg), sel = S.sel === k, hot = S.hot === k;
+  el('rect', { x, y, width: w, height: h, rx: 9, fill: hot ? 'var(--warn-soft)' : sel ? 'var(--accent-soft)' : 'var(--surface)', stroke: hot ? 'var(--warn)' : stroke, 'stroke-width': sel || hot ? 2.6 : 1.5 }, g);
+  el('text', { x: x + 10, y: y + 19, 'font-size': 12, 'font-weight': 700, text: label }, g);
+  if (sub) el('text', { x: x + 10, y: y + 34, 'font-size': 9.5, class: 'muted', text: sub }, g);
+  if (clickable) svgButton(g, label, () => select(k));
+  return g;
+}
+function chip(k, x, y, label, colour) {
+  const g = el('g', {}, svg), sel = S.sel === k;
+  el('rect', { x, y, width: 62, height: 22, rx: 11, fill: sel ? 'var(--accent-soft)' : 'var(--surface-2)', stroke: colour, 'stroke-width': sel ? 2.2 : 1.2 }, g);
+  el('text', { x: x + 31, y: y + 15, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 600, text: label }, g);
+  svgButton(g, label + ' primitive', () => select(k));
+}
+function render() {
+  svg.innerHTML = '';
+  const host = el('g', {}, svg);
+  el('rect', { x: 84, y: 12, width: 392, height: 316, rx: 12, fill: 'none', stroke: S.sel === 'host' ? 'var(--accent)' : 'var(--p3)', 'stroke-width': S.sel === 'host' ? 2.4 : 1.4, 'stroke-dasharray': '6 4' }, host);
+  el('text', { x: 96, y: 32, 'font-size': 11, 'font-weight': 700, fill: 'var(--p3)', text: 'HOST · Service Desk Agent (ADK app)' }, host);
+  svgButton(host, 'Host: the Service Desk Agent', () => select('host'));
+  const line = (a, b, dash) => { const [x1, y1] = centre(a), [x2, y2] = centre(b); el('line', { x1, y1, x2, y2, stroke: 'var(--muted)', 'stroke-width': 1.3, ...(dash ? { 'stroke-dasharray': '5 4' } : {}) }, svg); };
+  line('user', 'loop'); line('loop', 'llm'); line('loop', 'cgh'); line('loop', 'crb'); line('cgh', 'sgh'); line('crb', 'srb'); line('sgh', 'gh', true); line('srb', 'fs', true);
+  el('text', { x: 510, y: 88, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: 'HTTP' }, svg);
+  el('text', { x: 510, y: 238, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: 'stdio' }, svg);
+  box('user', 'eng-104', 'on-call', 'var(--p0)', true);
+  box('loop', 'Agent loop', 'ADK Runner', 'var(--p3)', false);
+  box('llm', 'Model', 'Gemini · AGENT_MODEL', 'var(--p3)', true);
+  box('cgh', 'MCP client', 'github', 'var(--p1)', true);
+  box('crb', 'MCP client', 'runbooks', 'var(--p1)', true);
+  box('sgh', 'GitHub MCP server', 'remote · x/actions/readonly', 'var(--p4)', true);
+  box('srb', 'Runbooks server', 'local · illustrative', 'var(--p4)', true);
+  box('gh', 'GitHub', 'REST API', 'var(--p4)', false);
+  box('fs', 'Runbook', 'files', 'var(--p4)', false);
+  chip('tools', 570, 118, 'tools · 3', 'var(--p1)');
+  chip('tools', 570, 268, 'tools · 1', 'var(--p1)');
+  chip('resources', 636, 268, 'resources', 'var(--p2)');
+  chip('prompts', 702, 268, 'prompts', 'var(--p5)');
+}
+function select(k) {
+  if (!DATA.nodes[k]) return;
+  S.sel = k; show();
+  logLine(logEl, `Selected: ${esc(DATA.nodes[k].t)}`);
+}
+function show() {
+  render();
+  const n = DATA.nodes[S.sel];
+  document.getElementById('detail').innerHTML = `<h3>${esc(n.t)}</h3><table class="kv"><tr><td>role</td><td>${esc(n.role)}</td></tr>${n.trusts !== '—' ? `<tr><td>trusts</td><td>${esc(n.trusts)}</td></tr><tr><td>sees</td><td>${esc(n.sees)}</td></tr>` : ''}</table>`;
+  document.getElementById('msgTitle').textContent = typeof n.title === 'function' ? n.title() : n.title;
+  document.getElementById('msg').innerHTML = n.msg();
+  document.getElementById('playBtn').disabled = S.busy;
+}
+async function play() {
+  if (S.busy) return; S.busy = true; show();
+  const dot = el('circle', { cx: 0, cy: 0, r: 7, fill: 'var(--accent)' }, svg);
+  for (const [a, b, text] of DATA.steps) {
+    S.hot = b === 'loop' ? null : b; render(); svg.appendChild(dot);
+    const [x1, y1] = centre(a), [x2, y2] = centre(b);
+    await tween(dot, x1, y1, x2, y2, 520);
+    logLine(logEl, text, b === 'user');
+    await sleep(reducedMotion ? 0 : 160);
+  }
+  S.hot = null; S.busy = false; dot.remove(); show();
+  logLine(logEl, 'Two tool calls, one resource read. Neither server saw the question or the other server’s data.', true);
+}
+document.querySelectorAll('#verSeg button').forEach(b => b.onclick = () => {
+  S.ver = b.dataset.v; document.querySelectorAll('#verSeg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  show(); logLine(logEl, `Protocol ${b.textContent}: ${S.ver === 'modern' ? 'no handshake; every request carries its version in _meta' : 'initialize, then notifications/initialized, before any request'}.`);
+});
+document.getElementById('playBtn').onclick = play;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) { S.sel = 'host'; show(); logLine(logEl, 'Reset.'); } };
+show();
+logLine(logEl, 'Click the host, a client, a server and each primitive chip. Then follow one request, in both protocol versions.');
+
+renderQuiz('quiz', [
+  { q: 'Which pairing of primitive and controller is right?',
+    options: ['Tools: the user. Resources: the model. Prompts: the server', 'All three are chosen by the model', 'All three are chosen by the server',
+      'Tools: the model chooses them. Resources: the application (host code or the user) decides what to attach. Prompts: the user picks them'],
+    answer: 3,
+    explain: 'The spec frames tools as model-controlled, resources as application-driven and prompts as user-controlled. The controller tells you where to put each piece of the integration, and who to hold responsible when it misfires.' },
+  { q: 'The Service Desk Agent connects to the GitHub server and the runbooks server. How many MCP clients does the host run?',
+    options: ['Two: one client per server, each with its own connection', 'One, shared by both servers', 'None: the model talks to the servers', 'Three: one per primitive'],
+    answer: 0,
+    explain: 'A client holds a 1:1 connection with one server. In ADK each <code>McpToolset</code> is a client, so <code>tools=[github_ci, runbooks]</code> means two. They negotiate versions and capabilities separately.' },
+  { q: 'The model keeps answering readiness questions without opening the payments-api runbook, even though <code>search_runbooks</code> is available. You want the runbook in context every time payments-api is in scope. What do you change?',
+    options: ['Raise the temperature', 'Add “always call search_runbooks” to the tool description',
+      'Expose the runbook as a resource, and have the host read and attach it when payments-api is in scope. Resources are the application’s decision, not the model’s', 'Turn the runbook into a prompt the server injects'],
+    answer: 2,
+    explain: 'Tools are optional by design: the model calls them when it judges them useful. If the context must always be there, it is the application’s job, and MCP’s primitive for that is a resource. Servers cannot inject prompts: a user picks them.' },
+  { q: 'A colleague worries that the GitHub MCP server will “see the whole incident conversation”. Is that right?',
+    options: ['Yes: MCP forwards the conversation to every server',
+      'No. The server sees only the method and arguments of each request the client sends, such as <code>get_job_logs</code> with a run ID. The conversation and the model stay in the host', 'Only over HTTP', 'Only when sampling is enabled'],
+    answer: 1,
+    explain: 'The host decides what crosses the wire. That is also why arguments matter: anything the model puts into an argument does reach the server. Prompt injection can try to smuggle data out that way (Topic 5).' },
+  { q: 'A server’s <code>tools/list</code> marks <code>delete_branch</code> with <code>"readOnlyHint": true</code>. Can the host rely on it and skip the confirmation?',
+    options: ['No. Annotations are hints. The spec says clients must treat them as untrusted unless they come from a trusted server, so the host’s own policy decides what needs confirmation',
+      'Yes: the protocol enforces annotations', 'Yes, if the server uses streamable HTTP', 'Only in the 2026-07-28 version'],
+    answer: 0,
+    explain: 'Nothing in MCP checks that a tool marked read-only is read-only. Base confirmations on your own allow-list, and on the server’s credential scope (Topics 4 and 5), not on the server’s claims about itself.' }
+]);
+</script>
+</body>
+</html>

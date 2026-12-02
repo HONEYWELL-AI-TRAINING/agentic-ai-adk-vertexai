@@ -1,0 +1,107 @@
+[
+  {
+    "id": "KB-0207",
+    "title": "Readiness probe timeouts on cold start",
+    "symptoms": "Pods never become Ready after a rollout; events show 'Readiness probe failed: timeout'; rollout stalls.",
+    "fix": "Add a startupProbe or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, or cut start-up work, then redeploy.",
+    "tags": [
+      "readiness",
+      "probe",
+      "timeout",
+      "rollout",
+      "kubernetes"
+    ]
+  },
+  {
+    "id": "KB-0193",
+    "title": "ImagePullBackOff after registry credential rotation",
+    "symptoms": "New pods stay in ImagePullBackOff or ErrImagePull after the registry credential is rotated.",
+    "fix": "Update the namespace imagePullSecret with the rotated credential, then restart the rollout.",
+    "tags": [
+      "imagepullbackoff",
+      "errimagepull",
+      "registry",
+      "credential",
+      "rotation",
+      "secret"
+    ]
+  },
+  {
+    "id": "KB-0150",
+    "title": "Liveness probes and slow dependency warm-up",
+    "symptoms": "Pods restart shortly after a deploy because the health endpoint waits on a slow external dependency.",
+    "fix": "Keep /healthz local; move dependency checks to readiness; add a startupProbe to cover warm-up.",
+    "tags": [
+      "liveness",
+      "health",
+      "healthz",
+      "restart",
+      "warm-up",
+      "probe"
+    ]
+  },
+  {
+    "id": "KB-0112",
+    "title": "Rolling back a failed deployment",
+    "symptoms": "A deployment is failing and the previous release is known to be good.",
+    "fix": "Raise a change request; the release manager rolls back with the pipeline's rollback job. Automation is read-only (POL-004).",
+    "tags": [
+      "rollback",
+      "deployment",
+      "change",
+      "release"
+    ]
+  },
+  {
+    "id": "KB-0221",
+    "title": "Quarantining a flaky contract test",
+    "symptoms": "A contract test fails intermittently and blocks the pipeline.",
+    "fix": "Quarantine the test with the pipeline's quarantine label, open a ticket for the owning team and raise the stub timeout.",
+    "tags": [
+      "pipeline",
+      "contract",
+      "test",
+      "flaky",
+      "quarantine"
+    ]
+  },
+  {
+    "id": "KB-0301",
+    "title": "VPN client drops every 20 minutes",
+    "symptoms": "The corporate VPN connects, then disconnects roughly every 20 minutes; the client log shows a DTLS rekey failure.",
+    "fix": "Update the VPN client to 5.4.2 or later, or switch the profile to TLS transport (Settings, Connection, Transport). Reconnect once; the drop should stop.",
+    "tags": [
+      "vpn",
+      "disconnect",
+      "dtls",
+      "rekey",
+      "client"
+    ]
+  },
+  {
+    "id": "KB-0302",
+    "title": "Reporting a suspected phishing email",
+    "symptoms": "An email asks for credentials, a gift card, or an urgent payment; the sender looks wrong.",
+    "fix": "Do not click or reply. Use the Report Phish button; the security team triages it within 15 minutes. If you entered credentials, tell the security queue immediately.",
+    "tags": [
+      "phishing",
+      "email",
+      "credentials",
+      "security",
+      "report"
+    ]
+  },
+  {
+    "id": "KB-0303",
+    "title": "Requesting access to a non-production system",
+    "symptoms": "A person needs access to a staging or test system for their team's work.",
+    "fix": "Raise an access request with the system owner as approver; access is granted by the owner, not by the service desk, and expires after 90 days.",
+    "tags": [
+      "access",
+      "request",
+      "staging",
+      "permission",
+      "owner"
+    ]
+  }
+]

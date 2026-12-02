@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consuming MCP from VS Code, Gemini CLI and ADK</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #transcript div { padding: 4px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+  #transcript div:last-child { border-bottom: 0; }
+  #transcript code { font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 5 · MCP Foundations &amp; Integration</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Consuming MCP from a host (VS Code, Gemini CLI) and from ADK agents</h1>
+  <p class="lede">The use case: DEP-8812 is stuck, and the on-call engineer asks why the payments-api deployment failed CI. The
+    GitHub MCP server can answer with no integration code. Which host you use, which toolsets you load and where you filter decide
+    what the model can see and do. Pick a host and a server configuration, switch the filter and the confirmation, and run the
+    question. Start with the remote default: it connects fine, but has no CI tools.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">host</span>
+        <div class="seg" role="group" aria-label="Host" id="hostSeg">
+          <button data-v="vscode">VS Code</button><button data-v="gemini">Gemini CLI</button><button data-v="adk" aria-pressed="true">ADK agent</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">server</span>
+        <div class="seg" role="group" aria-label="GitHub MCP server configuration" id="srvSeg">
+          <button data-v="default" aria-pressed="true">remote /mcp/</button><button data-v="actions">remote /mcp/x/actions</button><button data-v="readonly">remote …/x/actions/readonly</button><button data-v="local">local Docker, actions, read-only</button></div></div>
+      <div class="ctlrow">
+        <button id="filterBtn" aria-pressed="false">Filter tools in the host</button>
+        <button id="confirmBtn" aria-pressed="true">Ask before each call</button>
+        <button class="primary" id="runBtn">Ask: why did CI fail? ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="Tools on the wire from the GitHub MCP server, the host's filter, and the tools the model sees"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="cfgTitle">Config</div><pre class="code" id="cfg"></pre></div>
+      <div><div class="panel-title">Transcript</div><div id="transcript" class="code" style="white-space:normal"></div></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative repository, run, job and log. Server URLs, toolsets, tool names, parameters,
+      <code>GITHUB_TOOLSETS</code> and <code>GITHUB_READ_ONLY</code> are from the GitHub MCP server docs; the default toolset counts were tallied from its README (1 Dec 2026).
+      Gemini CLI keys and the <code>mcp_{server}_{tool}</code> names are from its MCP docs. ADK’s <code>tool_filter</code>, the
+      <code>{prefix}_{tool}</code> rename and the <code>adk_request_confirmation</code> pause were checked offline on ADK 2.15.1.</p>
+  </div>
+
+  <h2>Three hosts, one server</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>VS Code (agent mode)</th><th>Gemini CLI</th><th>ADK agent</th></tr></thead>
+      <tbody>
+        <tr><td>Where the config lives</td><td><code>.vscode/mcp.json</code>, key <code>servers</code></td><td><code>.gemini/settings.json</code> or <code>~/.gemini/settings.json</code>, key <code>mcpServers</code></td><td>Code: <code>McpToolset(connection_params=…)</code> in <code>tools=[…]</code></td></tr>
+        <tr><td>Remote / local</td><td><code>"type": "http"</code> + <code>url</code> / <code>"type": "stdio"</code> + <code>command</code></td><td><code>httpUrl</code> / <code>command</code> (<code>url</code> is SSE)</td><td><code>StreamableHTTPConnectionParams</code> / <code>StdioConnectionParams</code></td></tr>
+        <tr><td>Secrets</td><td><code>inputs</code> with <code>"password": true</code>, used as <code>${input:id}</code></td><td><code>env</code> with <code>$VAR</code>; host variables named like <code>*TOKEN*</code> are redacted unless listed</td><td>Your code reads them, for example from Secret Manager</td></tr>
+        <tr><td>Filter</td><td>The chat’s tools picker</td><td><code>includeTools</code> / <code>excludeTools</code> (exclude wins)</td><td><code>tool_filter=[…]</code> or a predicate</td></tr>
+        <tr><td>Names the model sees</td><td>Grouped under the server in the picker</td><td><code>mcp_github_get_job_logs</code></td><td><code>get_job_logs</code>, or <code>github_get_job_logs</code> with <code>tool_name_prefix</code></td></tr>
+        <tr><td>Confirmation</td><td>Asks before running a tool; can be set to always allow</td><td>Asks unless <code>"trust": true</code>; once, always for this tool, or for this server</td><td><code>require_confirmation=True</code> (or a per-call function): emits <code>adk_request_confirmation</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> scope on the server, filter in the host, confirm in the host. The read-only
+    actions endpoint exposes 3 tools instead of 45, and none of them can write. The host filter then trims what the model sees.
+    Confirmation catches the calls you still want a person to approve. Each layer covers a different failure.</div>
+  <div class="callout warn"><b>Common trap:</b> relying on the host filter alone. ADK’s <code>tool_filter</code> and Gemini CLI’s
+    <code>includeTools</code> act on the client side. The server still lists, and will still run, <code>actions_run_trigger</code> for anything else that holds the
+    token. If the use case only reads, choose the read-only server and a read-only token.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-transports.html"><small>← Previous</small>Transports: stdio vs streamable HTTP; local vs remote</a>
+    <a class="next" href="05-reviewing-servers.html"><small>Next →</small>Reviewing prebuilt servers: capability vs risk; MCP Inspector</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative run for DEP-8812. Toolset sizes from the GitHub MCP server README (context 4, repos 20, issues 10, pull_requests 10, users 1).
+const DATA = {
+  servers: {
+    default: { url: 'https://api.githubcopilot.com/mcp/', tools: null, groups: [['context', 4], ['repos', 20], ['issues', 10], ['pull_requests', 10], ['users', 1]], writes: 'create_branch, push_files, merge_pull_request, delete_repository …' },
+    actions: { url: 'https://api.githubcopilot.com/mcp/x/actions', tools: ['actions_list', 'actions_get', 'get_job_logs', 'actions_run_trigger'] },
+    readonly: { url: 'https://api.githubcopilot.com/mcp/x/actions/readonly', tools: ['actions_list', 'actions_get', 'get_job_logs'] },
+    local: { url: null, tools: ['actions_list', 'actions_get', 'get_job_logs'] }
+  },
+  write: ['actions_run_trigger'],
+  keep: ['actions_list', 'actions_get', 'get_job_logs'],
+  calls: [
+    ['actions_list', { method: 'list_workflow_runs', owner: 'eoc-demo', repo: 'payments-api', resource_id: 'deploy.yml' }, 'run 912204 · deploy #418 · commit 4be1a7c · 00:38 UTC · conclusion: failure'],
+    ['actions_list', { method: 'list_workflow_jobs', owner: 'eoc-demo', repo: 'payments-api', resource_id: '912204' }, 'build ✓ · unit-tests ✓ · migrate-ledger ✓ · canary-smoke ✗ (job 2210457)'],
+    ['get_job_logs', { owner: 'eoc-demo', repo: 'payments-api', run_id: 912204, failed_only: true, return_content: true, tail_lines: 40 }, '00:55:03 readiness probe failed: GET /ready timed out after 30s · 01:07:44 error: timed out waiting for the condition']
+  ],
+  answer: 'Deploy #418 (run 912204, commit 4be1a7c) failed in <b>canary-smoke</b>: the rollout stayed at 0 of 3 ready because <code>GET /ready</code> timed out after 30 s, while start-up takes about 41 s since DEP-8812 added the cache warm-up. CR-3318 (add a startupProbe) is the fix, waiting for CAB.',
+  noTools: 'None of my tools reach GitHub, so I can’t check the CI run for DEP-8812.',
+  noCi: 'I can see commit 4be1a7c in payments-api, but none of my tools list workflow runs or job logs, so I can’t tell you why CI failed.'
+};
+const S = { host: 'adk', srv: 'default', filter: false, confirm: true, busy: false, ran: false, asked: 0, calls: 0, lines: [] };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const hostName = { vscode: 'VS Code', gemini: 'Gemini CLI', adk: 'ADK agent' };
+function wireTools() { const s = DATA.servers[S.srv]; return s.tools || []; }
+function modelTools() { const w = wireTools(); return S.filter ? w.filter(t => DATA.keep.includes(t)) : w; }
+function shown(t) { return S.host === 'gemini' ? 'mcp_github_' + t : S.host === 'adk' ? 'github_' + t : 'github › ' + t; }
+function wireCount() { const s = DATA.servers[S.srv]; return s.tools ? s.tools.length : s.groups.reduce((a, g) => a + g[1], 0); }
+
+function render() {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const s = DATA.servers[S.srv];
+  const col = (x, title, sub, stroke) => { el('rect', { x, y: 10, width: 250, height: 280, rx: 10, fill: 'var(--surface)', stroke, 'stroke-width': 1.5 }, svg); el('text', { x: x + 12, y: 30, 'font-size': 12, 'font-weight': 700, text: title }, svg); el('text', { x: x + 12, y: 45, 'font-size': 9.5, class: 'muted', text: sub }, svg); };
+  col(630, 'GitHub MCP server', S.srv === 'local' ? 'docker · GITHUB_TOOLSETS=actions · READ_ONLY' : s.url.replace('https://', ''), 'var(--p4)');
+  col(325, `Host: ${hostName[S.host]}`, S.filter ? (S.host === 'adk' ? 'tool_filter' : S.host === 'gemini' ? 'includeTools' : 'tools picker') + ': 3 names' : 'no filter', 'var(--p1)');
+  col(20, 'What the model sees', S.host === 'adk' ? 'tool_name_prefix="github"' : S.host === 'gemini' ? 'fully qualified names' : 'grouped by server', 'var(--p3)');
+  el('line', { x1: 630, y1: 150, x2: 580, y2: 150, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)' }, svg);
+  el('line', { x1: 325, y1: 150, x2: 275, y2: 150, stroke: 'var(--muted)', 'stroke-width': 1.5, 'marker-end': 'url(#ah)' }, svg);
+  if (!s.tools) {
+    s.groups.forEach(([g, n], i) => { el('rect', { x: 642, y: 58 + i * 34, width: 226, height: 28, rx: 6, fill: 'var(--surface-2)', stroke: 'var(--border)' }, svg); el('text', { x: 654, y: 76 + i * 34, 'font-size': 11, text: `${g} · ${n} tools` }, svg); });
+    el('text', { x: 642, y: 245, 'font-size': 10.5, fill: 'var(--bad)', 'font-weight': 600, text: 'no actions toolset: no CI tools' }, svg);
+    el('text', { x: 642, y: 262, 'font-size': 9.5, class: 'muted', text: 'writes include push_files, merge_pull_request,' }, svg);
+    el('text', { x: 642, y: 276, 'font-size': 9.5, class: 'muted', text: 'delete_repository (45 tools in all)' }, svg);
+    el('text', { x: 337, y: 76, 'font-size': 11, text: S.filter ? 'filter names 3 actions tools:' : 'passes all 45 through' }, svg);
+    if (S.filter) el('text', { x: 337, y: 94, 'font-size': 11, fill: 'var(--bad)', text: 'none exist → nothing passes' }, svg);
+    el('text', { x: 32, y: 76, 'font-size': 11, fill: S.filter ? 'var(--bad)' : 'var(--text)', text: S.filter ? '0 GitHub tools' : '45 GitHub tools, none for CI' }, svg);
+    return;
+  }
+  s.tools.forEach((t, i) => {
+    const w = DATA.write.includes(t), y = 58 + i * 40;
+    el('rect', { x: 642, y, width: 226, height: 32, rx: 6, fill: w ? 'var(--warn-soft)' : 'var(--surface-2)', stroke: w ? 'var(--warn)' : 'var(--border)' }, svg);
+    el('text', { x: 654, y: y + 20, 'font-size': 11.5, 'font-family': 'var(--mono)', text: t + (w ? '  (writes)' : '') }, svg);
+    const pass = !S.filter || DATA.keep.includes(t);
+    el('rect', { x: 337, y, width: 226, height: 32, rx: 6, fill: pass ? 'var(--ok-soft)' : 'var(--bad-soft)', stroke: pass ? 'var(--ok)' : 'var(--bad)' }, svg);
+    el('text', { x: 349, y: y + 20, 'font-size': 11, text: (pass ? '✓ passes ' : '✗ filtered out ') + t }, svg);
+  });
+  modelTools().forEach((t, i) => {
+    const w = DATA.write.includes(t), y = 58 + i * 40;
+    el('rect', { x: 32, y, width: 226, height: 32, rx: 6, fill: w ? 'var(--warn-soft)' : 'var(--accent-soft)', stroke: w ? 'var(--warn)' : 'var(--p3)' }, svg);
+    el('text', { x: 44, y: y + 20, 'font-size': 11, 'font-family': 'var(--mono)', text: shown(t) }, svg);
+  });
+  if (S.filter && S.srv === 'actions') el('text', { x: 642, y: 236, 'font-size': 10, fill: 'var(--warn)', text: 'still listed and callable on the server' }, svg);
+}
+function cfg() {
+  const s = DATA.servers[S.srv], local = S.srv === 'local', inc = JSON.stringify(DATA.keep);
+  const dockerArgs = '["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN",\n                 "-e", "GITHUB_TOOLSETS=actions", "-e", "GITHUB_READ_ONLY=1",\n                 "ghcr.io/github/github-mcp-server"]';
+  if (S.host === 'vscode') {
+    const srv = local ? `      "type": "stdio",\n      "command": "docker",\n      "args": ${dockerArgs},\n      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "\${input:github_pat}" }`
+      : `      "type": "http",\n      "url": "${s.url}",\n      "headers": { "Authorization": "Bearer \${input:github_pat}" }`;
+    return ['.vscode/mcp.json', `{\n  "servers": {\n    "github": {\n${srv}\n    }\n  },\n  "inputs": [{ "type": "promptString", "id": "github_pat",\n              "description": "GitHub Personal Access Token", "password": true }]\n}\n<span class="cm">// filter: ${S.filter ? 'deselect all but 3 tools in the chat’s tools picker' : 'none (all listed tools are enabled)'}\n// confirm: ${S.confirm ? 'VS Code asks before each tool call' : '“Always allow” chosen for these tools'}</span>`];
+  }
+  if (S.host === 'gemini') {
+    const srv = local ? `      "command": "docker",\n      "args": ${dockerArgs},\n      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "$GITHUB_PAT" },`
+      : `      "httpUrl": "${s.url}",\n      "headers": { "Authorization": "Bearer &lt;PAT&gt;" },  <span class="cm">// docs describe $VAR expansion for "env"</span>`;
+    return ['.gemini/settings.json', `{\n  "mcpServers": {\n    "github": {\n${srv}\n${S.filter ? `      "includeTools": ${inc},\n` : ''}      "trust": ${S.confirm ? 'false' : 'true'},\n      "timeout": 30000\n    }\n  }\n}`];
+  }
+  const conn = local ? `StdioConnectionParams(\n        server_params=StdioServerParameters(\n            command="docker", args=${dockerArgs.replace(/\n/g, '\n    ')},\n            env={"GITHUB_PERSONAL_ACCESS_TOKEN": os.environ["GITHUB_PAT"]}),\n        timeout=30)`
+    : `StreamableHTTPConnectionParams(\n        url="${s.url}",\n        headers={"Authorization": f"Bearer {os.environ['GITHUB_PAT']}"})`;
+  return ['service_desk_agent/agent.py', `github_ci = McpToolset(\n    connection_params=${conn},\n${S.filter ? `    tool_filter=${inc},\n` : ''}    tool_name_prefix="github",\n    require_confirmation=${S.confirm ? 'True' : 'False'},\n)\nroot_agent = LlmAgent(name="service_desk", model=os.environ["AGENT_MODEL"],\n                      instruction="…", tools=[github_ci])`];
+}
+function show() {
+  render();
+  const [title, code] = cfg();
+  document.getElementById('cfgTitle').textContent = title;
+  document.getElementById('cfg').innerHTML = code.includes('<span') ? code : esc(code);
+  const mt = modelTools(), writes = mt.filter(t => DATA.write.includes(t)).length;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${wireCount()}</b><span>tools on the wire</span></div><div class="stat"><b>${DATA.servers[S.srv].tools ? mt.length : (S.filter ? 0 : 45)}</b><span>tools the model sees</span></div><div class="stat"><b>${writes}</b><span>CI write tools it sees</span></div><div class="stat"><b>${S.asked}</b><span>confirmations asked</span></div>`;
+  const v = document.getElementById('verdict');
+  if (!DATA.servers[S.srv].tools) { v.className = 'note bad'; v.innerHTML = '<b>Connected, but no CI tools.</b> The default toolsets are context, repos, issues, pull_requests and users. Actions is opt-in: use <code>/mcp/x/actions</code>, the <code>X-MCP-Toolsets</code> header, or <code>GITHUB_TOOLSETS=actions</code> locally. Meanwhile the model carries 45 definitions, including writes.'; }
+  else if (writes) { v.className = 'note warn'; v.innerHTML = `<b>The model can call <code>actions_run_trigger</code>.</b> It re-runs, cancels and starts workflows. The use case only reads. Filter it out in the host, or better, use the read-only endpoint so the server never offers it.`; }
+  else if (S.filter && S.srv === 'actions') { v.className = 'note warn'; v.innerHTML = '<b>Hidden from the model, not from the server.</b> The filter is client-side: the write tool still crossed the wire and is callable by anything else with this token.'; }
+  else { v.className = 'note ok'; v.innerHTML = `<b>Read-only and scoped.</b> ${S.srv === 'local' ? 'The local server was started with the actions toolset in read-only mode.' : 'The server only offers the three read tools.'} The model sees ${mt.length} tools, all reads.`; }
+  document.getElementById('transcript').innerHTML = S.lines.length ? S.lines.join('') : '<div class="muted">Run the question to see the tool calls.</div>';
+  document.getElementById('runBtn').disabled = S.busy;
+}
+function confirmText(name) {
+  if (S.host === 'adk') return `<code>adk_request_confirmation</code> for <code>${name}</code>: no <code>tools/call</code> is sent until eng-104 approves`;
+  if (S.host === 'gemini') return `Gemini CLI asks: proceed once / always allow this tool / always allow this server / cancel → <i>proceed once</i>`;
+  return `VS Code asks to allow <code>${name}</code> → <i>Allow</i>`;
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.asked = 0; S.lines = []; show();
+  const add = h => { S.lines.push(`<div>${h}</div>`); show(); };
+  add('<b>eng-104:</b> Why did the payments-api deployment for DEP-8812 fail CI?');
+  const mt = modelTools();
+  if (!mt.length) {
+    await sleep(reducedMotion ? 0 : 300);
+    add(S.filter ? `<b>model:</b> ${DATA.noTools}` : `<b>model:</b> (calls <code>${shown('get_commit')}</code>) ${DATA.noCi}`);
+    logLine(logEl, 'No workflow-run or job-log tool reached the model.', true);
+  } else {
+    for (const [name, args, res] of DATA.calls) {
+      await sleep(reducedMotion ? 0 : 300);
+      add(`<b>model → <code>${esc(shown(name))}</code></b> <code>${esc(JSON.stringify(args))}</code>`);
+      if (S.confirm) { S.asked++; add(`<span class="muted">${confirmText(shown(name))}</span>`); logLine(logEl, `Confirmation asked for ${esc(shown(name))}`); }
+      await sleep(reducedMotion ? 0 : 250);
+      add(`<span class="muted">result:</span> ${esc(res)}`);
+    }
+    add(`<b>model:</b> ${DATA.answer}`);
+    logLine(logEl, `Answered with ${DATA.calls.length} tool calls${S.confirm ? ` and ${S.asked} confirmations` : ''}.`, true);
+  }
+  S.busy = false; show();
+}
+function reset(msg) { S.lines = []; S.asked = 0; show(); if (msg) logLine(logEl, msg); }
+[['hostSeg', 'host'], ['srvSeg', 'srv']].forEach(([id, key]) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+  if (S.busy) return; S[key] = b.dataset.v; document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+  reset(`${key === 'host' ? 'Host' : 'Server'}: ${b.textContent}.`);
+}));
+document.getElementById('filterBtn').onclick = e => { if (S.busy) return; S.filter = !S.filter; e.currentTarget.setAttribute('aria-pressed', S.filter); reset(`Host filter ${S.filter ? 'on: actions_list, actions_get, get_job_logs' : 'off'}.`); };
+document.getElementById('confirmBtn').onclick = e => { if (S.busy) return; S.confirm = !S.confirm; e.currentTarget.setAttribute('aria-pressed', S.confirm); reset(`Confirmation ${S.confirm ? 'on' : 'off'}.`); };
+document.getElementById('runBtn').onclick = run;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+show();
+logLine(logEl, 'Run the question on the remote default first, then on /x/actions, then on the read-only endpoint. Try each host.');
+
+renderQuiz('quiz', [
+  { q: 'In this page, what are VS Code, Gemini CLI and the ADK agent?',
+    options: ['MCP servers', 'Three different protocols',
+      'Hosts. Each embeds an MCP client that connects to the GitHub server; the model and the decisions about tools stay in the host', 'Transports'],
+    answer: 2,
+    explain: 'The same server serves all three. What differs is the host: where the config lives, how secrets are entered, how tools are filtered and named, and how confirmations work (the table above).' },
+  { q: 'You connected the agent to <code>https://api.githubcopilot.com/mcp/</code> and it says it cannot see any CI runs. Why?',
+    options: ['The PAT expired',
+      'The default toolsets are context, repos, issues, pull_requests and users. Actions is not among them: use <code>/mcp/x/actions/readonly</code>, the <code>X-MCP-Toolsets</code> header or <code>GITHUB_TOOLSETS=actions</code>', 'GitHub does not expose CI through MCP', 'The model needs a higher temperature'],
+    answer: 1,
+    explain: 'The connection works and 45 tools arrive, just not the ones the use case needs. The fix also shrinks the tool list from 45 definitions to 3.' },
+  { q: 'In Gemini CLI, the local Docker server starts, but every call fails with a GitHub authentication error, although <code>GITHUB_PERSONAL_ACCESS_TOKEN</code> is set in your shell. What do you change?',
+    options: ['Set <code>"trust": true</code>', 'Switch to SSE', 'Add the token to <code>includeTools</code>',
+      'List it in the server’s <code>env</code> block (for example <code>"GITHUB_PERSONAL_ACCESS_TOKEN": "$GITHUB_PAT"</code>). Gemini CLI redacts host variables that look like tokens unless they are listed explicitly'],
+    answer: 3,
+    explain: 'Gemini CLI keeps variables matching patterns such as <code>*TOKEN*</code> and <code>*KEY*</code> out of an MCP server’s environment, unless you name them in its <code>env</code>. That protects you from leaking keys to third-party servers, and it is informed consent when you do want to pass one.' },
+  { q: 'A teammate says: “I set <code>tool_filter</code> to the three read tools in ADK, so the GitHub server can no longer re-run workflows.” Is that right?',
+    options: ['No. The filter only decides what this agent’s model sees. The server still exposes <code>actions_run_trigger</code>, and anything with the same token can call it. Use the read-only endpoint and a read-only token',
+      'Yes: the filter is sent to the server', 'Yes, but only over stdio', 'No, because <code>tool_filter</code> is ignored by ADK'],
+    answer: 0,
+    explain: 'In the offline check, ADK still received all three mock tools in <code>tools/list</code> and hid one locally. Server-side scope (read-only mode, toolsets) and credential scope are what actually remove the capability.' },
+  { q: 'With <code>require_confirmation=True</code> on the ADK toolset, the model calls <code>github_actions_list</code>. What happens next?',
+    options: ['The call runs and the result is shown for approval afterwards', 'ADK rejects the call permanently', 'The server asks the user',
+      'ADK emits an <code>adk_request_confirmation</code> function call and returns “requires confirmation” to the model. No <code>tools/call</code> reaches the server until someone approves'],
+    answer: 3,
+    explain: 'The pause happens in the host before anything is sent. The offline check confirmed that no <code>tools/call</code> left the client. Your app shows the request and resumes the run with a <code>ToolConfirmation</code> response. It can also be a function that decides per call.' }
+]);
+</script>
+</body>
+</html>

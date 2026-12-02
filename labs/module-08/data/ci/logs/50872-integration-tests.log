@@ -1,0 +1,6 @@
+2026-11-28T00:03:15.2208415Z Requested labels: ubuntu-24.04
+2026-11-28T00:03:17.6610095Z ##[group]Run docker compose -f test/stack.yml up -d
+2026-11-28T00:04:02.1192274Z payments-api (test profile): CACHE_WARMUP=off, ready after 6.1s
+2026-11-28T00:04:02.3301178Z ##[group]Run pytest -q test/integration
+2026-11-28T00:09:35.7714420Z 58 passed in 333.20s
+2026-11-28T00:09:38.0102236Z Cleaning up orphan processes

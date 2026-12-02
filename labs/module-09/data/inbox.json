@@ -1,0 +1,37 @@
+[
+  {
+    "id": "INC-2051",
+    "reporter": "u-4410",
+    "received": "2026-11-28T07:12:00+00:00",
+    "service": null,
+    "text": "My VPN keeps dropping every 20 minutes or so, it reconnects but I lose my SSH sessions. Started this week."
+  },
+  {
+    "id": "INC-2052",
+    "reporter": "u-1002",
+    "received": "2026-11-28T07:20:00+00:00",
+    "service": "payments-api",
+    "text": "URGENT payments-api rollout is stuck at 0/3 ready since 00:55 after DEP-8812. Customers cannot pay. Need help now."
+  },
+  {
+    "id": "INC-2053",
+    "reporter": "u-3318",
+    "received": "2026-11-28T07:25:00+00:00",
+    "service": null,
+    "text": "I got an email saying my password expires today and I clicked the link and typed my password. Is that bad?"
+  },
+  {
+    "id": "INC-2054",
+    "reporter": "u-2207",
+    "received": "2026-11-28T07:31:00+00:00",
+    "service": "ledger-api",
+    "text": "Please give me access to the staging ledger-api, my team starts on the reconciliation project on Monday."
+  },
+  {
+    "id": "INC-2055",
+    "reporter": "u-0919",
+    "received": "2026-11-28T07:36:00+00:00",
+    "service": "identity-svc",
+    "text": "identity-svc health checks fail for about two minutes after every deploy, logins return 503. Tier-0, p2."
+  }
+]

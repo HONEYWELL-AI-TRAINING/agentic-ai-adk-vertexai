@@ -35,7 +35,7 @@ class IncidentState(TypedDict, total=False):
     deployment: str
     priority: str
     team: str
-    evidence: list[Evidence]                              # TODO (Lab 01 Part 2): five parallel writers need a reducer
+    evidence: Annotated[list[Evidence], operator.add]     # five parallel writers: a reducer is required
     gaps: Annotated[list[str], operator.add]              # sources that failed after their retries
     relevant: list[Evidence]
     answer: str
@@ -55,10 +55,8 @@ def intake(state: IncidentState) -> IncidentState:
 
 
 def fan_out(state: IncidentState) -> list[Send]:
-    # TODO (Lab 01 Part 2): return one Send("gather", task) per source in SOURCES.
-    #   Each task is a dict with the state's "incident", "question", "service" and "deployment",
-    #   plus "source": the system that task gathers from.
-    raise NotImplementedError("Lab 01 Part 2: implement fan_out()")
+    task = {key: state[key] for key in ("incident", "question", "service", "deployment")}
+    return [Send("gather", task | {"source": source}) for source in SOURCES]
 
 
 # --------------------------------------------------------------------------- the five systems
@@ -134,7 +132,7 @@ explain = explain_builder.compile()                 # no checkpointer: it inheri
 # --------------------------------------------------------------------------- propose and report
 
 def propose(state: IncidentState) -> Command[Literal["approve", "report"]]:
-    waiting = [json.loads(e["text"]) for e in state["relevant"]
+    waiting = [json.loads(e["text"]) for e in state["evidence"]
                if e["kind"] == "changes" and "approval" in json.loads(e["text"])["status"]]
     if not waiting or state["priority"] == "P1":
         return Command(goto="report")                # nothing a human needs to decide

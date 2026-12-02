@@ -1,0 +1,22 @@
+[
+  {
+    "id": "POL-004",
+    "title": "Service desk automation is read-only",
+    "text": "Automated agents may read tickets, knowledge-base articles and diagnostics. Restarts, rollbacks, scaling and configuration changes need an approved change request and are performed by a human."
+  },
+  {
+    "id": "POL-011",
+    "title": "Synthetic data only in labs",
+    "text": "Lab environments use synthetic tickets, articles and deployments. Do not paste production data into lab agents."
+  },
+  {
+    "id": "POL-007",
+    "title": "Customer-facing communication needs two approvers",
+    "text": "Anything sent outside the response team needs a named approver who is not the requester. Updates to customers or the public status page need two distinct approvers, one of them the duty director."
+  },
+  {
+    "id": "POL-009",
+    "title": "Change windows and freezes",
+    "text": "Changes to tier-0 and tier-1 services need a CAB decision. During a month-end freeze (the 29th to the 2nd) only emergency changes are allowed."
+  }
+]

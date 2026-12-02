@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OAuth for remote MCP; the TypeScript SDK</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #detail, #pyc, #tsc { max-height: 420px; }
+  #detail { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 6 · Custom MCP Server Development</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: OAuth for remote MCP servers; the same server in the TypeScript SDK</h1>
+  <p class="lede">A remote server should not hand out its own passwords. It points clients at your identity provider and only
+    accepts tokens issued for it. Step through VS Code’s OAuth flow against the Service Desk server. Then break it: drop the
+    <code>resource</code> parameter, or let the server pass the engineer’s token on to the ticketing API. Switch to the second mode to send the
+    same four argument sets to <code>search_tickets</code> written in Python and in TypeScript, and compare what each one accepts.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">mode</span>
+        <div class="seg" role="group" aria-label="Mode" id="modeSeg"><button data-v="oauth" aria-pressed="true">OAuth flow</button><button data-v="ts" aria-pressed="false">Python ↔ TypeScript</button></div></div>
+      <div class="ctlrow" id="oRow"><span class="ctl-label">registration</span>
+        <div class="seg" role="group" aria-label="Client registration" id="regSeg"><button data-v="cimd" aria-pressed="true">Client ID Metadata Document</button><button data-v="dcr" aria-pressed="false">Dynamic registration (deprecated)</button><button data-v="pre" aria-pressed="false">Pre-registered</button></div>
+        <button data-f="noresource" class="danger" aria-pressed="false">Omit resource parameter</button><button data-f="passthrough" class="danger" aria-pressed="false">Server passes the token through</button></div>
+      <div class="ctlrow" id="oRow2"><button class="primary" id="nextBtn">Next step ▶</button><button id="allBtn">Run to the end</button><button id="resetBtn">Reset</button></div>
+      <div class="ctlrow" id="tRow" hidden><span class="ctl-label">send</span>
+        <button data-p="ok">valid</button><button data-p="enum">service="payments"</button><button data-p="str">days="30"</button><button data-p="extra">extra key limit=5</button>
+        <button class="primary" id="sendAll">Send all 4 ▶</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 470" role="img" aria-label="OAuth sequence between the browser, VS Code, the MCP server, the identity provider and the ticketing API; or a comparison of the Python and TypeScript servers"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div id="oPanels">
+      <div class="panel-title" id="detailTitle" style="margin-top:10px">Step detail</div>
+      <pre class="code" id="detail"></pre>
+    </div>
+    <div class="grid grid-2" id="tPanels" style="margin-top:4px;display:none">
+      <div><div class="panel-title">Python · FastMCP 4.2.6</div><pre class="code" id="pyc"></pre></div>
+      <div><div class="panel-title">TypeScript · @modelcontextprotocol/server 2.4.0</div><pre class="code" id="tsc"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">The flow follows the MCP authorization specification (2026-07-28). The 401 header, the metadata
+      document, the audience rejection and the hidden tool were captured from FastMCP 4.2.6. Both servers’ results were captured locally
+      (TypeScript SDK 2.4.0 with zod 4). The identity provider, client URLs, codes and tokens are illustrative.</p>
+  </div>
+
+  <h2>OAuth pieces, and who owns each one</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Piece</th><th>Owner</th><th>What it prevents</th></tr></thead>
+      <tbody>
+        <tr><td>Protected-resource metadata (RFC 9728), named in the 401’s <code>resource_metadata</code></td><td>MCP server (FastMCP’s <code>RemoteAuthProvider</code> serves it)</td><td>Clients guessing which identity provider to trust</td></tr>
+        <tr><td>Client ID Metadata Documents: an HTTPS URL as <code>client_id</code></td><td>Client publisher and identity provider</td><td>Per-server registration; dynamic registration is now deprecated</td></tr>
+        <tr><td>PKCE with <code>S256</code>, plus <code>state</code> and the <code>iss</code> check (RFC 9207)</td><td>Client</td><td>Stolen authorisation codes, and mix-up between identity providers</td></tr>
+        <tr><td><code>resource</code> parameter (RFC 8707) on both the authorisation and token requests</td><td>Client, honoured by the identity provider</td><td>Tokens that are valid everywhere: the audience names this server</td></tr>
+        <tr><td>Audience validation; no token passthrough</td><td>MCP server</td><td>Replaying tokens across services; the server becoming a confused deputy for the ticketing API</td></tr>
+        <tr><td><code>403 insufficient_scope</code> with the scopes needed</td><td>MCP server (a SHOULD)</td><td>Dead ends: the client can ask the user for more scope (step-up)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Same tool</th><th>Python · FastMCP 4.2.6</th><th>TypeScript · SDK 2.4.0 (zod 4)</th></tr></thead>
+      <tbody>
+        <tr><td>Schema source</td><td>Type hints and <code>Field</code></td><td><code>z.object({…})</code> passed as <code>inputSchema</code></td></tr>
+        <tr><td>Extra argument <code>limit</code></td><td>Rejected (<code>additionalProperties: false</code>)</td><td>Accepted and silently dropped (zod strips unknown keys)</td></tr>
+        <tr><td><code>days: "30"</code></td><td>Coerced to 30 (lax by default)</td><td>Rejected: “expected number, received string”</td></tr>
+        <tr><td>Output</td><td>Return a Pydantic model; FastMCP fills <code>structuredContent</code></td><td>Declare <code>outputSchema</code> and return <code>structuredContent</code> yourself</td></tr>
+        <tr><td>Serving</td><td><code>mcp.run()</code> or <code>mcp.http_app()</code></td><td><code>createMcpHandler(factory)</code>, then <code>toNodeHandler</code> or a framework adapter</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> keep the server a pure resource server. It publishes its metadata, validates
+    the audience and scopes of every token, and calls the ticketing API with its own credential. Let the identity provider and the client handle
+    the login. Then VS Code can connect from one URL in <code>.vscode/mcp.json</code>, with no shared secret to hand out.</div>
+  <div class="callout warn"><b>Common trap:</b> assuming two SDKs validate the same way because their schemas look alike. The same
+    <code>search_tickets</code> answers <code>limit=5</code> and <code>days="30"</code> differently in Python and TypeScript. Pin the behaviour you rely on
+    with contract tests against the running server, whichever language it is written in.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-securing-servers.html"><small>← Previous</small>Securing MCP servers: least-privilege credentials, input validation, allow-lists, authentication, audit logging</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 6 overview</a>
+  </div>
+</div>
+
+<script>
+// Flow per the MCP 2026-07-28 authorization spec; captured server responses from FastMCP 4.2.6; illustrative IdP and client.
+const MCP = 'https://tickets-mcp.ops.example/mcp', IDP = 'https://idp.ops.example/', CB = 'http://127.0.0.1:33418/callback';
+const LANES = { b: [70, 'Browser'], c: [250, 'VS Code (client)'], m: [450, 'service-desk server'], a: [640, 'Identity provider'], t: [820, 'Ticketing API'] };
+const S = { mode: 'oauth', reg: 'cimd', f: { noresource: false, passthrough: false }, n: 0, sel: null, ts: {}, tsSel: null, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+function steps() {
+  const st = [], add = (from, to, label, detail, k) => st.push({ from, to, label, detail, k: k || 'n' }), res = S.f.noresource ? '' : `&resource=${encodeURIComponent(MCP)}`;
+  add('c', 'm', 'POST /mcp (no token)', `POST /mcp HTTP/1.1\nHost: tickets-mcp.ops.example\nMcp-Method: tools/call\nMcp-Name: search_tickets\n\n{"jsonrpc":"2.0","id":1,"method":"tools/call",…}`);
+  add('m', 'c', '401 · WWW-Authenticate', `HTTP/1.1 401 Unauthorized\nwww-authenticate: Bearer scope="tickets:read", resource_metadata="https://tickets-mcp.ops.example/.well-known/oauth-protected-resource/mcp"`);
+  add('c', 'm', 'GET protected-resource metadata', 'GET /.well-known/oauth-protected-resource/mcp HTTP/1.1\nHost: tickets-mcp.ops.example');
+  add('m', 'c', '200 · authorization_servers', JSON.stringify({ resource: MCP, authorization_servers: [IDP], scopes_supported: ['tickets:read', 'tickets:write', 'tickets:escalate'], bearer_methods_supported: ['header'] }, null, 2));
+  add('c', 'a', 'GET AS metadata (RFC 8414)', 'GET /.well-known/oauth-authorization-server HTTP/1.1\nHost: idp.ops.example\n\n(OpenID Connect discovery is the alternative; clients must support both.)');
+  add('a', 'c', '200 · endpoints, S256, CIMD', JSON.stringify({ issuer: IDP, authorization_endpoint: IDP + 'authorize', token_endpoint: IDP + 'token', code_challenge_methods_supported: ['S256'], client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true }, null, 2));
+  const cid = { cimd: 'https://mcp-client.example/client-metadata.json', dcr: 'dyn-7f3a91c2', pre: 'vscode-tickets' }[S.reg];
+  if (S.reg === 'cimd') add('c', 'c', 'client_id = an HTTPS URL', `client_id = ${cid}\n\nThe identity provider fetches that URL when it sees the authorisation request, and checks the redirect_uris in the JSON it gets back:\n{"client_id":"${cid}","client_name":"VS Code","redirect_uris":["${CB}"],"token_endpoint_auth_method":"none"}`);
+  if (S.reg === 'dcr') { add('c', 'a', 'POST /register (deprecated)', `POST /register HTTP/1.1\nHost: idp.ops.example\n\n{"client_name":"VS Code","redirect_uris":["${CB}"],"token_endpoint_auth_method":"none"}`, 'warn'); add('a', 'c', '201 · client_id', `{"client_id":"${cid}"}\n\nDynamic Client Registration is deprecated in 2026-07-28: kept only for identity providers that do not support Client ID Metadata Documents.`, 'warn'); }
+  if (S.reg === 'pre') add('c', 'c', 'client_id from configuration', `client_id = ${cid}\n\nAn identity-provider admin registered this client in advance. That works for one client and one provider, but every new client needs a ticket to the admin.`);
+  add('c', 'c', 'PKCE + state; record issuer', 'code_verifier = 43–128 random characters (kept in memory)\ncode_challenge = BASE64URL(SHA-256(code_verifier))\nstate = random\nexpected issuer = https://idp.ops.example/');
+  add('c', 'b', 'open /authorize', `${IDP}authorize?response_type=code\n  &client_id=${encodeURIComponent(cid)}\n  &redirect_uri=${encodeURIComponent(CB)}\n  &scope=tickets:read%20tickets:write\n  &code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256\n  &state=af0ifjsldkj${res ? '\n  ' + res : '\n  (no resource parameter)'}`, S.f.noresource ? 'warn' : 'n');
+  add('b', 'a', 'eng-104 signs in and consents', 'GET /authorize?… → the identity provider’s sign-in page\neng-104 approves “VS Code wants tickets:read tickets:write for tickets-mcp.ops.example”');
+  add('a', 'b', '302 → callback with code + iss', `HTTP/1.1 302 Found\nLocation: ${CB}?code=SplxlOBeZQQYbYS6WxSbIA&state=af0ifjsldkj&iss=${encodeURIComponent(IDP)}`);
+  add('b', 'c', 'callback: check state and iss', 'state matches the one sent: yes\niss = https://idp.ops.example/ matches the recorded issuer: yes (RFC 9207)\nOnly now is the code sent to the token endpoint.');
+  add('c', 'a', 'POST /token + code_verifier', `POST /token HTTP/1.1\nHost: idp.ops.example\nContent-Type: application/x-www-form-urlencoded\n\ngrant_type=authorization_code&code=SplxlOBeZQQYbYS6WxSbIA\n&redirect_uri=${encodeURIComponent(CB)}&client_id=${encodeURIComponent(cid)}\n&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk${res ? '\n' + res : '\n(no resource parameter)'}`);
+  const aud = S.f.noresource ? 'api://default' : MCP;
+  add('a', 'c', `200 · access token (aud ${S.f.noresource ? 'api://default' : 'this server'})`, `{"access_token":"eyJhbGciOiJSUzI1NiIs…","token_type":"Bearer","expires_in":3600,"refresh_token":"…","scope":"tickets:read tickets:write"}\n\nDecoded claims:\n{"iss":"${IDP}","sub":"eng-104","aud":"${aud}","scope":"tickets:read tickets:write","exp":…}`, S.f.noresource ? 'warn' : 'n');
+  add('c', 'm', 'tools/call search_tickets + Bearer', `POST /mcp HTTP/1.1\nHost: tickets-mcp.ops.example\nAuthorization: Bearer eyJhbGciOiJSUzI1NiIs…\nMCP-Protocol-Version: 2026-07-28\nMcp-Method: tools/call\nMcp-Name: search_tickets\n\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_tickets","arguments":{"service":"payments-api","status":"open"},…}}`);
+  if (S.f.noresource) { add('m', 'c', '401 invalid_token (wrong audience)', 'HTTP/1.1 401 Unauthorized\nwww-authenticate: Bearer error="invalid_token", error_description="Authentication failed. The provided bearer token is invalid, expired, or no longer recognized by the server. …", scope="tickets:read", resource_metadata="https://tickets-mcp.ops.example/.well-known/oauth-protected-resource/mcp"\n\nThe signature and issuer are fine, but aud is api://default, not this server.', 'bad'); return st; }
+  if (S.f.passthrough) {
+    add('m', 't', 'GET /v1/tickets · eng-104’s token', 'GET /v1/tickets?service=payments-api&status=open HTTP/1.1\nHost: tickets-api.ops.example\nAuthorization: Bearer eyJhbGciOiJSUzI1NiIs…   ← the token VS Code sent to the MCP server\n\nForbidden by the specification: MCP servers must not accept or transit any other tokens, and must not pass on the one they received.', 'bad');
+    add('t', 'm', '401, or worse, 200', 'If the ticketing API checks the audience, it rejects a token issued for tickets-mcp: 401.\nIf it does not, it accepts it, so any MCP token now works against the API directly. The server stops being the governed path, and the API’s logs cannot tell the server’s calls from anyone else’s.', 'bad');
+  } else {
+    add('m', 't', 'GET /v1/tickets · server’s own token', 'GET /v1/tickets?service=payments-api&status=open HTTP/1.1\nHost: tickets-api.ops.example\nAuthorization: Bearer <TICKETS_API_TOKEN from Secret Manager>\nX-On-Behalf-Of: eng-104   (an illustrative header for the API’s own logs)\n\nThe server checked the token’s audience and scope, and the audit log recorded sub=eng-104 (Topic 5).', 'ok');
+    add('t', 'm', '200 · tickets', '{"tickets":[{"id":"INC-2041","service":"payments-api","status":"open","priority":"P2",…}],"total":1}', 'ok');
+  }
+  add('m', 'c', S.f.passthrough ? 'result (if the API accepted it)' : '200 · result', '{"jsonrpc":"2.0","id":2,"result":{"content":[…],"structuredContent":{"tickets":[{"id":"INC-2041",…}],"total":1},"isError":false,"resultType":"complete"}}', S.f.passthrough ? 'warn' : 'ok');
+  add('c', 'm', 'tools/call escalate_ticket', 'POST /mcp HTTP/1.1\nAuthorization: Bearer eyJhbGciOiJSUzI1NiIs…   (scope: tickets:read tickets:write)\nMcp-Name: escalate_ticket\n\n{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"escalate_ticket",…}}');
+  add('m', 'c', 'Unknown tool (spec: 403 step-up)', 'FastMCP 4.2.6, with @mcp.tool(auth=require_scopes("tickets:escalate")):\n{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"Unknown tool: \'escalate_ticket\'"}],"isError":true,…}}\n\nWhat the specification recommends (SHOULD), so that the client can ask for more scope:\nHTTP/1.1 403 Forbidden\nWWW-Authenticate: Bearer error="insufficient_scope", scope="tickets:escalate", resource_metadata="https://tickets-mcp.ops.example/.well-known/oauth-protected-resource/mcp"', 'warn');
+  return st;
+}
+const TS = {
+  probes: [['ok', 'valid', { service: 'payments-api', status: 'open' }], ['enum', 'service="payments"', { service: 'payments' }], ['str', 'days="30"', { service: 'payments-api', days: '30' }], ['extra', 'extra key limit=5', { service: 'payments-api', limit: 5 }]],
+  py: {
+    ok: ['ok', 'result', '{"content":[…],"structuredContent":{"tickets":[{"id":"INC-2041",…}],"total":1},"isError":false,"resultType":"complete"}'],
+    enum: ['ok', 'rejected', '{"content":[{"type":"text","text":"1 validation error for call[search_tickets]\\nservice\\n  Input should be \'payments-api\', \'orders-api\' or \'identity-svc\' [type=literal_error, …]"}],"isError":true}'],
+    str: ['warn', 'coerced → 30', '{"content":[…],"structuredContent":{"tickets":[{"id":"INC-2041",…}],"total":1},"isError":false}   ← lax validation turned "30" into 30'],
+    extra: ['ok', 'rejected', '{"content":[{"type":"text","text":"1 validation error for call[search_tickets]\\nlimit\\n  Unexpected keyword argument [type=unexpected_keyword_argument, …]"}],"isError":true}'] },
+  ts: {
+    ok: ['ok', 'result', '{"content":[…],"structuredContent":{"tickets":[{"id":"INC-2041",…}],"total":1},"resultType":"complete"}   ← no isError key on success'],
+    enum: ['ok', 'rejected', '{"content":[{"type":"text","text":"Input validation error: Invalid arguments for tool search_tickets: service: Invalid option: expected one of \\"payments-api\\"|\\"orders-api\\"|\\"identity-svc\\""}],"isError":true,"resultType":"complete"}'],
+    str: ['ok', 'rejected', '{"content":[{"type":"text","text":"Input validation error: Invalid arguments for tool search_tickets: days: Invalid input: expected number, received string"}],"isError":true,"resultType":"complete"}'],
+    extra: ['warn', 'accepted, key dropped', '{"content":[…],"structuredContent":{"tickets":[{"id":"INC-2041",…},{"id":"INC-2017",…}],"total":2},"resultType":"complete"}   ← zod stripped limit; the model thinks it limited the results'] }
+};
+const PY = `<span class="kw">class</span> SearchResult(BaseModel):\n    tickets: list[TicketSummary]\n    total: int\n\n@mcp.tool(annotations={<span class="st">"readOnlyHint"</span>: <span class="kw">True</span>, <span class="st">"openWorldHint"</span>: <span class="kw">False</span>})\n<span class="kw">def</span> search_tickets(\n        service: Literal[<span class="st">"payments-api"</span>, <span class="st">"orders-api"</span>, <span class="st">"identity-svc"</span>],\n        status: Literal[<span class="st">"open"</span>, <span class="st">"resolved"</span>, <span class="st">"any"</span>] = <span class="st">"any"</span>,\n        days: Annotated[int, Field(ge=1, le=90)] = 7) -&gt; SearchResult:\n    <span class="st">"""Search incident tickets for one service, newest first. …"""</span>\n    rows = tickets_api.search(service=service, status=status, days=days)\n    <span class="kw">return</span> SearchResult(tickets=rows, total=len(rows))\n\napp = mcp.http_app(path=<span class="st">"/mcp"</span>, stateless_http=<span class="kw">True</span>, json_response=<span class="kw">True</span>)`;
+const TSC = `<span class="kw">import</span> { createMcpHandler, McpServer } <span class="kw">from</span> <span class="st">'@modelcontextprotocol/server'</span>;\n<span class="kw">import</span> { toNodeHandler } <span class="kw">from</span> <span class="st">'@modelcontextprotocol/node'</span>;\n<span class="kw">import</span> * <span class="kw">as</span> z <span class="kw">from</span> <span class="st">'zod/v4'</span>;\n<span class="kw">import</span> { createServer } <span class="kw">from</span> <span class="st">'node:http'</span>;\n\n<span class="kw">const</span> Ticket = z.object({ id: z.string(), service: z.string(), title: z.string(),\n  status: z.enum([<span class="st">'open'</span>, <span class="st">'resolved'</span>]), priority: z.enum([<span class="st">'P1'</span>, <span class="st">'P2'</span>, <span class="st">'P3'</span>, <span class="st">'P4'</span>]) });\n\n<span class="kw">const</span> handler = createMcpHandler(() =&gt; {\n  <span class="kw">const</span> server = <span class="kw">new</span> McpServer({ name: <span class="st">'service-desk'</span>, version: <span class="st">'1.0.0'</span> });\n  server.registerTool(<span class="st">'search_tickets'</span>, {\n      description: <span class="st">'Search incident tickets for one service, newest first. …'</span>,\n      inputSchema: z.object({\n        service: z.enum([<span class="st">'payments-api'</span>, <span class="st">'orders-api'</span>, <span class="st">'identity-svc'</span>]),\n        status: z.enum([<span class="st">'open'</span>, <span class="st">'resolved'</span>, <span class="st">'any'</span>]).default(<span class="st">'any'</span>),\n        days: z.number().int().min(1).max(90).default(7),\n      }),\n      outputSchema: z.object({ tickets: z.array(Ticket), total: z.number().int() }),\n      annotations: { readOnlyHint: <span class="kw">true</span>, openWorldHint: <span class="kw">false</span> },\n    },\n    <span class="kw">async</span> ({ service, status, days }) =&gt; {\n      <span class="kw">const</span> tickets = <span class="kw">await</span> ticketsApi.search({ service, status, days });\n      <span class="kw">const</span> output = { tickets, total: tickets.length };\n      <span class="kw">return</span> { content: [{ type: <span class="st">'text'</span>, text: JSON.stringify(output) }], structuredContent: output };\n    });\n  <span class="kw">return</span> server;\n}, { responseMode: <span class="st">'json'</span> });\n\ncreateServer(toNodeHandler(handler)).listen(<span class="kw">Number</span>(process.env.PORT ?? 3000));`;
+function renderOauth() {
+  const st = steps(), shown = st.slice(0, S.n), H = Math.max(300, 64 + st.length * 22);
+  svg.setAttribute('viewBox', `0 0 900 ${H}`); svg.innerHTML = '';
+  const defs = el('defs', {}, svg), mk = el('marker', { id: 'ah6', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' }, defs);
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'var(--muted)' }, mk);
+  Object.entries(LANES).forEach(([k, [x, n]]) => {
+    const c = { b: 'var(--p0)', c: 'var(--p3)', m: 'var(--p1)', a: 'var(--p4)', t: 'var(--p4)' }[k];
+    el('rect', { x: x - 76, y: 8, width: 152, height: 28, rx: 7, fill: 'var(--surface-2)', stroke: c, 'stroke-width': 1.5 }, svg);
+    el('text', { x, y: 27, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 700, text: n }, svg);
+    el('line', { x1: x, y1: 36, x2: x, y2: H - 6, stroke: 'var(--border)', 'stroke-width': 1.3, 'stroke-dasharray': '4 4' }, svg);
+  });
+  shown.forEach((s, i) => {
+    const y = 56 + i * 22, x1 = LANES[s.from][0], x2 = LANES[s.to][0], g = el('g', {}, svg), sel = S.sel === i;
+    const col = { n: 'var(--text)', ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' }[s.k];
+    el('rect', { x: 4, y: y - 14, width: 892, height: 20, rx: 4, fill: sel ? 'var(--accent-soft)' : 'transparent' }, g);
+    if (x1 === x2) { el('rect', { x: x1 - 6, y: y - 9, width: 12, height: 12, rx: 3, fill: col }, g); el('text', { x: x1 + 14, y: y + 1, 'font-size': 10.5, fill: col, text: s.label }, g); }
+    else {
+      el('line', { x1, y1: y - 3, x2: x2 + (x2 > x1 ? -6 : 6), y2: y - 3, stroke: col, 'stroke-width': 1.6, 'marker-end': 'url(#ah6)' }, g);
+      el('text', { x: (x1 + x2) / 2, y: y - 6, 'text-anchor': 'middle', 'font-size': 10, fill: col, text: `${i + 1}. ${s.label}` }, g);
+    }
+    svgButton(g, `Step ${i + 1}: ${s.label}`, () => { S.sel = i; show(); });
+  });
+  return st;
+}
+function renderTs() {
+  svg.setAttribute('viewBox', '0 0 900 300'); svg.innerHTML = '';
+  [['Python · FastMCP 4.2.6', 380, 'py'], ['TypeScript · SDK 2.4.0', 650, 'ts']].forEach(([t, x]) => {
+    el('rect', { x: x - 125, y: 10, width: 250, height: 32, rx: 8, fill: 'var(--surface-2)', stroke: 'var(--p1)', 'stroke-width': 1.5 }, svg);
+    el('text', { x, y: 31, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: t }, svg);
+  });
+  TS.probes.forEach(([k, label, args], i) => {
+    const y = 62 + i * 58;
+    el('text', { x: 20, y: y + 18, 'font-size': 11.5, 'font-weight': 700, fill: 'var(--p0)', text: label }, svg);
+    el('text', { x: 20, y: y + 34, 'font-size': 9.5, 'font-family': 'var(--mono)', class: 'muted', text: JSON.stringify(args) }, svg);
+    [['py', 380], ['ts', 650]].forEach(([lang, x]) => {
+      const r = S.ts[k] && TS[lang][k], g = el('g', {}, svg), sel = S.tsSel === lang + k;
+      el('rect', { x: x - 125, y, width: 250, height: 46, rx: 8, fill: sel ? 'var(--accent-soft)' : r ? `var(--${r[0]}-soft)` : 'var(--surface)', stroke: sel ? 'var(--accent)' : r ? `var(--${r[0]})` : 'var(--border)', 'stroke-width': sel ? 2 : 1.2 }, g);
+      el('text', { x, y: y + 28, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: r ? `var(--${r[0]})` : 'var(--muted)', text: r ? r[1] : 'not sent' }, g);
+      svgButton(g, `${lang === 'py' ? 'Python' : 'TypeScript'} result for ${label}`, () => { if (!S.ts[k]) return send(k); S.tsSel = lang + k; show(); });
+    });
+  });
+}
+function show() {
+  const oauth = S.mode === 'oauth';
+  document.getElementById('oRow').hidden = !oauth; document.getElementById('oRow2').hidden = !oauth; document.getElementById('tRow').hidden = oauth;
+  document.getElementById('oPanels').style.display = oauth ? '' : 'none'; document.getElementById('tPanels').style.display = oauth ? 'none' : '';
+  document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.mode));
+  const v = document.getElementById('verdict');
+  if (oauth) {
+    const st = renderOauth(), done = S.n >= st.length, cur = S.sel !== null ? st[S.sel] : null;
+    document.getElementById('detailTitle').textContent = cur ? `Step ${S.sel + 1}: ${cur.label}` : 'Step detail';
+    document.getElementById('detail').textContent = cur ? cur.detail : 'Press “Next step” to begin.';
+    if (!done) { v.className = 'note'; v.innerHTML = `Step ${S.n} of ${st.length}. ${S.n === 0 ? 'VS Code has only the server’s URL from <code>.vscode/mcp.json</code>.' : 'Click any step to see its HTTP.'}`; }
+    else if (S.f.noresource) { v.className = 'note bad'; v.innerHTML = '<b>Rejected: wrong audience.</b> Without <code>resource</code>, the identity provider issued a token for its default audience. The server refused it, as it must: accepting it would also accept tokens meant for other APIs. Clients must send <code>resource</code> on both requests, even if the provider ignores it.'; }
+    else if (S.f.passthrough) { v.className = 'note bad'; v.innerHTML = '<b>Token passthrough.</b> The server forwarded eng-104’s MCP token to the ticketing API. The specification forbids it: the server must call the API with its own credential, after checking the token itself. Otherwise the API either rejects the call or trusts tokens it never issued.'; }
+    else { v.className = 'note ok'; v.innerHTML = `<b>Connected with no shared secret.</b> Registration: ${{ cimd: 'a Client ID Metadata Document', dcr: 'dynamic registration (deprecated, still works)', pre: 'pre-registered client' }[S.reg]}. The token names this server as its audience, and the server reached the API with its own credential. Escalation needs <code>tickets:escalate</code>: FastMCP hides the tool, where the specification recommends a 403 that invites step-up.`; }
+    document.getElementById('nextBtn').disabled = done || S.busy; document.getElementById('allBtn').disabled = done || S.busy;
+    document.querySelectorAll('#regSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.reg));
+    document.querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', S.f[b.dataset.f]));
+  } else {
+    renderTs();
+    document.getElementById('pyc').innerHTML = PY; document.getElementById('tsc').innerHTML = TSC;
+    const sent = Object.keys(S.ts).length, sel = S.tsSel && TS[S.tsSel.slice(0, 2)][S.tsSel.slice(2)];
+    v.className = 'note' + (sent === 4 ? ' warn' : '');
+    v.innerHTML = (sel ? `<b>${S.tsSel.startsWith('py') ? 'Python' : 'TypeScript'} result:</b> <code>${esc(sel[2])}</code><br>` : '') + (sent === 4 ? '<b>Two disagreements out of four.</b> Python rejects <code>limit</code> and coerces <code>"30"</code>; TypeScript drops <code>limit</code> silently and rejects <code>"30"</code>. Same schema on paper, different contract in practice.' : 'Send the four argument sets, then click a cell to see the raw result.');
+  }
+}
+async function next() {
+  const st = steps(); if (S.n >= st.length) return;
+  S.n++; S.sel = S.n - 1; show(); const s = st[S.n - 1];
+  logLine(logEl, `${S.n}. ${esc(s.label)}`, s.k === 'bad');
+}
+async function runAll() { if (S.busy) return; S.busy = true; while (S.n < steps().length) { await next(); await sleep(reducedMotion ? 0 : 160); } S.busy = false; show(); }
+async function send(k) {
+  if (S.busy) return; S.ts[k] = true; S.tsSel = 'ts' + k; show();
+  const [, label] = TS.probes.find(p => p[0] === k), py = TS.py[k], ts = TS.ts[k];
+  logLine(logEl, `<code>${esc(label)}</code>: Python ${py[1]}, TypeScript ${ts[1]}`, py[1] !== ts[1]);
+}
+function resetFlow(msg) { S.n = 0; S.sel = null; show(); if (msg) logLine(logEl, msg); }
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => { S.mode = b.dataset.v; show(); logLine(logEl, `Mode: ${b.textContent}`); });
+document.querySelectorAll('#regSeg button').forEach(b => b.onclick = () => { S.reg = b.dataset.v; resetFlow(`Registration: ${b.textContent}. Flow restarted.`); });
+document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const k = b.dataset.f; S.f[k] = !S.f[k]; resetFlow(`${b.textContent}: ${S.f[k] ? 'on' : 'off'}. Flow restarted.`); });
+document.getElementById('nextBtn').onclick = next;
+document.getElementById('allBtn').onclick = runAll;
+document.getElementById('resetBtn').onclick = () => { S.reg = 'cimd'; S.f = { noresource: false, passthrough: false }; resetFlow('Reset.'); };
+document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => send(b.dataset.p));
+document.getElementById('sendAll').onclick = () => { ['ok', 'enum', 'str', 'extra'].forEach(send); };
+show();
+logLine(logEl, 'Step through the flow with the defaults, then turn on one fault at a time.');
+
+renderQuiz('quiz', [
+  { q: 'VS Code has only the server’s URL. How does it find out which identity provider to use?',
+    options: ['It asks the user to type it', 'From a fixed list built into VS Code',
+      'The first request gets a 401 whose <code>WWW-Authenticate</code> header names the protected-resource metadata URL. That document lists the authorisation servers, and their metadata gives the endpoints',
+      'The MCP server proxies the login'],
+    answer: 2,
+    explain: 'RFC 9728 metadata is mandatory for MCP servers that use authorisation. FastMCP’s <code>RemoteAuthProvider</code> serves it at <code>/.well-known/oauth-protected-resource/mcp</code> and puts that URL in every 401.' },
+  { q: 'With “Omit resource parameter” on, the flow ends in a 401 even though eng-104 signed in. Why?',
+    options: ['The token expired immediately', 'PKCE failed',
+      'The user did not consent',
+      'Without <code>resource</code>, the identity provider issued a token for another audience. The server accepts only tokens whose audience is its own URL'],
+    answer: 3,
+    explain: 'Resource indicators (RFC 8707) bind a token to one server. Clients must send <code>resource</code> on both the authorisation and the token request. Servers must reject other audiences, or a token for any API would open this one.' },
+  { q: 'Which registration mechanism does the 2026-07-28 specification prefer when the identity provider supports it?',
+    options: ['Client ID Metadata Documents: the client uses an HTTPS URL as its <code>client_id</code>, and the provider fetches the metadata from it',
+      'Dynamic Client Registration for every server', 'A shared client secret in <code>.vscode/mcp.json</code>', 'No registration: tokens are anonymous'],
+    answer: 0,
+    explain: 'Dynamic Client Registration is deprecated and kept only for providers without Client ID Metadata Document support. Pre-registration still works, but it needs an administrator for every client and provider.' },
+  { q: 'A colleague suggests: “The server already has eng-104’s token. Just forward it to the ticketing API, and the API sees the real user.” What is wrong?',
+    options: ['Nothing; it is the recommended pattern', 'It is slower',
+      'Token passthrough is forbidden: the token was issued for the MCP server. Forwarding it makes the API trust tokens it never issued, or reject them, and the server stops being the governed path',
+      'The API cannot read JWTs'],
+    answer: 2,
+    explain: 'Validate the token at the server, then call the API with the server’s own least-privilege credential (Topic 5). If the API must know the user, pass the identity as data, or use a token exchange the API trusts.' },
+  { q: 'The model sends <code>{"service": "payments-api", "limit": 5}</code> to both servers. What happens?',
+    options: ['Both reject it', 'Both ignore <code>limit</code>',
+      'Python rejects it as an unexpected keyword argument. TypeScript accepts the call and silently drops <code>limit</code>, returning two tickets while the model believes it limited the results',
+      'Both return an error from the ticketing API'],
+    answer: 2,
+    explain: 'FastMCP’s schema says <code>additionalProperties: false</code>, and it enforces it. Zod objects strip unknown keys by default. Neither is wrong, but your contract tests should pin the behaviour you depend on.' }
+]);
+</script>
+</body>
+</html>

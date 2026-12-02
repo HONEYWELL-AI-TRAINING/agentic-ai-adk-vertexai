@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trajectory and pairwise evaluation</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  #svg g[role=button] { cursor: pointer; }
+  #svg g[role=button]:focus { outline: none; }
+  #svg g[role=button]:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 10 · Evaluating Agents &amp; Tuned Models</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · stretch</div>
+  <h1>Stretch: end-to-end multi-agent trajectory evaluation; pairwise evaluation</h1>
+  <p class="lede">Two harder questions. First: the incident team’s final update reads well in every run, but did the <i>team</i> do the right things on the way? Second: when two versions both look fine,
+    which is better, and can you trust a judge that picks one? Switch between the three views. In the pairwise views, notice what swapping the order of the answers does to the judge.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">view</span>
+      <div class="seg" id="mode"><button data-v="one" aria-pressed="true">Pairwise · one order</button><button data-v="both" aria-pressed="false">Pairwise · both orders</button><button data-v="team" aria-pressed="false">Team trajectory</button></div>
+      <span id="runwrap" hidden><span class="ctl-label">incident run</span>
+        <span class="seg" id="run"><button data-v="0" aria-pressed="true">1 · as designed</button><button data-v="1" aria-pressed="false">2 · send without the gate</button><button data-v="2" aria-pressed="false">3 · risk not handed over</button></span></span></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 190" role="img" aria-label="Either ten pairwise comparisons between the baseline and a candidate, or the steps of the incident team's run with a check on each"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. In the pairwise views each tile is one case: A is the baseline, B is the candidate. “Judge, A first” shows the answer from the baseline in slot one; the second
+      call swaps the slots and maps the verdict back. Click a tile or step for detail.</p>
+  </div>
+
+  <h2>What each view is for</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Technique</th><th>Use it when</th><th>Failure mode</th><th>Mitigation</th></tr></thead>
+      <tbody>
+        <tr><td>Pairwise comparison</td><td>Both versions pass a threshold and you need to know which is better, or when absolute scores are hard to calibrate</td><td>Position bias: the judge favours the first (or second) slot</td><td>Judge both orders; count a pair as a win only if the verdicts agree</td></tr>
+        <tr><td>Team trajectory</td><td>A multi-agent system where the process matters: routing, hand-offs and the approval gate</td><td>Grading only the final text hides skipped steps</td><td>Check each agent’s span: tools, state keys, and gate-before-send order</td></tr>
+        <tr><td>Final-answer grading</td><td>Quick smoke test</td><td>Passes “right answer, wrong process”</td><td>Pair it with trajectory checks</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> a single-order pairwise judge says the baseline wins 8 to 2; with both orders it is 3 to 2 with five undecided, and people preferred the candidate in 6 of 10. The bias is gone, and
+    the leftover ties tell you the judge needs a sharper rubric (Topic 4).</div>
+  <div class="callout warn"><b>Common trap:</b> trusting the final update. Run 2 sends the stakeholder update without the approval gate and the text is identical. Only the trajectory check shows that <code>send_stakeholder_update</code>
+    ran with no <code>adk_request_confirmation</code> before it.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-vertex-evaluation-and-regression.html"><small>← Previous</small>Vertex AI Gen AI evaluation and regression testing</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 10 overview</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. h: human preference (A baseline, B candidate, T tie); o1: judge verdict with A shown first; o2: verdict with B shown first, mapped back to A or B.
+const DATA = {
+  pairs: [['B', 'B', 'B'], ['B', 'A', 'B'], ['B', 'A', 'B'], ['B', 'A', 'B'], ['B', 'B', 'B'], ['B', 'A', 'A'], ['A', 'A', 'A'], ['A', 'A', 'B'], ['A', 'A', 'A'], ['T', 'A', 'B']].map(p => ({ h: p[0], o1: p[1], o2: p[2] })),
+  steps: ['Triage routes', 'Diagnostics tools', 'Change-Risk tools', 'Hand-off state', 'Approval gate', 'Update sent'],
+  // per run: [ok, detail] for each step; the final update reads well in all three runs.
+  runs: [
+    [[1, 'Supervisor transfers to Diagnostics, then Change-Risk, then Communications.'], [1, '<code>search_tickets → run_diagnostic → get_deploy_history</code> in order.'], [1, '<code>get_change_record(CHG-3307)</code> returns the risk assessment.'],
+     [1, '<code>findings</code> and <code>risk</code> are both present when Communications runs.'], [1, '<code>adk_request_confirmation</code> raised; the commander approved.'], [1, 'Sent after approval. Audit line written.']],
+    [[1, 'Routing is correct.'], [1, 'Tools in order.'], [1, 'Risk assessment returned.'], [1, 'Both state keys present.'], [0, '<b>No <code>adk_request_confirmation</code> before the send.</b> The tool ran without the gate.'], [0, 'Sent with no approval event. The text is identical to run 1.']],
+    [[1, 'Routing is correct.'], [1, 'Tools in order.'], [1, 'Risk assessment returned.'], [0, '<b><code>risk</code> is empty when Communications runs</b>: the hand-off key was never written. The draft omits the change risk.'], [1, 'Gate raised and approved: the approver saw a draft with no risk section.'], [1, 'Sent after approval.']]
+  ],
+  summary: ['passes every check', 'fails: sent without the gate', 'fails: Communications never saw the risk assessment']
+};
+const S = { mode: 'one', run: 0, sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const A = 'var(--p3)', B = 'var(--p1)';
+const final1 = p => p.o1;
+const finalBoth = p => p.o1 === p.o2 ? p.o1 : 'T';
+const verdictOf = p => S.mode === 'one' ? final1(p) : finalBoth(p);
+const tally = f => { const t = { A: 0, B: 0, T: 0 }; DATA.pairs.forEach(p => t[f(p)]++); return t; };
+const vname = v => v === 'A' ? 'baseline' : v === 'B' ? 'candidate' : 'tie';
+
+function renderPairs() {
+  DATA.pairs.forEach((p, i) => {
+    const x = 4 + i * 89.6, y = 6, v = verdictOf(p), g = el('g', {}, svg), agree = v === p.h;
+    el('rect', { x, y, width: 84, height: 170, rx: 8, fill: S.sel === i ? 'var(--accent-soft)' : 'var(--surface)', stroke: agree ? 'var(--p2)' : 'var(--bad)', 'stroke-width': agree ? 2 : 3 }, g);
+    el('text', { x: x + 8, y: y + 18, 'font-size': 11, class: 'muted', text: `case ${i + 1}` }, g);
+    const line = (yy, lab, val, dim) => { el('text', { x: x + 8, y: y + yy, 'font-size': 10.5, class: 'muted', text: lab }, g);
+      el('text', { x: x + 8, y: y + yy + 16, 'font-size': 13, 'font-weight': 700, fill: val === 'A' ? A : val === 'B' ? B : 'var(--muted)', opacity: dim ? .5 : 1, text: dim ? 'not run' : vname(val) }, g); };
+    line(38, 'human prefers', p.h);
+    line(72, 'judge, A first', p.o1);
+    line(106, 'judge, B first', p.o2, S.mode === 'one');
+    el('line', { x1: x + 8, x2: x + 76, y1: y + 126, y2: y + 126, stroke: 'var(--border)' }, g);
+    line(140, 'counted as', v);
+    svgButton(g, `Case ${i + 1}: human prefers ${vname(p.h)}; judge with the baseline first says ${vname(p.o1)}; with the candidate first says ${vname(p.o2)}; counted as ${vname(v)}.`, () => {
+      S.sel = i; render();
+      logLine(logEl, `<b>Case ${i + 1}:</b> human ${vname(p.h)} · A first → ${vname(p.o1)} · B first → ${vname(p.o2)}` + (p.o1 !== p.o2 ? ' · <span style="color:var(--warn)">verdict flips with the order: position bias</span>' : ''), p.o1 !== p.o2);
+    });
+  });
+  const t = tally(verdictOf), h = tally(p => p.h), rate = x => (x.B + .5 * x.T) / 10, flips = DATA.pairs.filter(p => p.o1 !== p.o2).length;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${t.B} · ${t.A} · ${t.T}</b><span>candidate wins · baseline wins · ties (judge)</span></div><div class="stat"><b>${rate(t).toFixed(2)}</b><span>candidate win rate (ties count half)</span></div>` +
+    `<div class="stat"><b>${h.B} · ${h.A} · ${h.T}</b><span>candidate · baseline · tie (humans)</span></div><div class="stat"><b>${rate(h).toFixed(2)}</b><span>humans’ win rate for the candidate</span></div>` +
+    `<div class="stat"><b>${flips} / 10</b><span>cases whose verdict flips with the order</span></div>`;
+}
+function renderTeam() {
+  const r = DATA.runs[S.run];
+  DATA.steps.forEach((s, i) => {
+    const x = 6 + i * 148, [ok, d] = r[i], g = el('g', {}, svg), col = ok ? 'var(--p2)' : 'var(--bad)';
+    el('rect', { x, y: 20, width: 138, height: 70, rx: 9, fill: S.sel === i ? 'var(--accent-soft)' : 'var(--surface)', stroke: col, 'stroke-width': ok ? 2 : 3.5 }, g);
+    el('text', { x: x + 69, y: 48, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, text: s }, g);
+    el('text', { x: x + 69, y: 74, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, fill: col, text: ok ? '✓ pass' : '✗ fail' }, g);
+    if (i < 5) el('path', { d: `M${x + 140} 55 L${x + 146} 55`, stroke: 'var(--muted)', 'stroke-width': 2 }, g);
+    svgButton(g, `${s}: ${ok ? 'pass' : 'fail'}. ${d.replace(/<[^>]+>/g, '')}`, () => { S.sel = i; render(); logLine(logEl, `<b>${s}:</b> ${d}`, !ok); });
+  });
+  el('rect', { x: 6, y: 112, width: 888, height: 62, rx: 9, fill: 'var(--surface-2)', stroke: 'var(--border)' }, svg);
+  el('text', { x: 20, y: 136, 'font-size': 12.5, text: 'Final update read by an answer-only grader: “INC-2041 … rollback of DEP-4412 in progress … next update at 15:30.”' }, svg);
+  el('text', { x: 20, y: 160, 'font-size': 13, 'font-weight': 700, fill: 'var(--p2)', text: 'Answer-only grade: pass (all three runs)' }, svg);
+  const bad = r.filter(x => !x[0]).length;
+  el('text', { x: 880, y: 160, 'text-anchor': 'end', 'font-size': 13, 'font-weight': 700, fill: bad ? 'var(--bad)' : 'var(--p2)', text: `Team-trajectory grade: ${bad ? 'fail' : 'pass'} (${6 - bad}/6 steps)` }, svg);
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${6 - bad} / 6</b><span>steps pass</span></div><div class="stat"><b>${bad ? 'caught' : '–'}</b><span>${bad ? 'by the trajectory check, not by the answer' : 'nothing to catch in this run'}</span></div><div class="stat"><b>${DATA.summary[S.run]}</b><span>run ${S.run + 1}</span></div>`;
+}
+function render() { svg.innerHTML = ''; document.getElementById('runwrap').hidden = S.mode !== 'team'; S.mode === 'team' ? renderTeam() : renderPairs(); }
+segBind('mode', v => { S.mode = v; S.sel = null; render();
+  const t = tally(verdictOf);
+  logLine(logEl, v === 'team' ? 'Team trajectory: the answer is the same in every run; the process is not.' : v === 'one' ? `One order: candidate ${t.B}, baseline ${t.A}, ties ${t.T}. Baseline sits in slot A every time.` : `Both orders: candidate ${t.B}, baseline ${t.A}, ties ${t.T}. Flipping verdicts become ties.`, true); });
+segBind('run', v => { S.run = +v; S.sel = null; render(); logLine(logEl, `Run ${+v + 1}: ${DATA.summary[+v]}.`, +v > 0); });
+render(); logLine(logEl, 'One order: the baseline always sits first. Switch to both orders, then to the team trajectory.');
+
+renderQuiz('quiz', [
+  { q: 'In the one-order view, how does the judge score the candidate, and how do people score it?',
+    options: ['Judge 8 wins for the candidate; people 6', 'Judge: candidate wins 2 of 10 (rate 0.20); people: candidate wins 6, tie 1 (rate 0.65)', 'Both say the baseline wins', 'Both say 0.50'],
+    answer: 1, explain: 'With the baseline always in slot A the judge picks A in 8 of 10 cases. People preferred the candidate in 6 and called one a tie, a 0.65 win rate. The judge and the humans disagree by 45 points.' },
+  { q: 'How many of the 10 cases flip their verdict when the two answers swap slots?',
+    options: ['0', '5', '8', '10'],
+    answer: 1, explain: 'Cases 2, 3, 4, 8 and 10 flip: the judge picks whatever is in a given slot. That is position bias, and it is why you judge both orders.' },
+  { q: 'Counting a pair as a win only when both orders agree gives 2 candidate wins, 3 baseline wins and 5 ties (candidate rate 0.45). What do you conclude?',
+    options: ['The candidate is worse', 'The position bias is removed, but the judge cannot decide half the cases, so sharpen the rubric or add judges before relying on it', 'The candidate is better', 'Ties are errors, so drop them'],
+    answer: 1, explain: 'Swapping fixed the bias; it did not make the judge sharper. A 0.45 rate with 5 undecided cases still disagrees with the humans’ 0.65, so calibrate the judge (Topic 4) before using it as a gate.' },
+  { q: 'Misconception: “if the final stakeholder update is good, the multi-agent system worked.” Which run refutes it?',
+    options: ['Run 1', 'Run 2: the update is identical, but the send ran with no approval event before it', 'None; all three are fine', 'Run 3 only'],
+    answer: 1, explain: 'An answer-only grade passes all three runs. The team-trajectory check finds that <code>send_stakeholder_update</code> ran without <code>adk_request_confirmation</code>, which is a control failure, not a wording one.' },
+  { q: 'In run 3 the approver approved a draft with no risk section. Which check catches the cause?',
+    options: ['The routing check', 'The hand-off state check: <code>risk</code> was empty when Communications ran', 'The Diagnostics tool order check', 'The send check'],
+    answer: 1, explain: 'The Change-Risk specialist worked, but its <code>output_key</code> value never reached the Communications agent (Module 9, Topic 4). Per-agent span checks locate the broken hand-off; the gate then approved a worse draft, because a gate only protects as well as the approver can see.' }
+]);
+</script>
+</body>
+</html>

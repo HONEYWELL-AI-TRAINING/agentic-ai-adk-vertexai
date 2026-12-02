@@ -1,0 +1,11 @@
+{
+  "source": "Google Cloud Gemini pricing page, standard pay-as-you-go, prompts up to 200K tokens",
+  "read_on": "2026-12-02",
+  "unit": "USD per 1M tokens",
+  "tuned_endpoint_multiplier_non_global": 1.5,
+  "models": {
+    "gemini-3.5-flash":      {"input": 1.50, "output": 9.00, "input_non_global": 1.65, "output_non_global": 9.90, "tuning": 10.00},
+    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50, "input_non_global": 0.33, "output_non_global": 2.75, "tuning": 3.00}
+  },
+  "note": "Output includes reasoning tokens. A tuned endpoint outside the global endpoint costs 1.5x the base price. Edit this file when prices change; the report prints which prices it used."
+}

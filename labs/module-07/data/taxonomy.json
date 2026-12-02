@@ -1,0 +1,296 @@
+{
+  "version": "v3",
+  "categories": [
+    {
+      "code": "deploy.build_failure",
+      "definition": "A CI build or image build fails before anything is deployed",
+      "frequency": "C",
+      "example": "orders-api build failing on main"
+    },
+    {
+      "code": "deploy.rollout_stuck",
+      "definition": "A release has started but the rollout does not finish",
+      "frequency": "M",
+      "example": "orders-api v4.13.0 rollout stuck at 40%"
+    },
+    {
+      "code": "deploy.rollback_request",
+      "definition": "A request to revert a release that already shipped",
+      "frequency": "M",
+      "example": "Please roll back orders-api to previous release"
+    },
+    {
+      "code": "deploy.config_drift",
+      "definition": "Running configuration differs from what the repository says it should be",
+      "frequency": "R",
+      "example": "Config drift detected on orders-api"
+    },
+    {
+      "code": "deploy.pipeline_timeout",
+      "definition": "A deployment pipeline job exceeds its time limit",
+      "frequency": "M",
+      "example": "Deploy job for orders-api timed out"
+    },
+    {
+      "code": "deploy.artifact_missing",
+      "definition": "A required artifact or image is not in the registry",
+      "frequency": "M",
+      "example": "Image for orders-api v4.13.0 not found in registry"
+    },
+    {
+      "code": "avail.service_down",
+      "definition": "A service is unreachable for users and not in the middle of a release",
+      "frequency": "C",
+      "example": "orders-api is down in prod"
+    },
+    {
+      "code": "avail.health_check_failing",
+      "definition": "A health or readiness probe fails while the service otherwise runs",
+      "frequency": "M",
+      "example": "Readiness probe failing on orders-api"
+    },
+    {
+      "code": "avail.pod_crashloop",
+      "definition": "Containers restart repeatedly",
+      "frequency": "C",
+      "example": "orders-api pod in CrashLoopBackOff"
+    },
+    {
+      "code": "avail.dependency_timeout",
+      "definition": "A service fails because a downstream dependency does not answer",
+      "frequency": "M",
+      "example": "orders-api timing out calling downstream"
+    },
+    {
+      "code": "perf.high_latency",
+      "definition": "Responses are slow although the service is up",
+      "frequency": "C",
+      "example": "orders-api slow in prod"
+    },
+    {
+      "code": "perf.memory_leak",
+      "definition": "Memory grows steadily until the process is restarted",
+      "frequency": "M",
+      "example": "Memory climbing on orders-api"
+    },
+    {
+      "code": "perf.cpu_saturation",
+      "definition": "CPU is pinned at its limit",
+      "frequency": "M",
+      "example": "orders-api CPU at 100%"
+    },
+    {
+      "code": "perf.queue_backlog",
+      "definition": "Messages or jobs queue up faster than they are processed",
+      "frequency": "M",
+      "example": "Queue backlog growing for orders-api"
+    },
+    {
+      "code": "db.connection_pool",
+      "definition": "Applications cannot get a database connection from the pool",
+      "frequency": "M",
+      "example": "Connection pool exhausted on orders-api"
+    },
+    {
+      "code": "db.deadlock",
+      "definition": "Transactions deadlock and one is aborted",
+      "frequency": "R",
+      "example": "Deadlock detected in orders-api database"
+    },
+    {
+      "code": "db.migration_failure",
+      "definition": "A schema migration fails or leaves the schema half applied",
+      "frequency": "R",
+      "example": "Migration failed on orders-api database"
+    },
+    {
+      "code": "db.storage_full",
+      "definition": "A database disk or tablespace is nearly full",
+      "frequency": "R",
+      "example": "Database disk almost full for orders-api"
+    },
+    {
+      "code": "db.replica_lag",
+      "definition": "A read replica falls behind the primary",
+      "frequency": "M",
+      "example": "Replica lag on orders-api database"
+    },
+    {
+      "code": "net.dns_failure",
+      "definition": "Names do not resolve",
+      "frequency": "M",
+      "example": "DNS resolution failing for orders-api"
+    },
+    {
+      "code": "net.tls_certificate",
+      "definition": "A TLS certificate expired or does not validate",
+      "frequency": "M",
+      "example": "Certificate expired on orders-api"
+    },
+    {
+      "code": "net.egress",
+      "definition": "Outbound traffic is blocked or restricted",
+      "frequency": "R",
+      "example": "orders-api cannot reach external API"
+    },
+    {
+      "code": "net.load_balancer",
+      "definition": "A load balancer misroutes or rejects traffic",
+      "frequency": "M",
+      "example": "Load balancer returning 502 for orders-api"
+    },
+    {
+      "code": "iam.access_request",
+      "definition": "A person asks for access to a system or role",
+      "frequency": "C",
+      "example": "Access request for orders-api prod"
+    },
+    {
+      "code": "iam.password_reset",
+      "definition": "A user forgot a local password",
+      "frequency": "C",
+      "example": "Forgot my password"
+    },
+    {
+      "code": "iam.sso_config",
+      "definition": "Single sign-on is misconfigured for an application or group",
+      "frequency": "R",
+      "example": "SSO login loops for orders-api"
+    },
+    {
+      "code": "iam.token_expiry",
+      "definition": "Tokens or sessions expire sooner than intended",
+      "frequency": "R",
+      "example": "Tokens expiring too early on orders-api"
+    },
+    {
+      "code": "iam.mfa_lockout",
+      "definition": "A user is locked out because the second factor does not work",
+      "frequency": "M",
+      "example": "Locked out: MFA code rejected"
+    },
+    {
+      "code": "sec.secret_exposure",
+      "definition": "A credential, key or token was exposed outside a secret store",
+      "frequency": "R",
+      "example": "API key committed to repository"
+    },
+    {
+      "code": "sec.vulnerability_alert",
+      "definition": "A scanner reports a vulnerable dependency or image",
+      "frequency": "M",
+      "example": "Critical CVE in orders-api dependency"
+    },
+    {
+      "code": "sec.suspicious_login",
+      "definition": "Unusual sign-in activity on an account",
+      "frequency": "M",
+      "example": "Suspicious login for user"
+    },
+    {
+      "code": "pay.charge_failure",
+      "definition": "A card charge is declined or errors at the payment provider",
+      "frequency": "C",
+      "example": "Card payments failing on orders-api"
+    },
+    {
+      "code": "pay.refund_request",
+      "definition": "A request to return money to a customer",
+      "frequency": "M",
+      "example": "Refund for order 135"
+    },
+    {
+      "code": "pay.settlement_delay",
+      "definition": "Payouts or settlement files from the provider arrive late",
+      "frequency": "R",
+      "example": "Settlement file missing for yesterday"
+    },
+    {
+      "code": "pay.webhook_missing",
+      "definition": "Payment provider webhooks do not reach the system",
+      "frequency": "M",
+      "example": "Payment webhooks not arriving"
+    },
+    {
+      "code": "ord.order_stuck",
+      "definition": "An order does not progress through fulfilment",
+      "frequency": "C",
+      "example": "Order 135 stuck in processing"
+    },
+    {
+      "code": "ord.duplicate_order",
+      "definition": "The same order is created more than once",
+      "frequency": "R",
+      "example": "Duplicate orders created"
+    },
+    {
+      "code": "ord.inventory_sync",
+      "definition": "Stock levels differ between systems",
+      "frequency": "R",
+      "example": "Inventory counts do not match"
+    },
+    {
+      "code": "ord.wrong_total",
+      "definition": "An order total, tax or discount is calculated wrongly",
+      "frequency": "M",
+      "example": "Wrong total on order 135"
+    },
+    {
+      "code": "req.onboarding",
+      "definition": "Set up equipment and accounts for a new joiner",
+      "frequency": "R",
+      "example": "New joiner setup for next Monday"
+    },
+    {
+      "code": "req.hardware",
+      "definition": "A request for a laptop, monitor or peripheral",
+      "frequency": "M",
+      "example": "Need a new laptop"
+    },
+    {
+      "code": "req.software_licence",
+      "definition": "A request for a software licence or seat",
+      "frequency": "M",
+      "example": "Licence needed for design tool"
+    },
+    {
+      "code": "mon.alert_noise",
+      "definition": "An alert fires too often to be useful",
+      "frequency": "M",
+      "example": "Too many alerts from orders-api"
+    },
+    {
+      "code": "mon.dashboard_broken",
+      "definition": "A dashboard or metric panel shows no or wrong data",
+      "frequency": "M",
+      "example": "Dashboard for orders-api shows no data"
+    }
+  ],
+  "house_rules": [
+    {
+      "id": "R1",
+      "rule": "A symptom seen during a deployment is deploy.*, not avail.* or perf.*",
+      "label": "deploy.rollout_stuck"
+    },
+    {
+      "id": "R2",
+      "rule": "Customer charged but order not updated is pay.webhook_missing, not ord.order_stuck or pay.charge_failure",
+      "label": "pay.webhook_missing"
+    },
+    {
+      "id": "R3",
+      "rule": "A password reset for an SSO-managed user is iam.sso_config, not iam.password_reset",
+      "label": "iam.sso_config"
+    },
+    {
+      "id": "R4",
+      "rule": "A credential found in code, logs or chat is sec.secret_exposure, never iam.*",
+      "label": "sec.secret_exposure"
+    },
+    {
+      "id": "R5",
+      "rule": "A disk or storage warning on a database is db.storage_full, not mon.alert_noise or perf.*",
+      "label": "db.storage_full"
+    }
+  ]
+}

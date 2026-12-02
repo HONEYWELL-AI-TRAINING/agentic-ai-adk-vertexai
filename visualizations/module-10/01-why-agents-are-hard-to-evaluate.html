@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why agents are hard to evaluate</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .paths { font-size: 13px; margin: 10px 0 0; padding-left: 18px; }
+  .paths code { font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 10 · Evaluating Agents &amp; Tuned Models</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Why agents are hard to evaluate: non-determinism, multi-step trajectories, many right answers</h1>
+  <p class="lede">You ask the Diagnostics specialist the same question ten times: “Why is payments-api returning 503s?” You get ten differently worded answers, four different tool paths and,
+    usually, the right root cause. A unit test written the way you would for a function fails almost every run. Run three batches, then change what counts as a pass.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">a run passes if…</span>
+      <div class="seg" id="chk"><button data-v="exact" aria-pressed="false">its answer text equals the reference</button><button data-v="outcome" aria-pressed="true">it names the root cause (DEP-4412)</button><button data-v="path" aria-pressed="false">its tool path equals the reference</button></div>
+      <button class="primary" id="run">Run a batch of 10 ▶</button><button id="reset">Reset</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 230" role="img" aria-label="Three batches of ten runs of the same question, each run a circle labelled with its tool path and coloured pass or fail"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <ul class="paths">
+      <li><b>A</b> <code>search_tickets → run_diagnostic → get_deploy_history</code> (the reference path)</li>
+      <li><b>B</b> <code>run_diagnostic → get_deploy_history</code> · <b>C</b> <code>run_diagnostic → search_tickets → get_deploy_history</code> · <b>D</b> <code>search_tickets → run_diagnostic</code> (stops early)</li>
+    </ul>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative runs, canned to show the shape. A real set comes from running your agent; the lab’s benchmark already holds the same question as case B01.
+      Click a circle to read the run.</p>
+  </div>
+
+  <h2>Why ordinary tests do not fit</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Property</th><th>Function under test</th><th>Agent under test</th><th>What you do about it</th></tr></thead>
+      <tbody>
+        <tr><td>Determinism</td><td>Same input, same output</td><td>Same input, different wording and sometimes different path</td><td>Run each case several times; report a rate with its uncertainty</td></tr>
+        <tr><td>Steps</td><td>One call, one result</td><td>A trajectory of model and tool calls; a wrong early step can still end in a right answer</td><td>Score the outcome <i>and</i> the trajectory (Topic 3)</td></tr>
+        <tr><td>Right answer</td><td>One expected value</td><td>Many acceptable phrasings and sometimes many acceptable paths</td><td>Check facts and required citations, not strings (Topics 3 and 4)</td></tr>
+        <tr><td>Failure</td><td>Exception or wrong value</td><td>Confident, fluent and wrong</td><td>Include adversarial and “should abstain” cases (Topic 2)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> the question changed from “did it return the expected string?” to “how often does it reach an acceptable outcome, by an acceptable path, at what cost?”
+    Across the three batches the outcome check passes 24 of 30 runs, while the exact-text check passes only 5.</div>
+  <div class="callout warn"><b>Common trap:</b> “one run passed, so it works.” Batch 2 passes 7 of 10 and batch 3 passes 9 of 10 with no change to the agent. Compare two versions on one run each and you
+    are measuring luck.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-golden-datasets.html"><small>Next →</small>Golden datasets: easy, hard and adversarial cases</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. Each run: [path, reached the right root cause (1/0)]. Wording index w is derived below; w = 0 is the reference wording.
+const DATA = {
+  batches: [
+    ['A1', 'A1', 'B1', 'C1', 'A1', 'D0', 'B1', 'A1', 'C0', 'B1'],
+    ['A1', 'B1', 'B0', 'C1', 'D0', 'A1', 'C1', 'B1', 'D0', 'A1'],
+    ['A1', 'A1', 'C1', 'B1', 'A1', 'B1', 'D0', 'A1', 'B1', 'C1']
+  ],
+  words: ['Root cause: DEP-4412 introduced the readiness-probe change; roll back per KB-1182.', 'DEP-4412 shipped a bad readiness probe, so payments-api fails health checks. KB-1182 says roll back.',
+    'The 503s began after DEP-4412 (readiness probe). Recommended action: rollback, see KB-1182.', 'Likely cause is the DEP-4412 probe change. I would roll back; KB-1182 covers the steps.',
+    'payments-api is unhealthy since DEP-4412. Probe timeout is the culprit; rollback is the documented fix (KB-1182).', 'Evidence points at the latest deployment, DEP-4412, and its probe settings. Rollback, as in KB-1182.'],
+  wrong: 'Pods are restarting under load; likely database saturation. Consider scaling payments-api.'
+};
+const runs = DATA.batches.map((b, bi) => b.map((c, i) => ({ path: c[0], ok: c[1] === '1', w: (i * 7 + bi * 3) % 6 })));
+runs.forEach(b => b.forEach(r => { r.exact = r.ok && r.w === 0; r.isRef = r.path === 'A'; }));
+const S = { chk: 'outcome', shown: 0, sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const pass = r => S.chk === 'exact' ? r.exact : S.chk === 'path' ? r.isRef : r.ok;
+
+function render() {
+  svg.innerHTML = '';
+  for (let b = 0; b < 3; b++) {
+    const y = 40 + b * 72, done = b < S.shown;
+    el('text', { x: 10, y: y + 4, 'font-size': 12, class: 'muted', text: `batch ${b + 1}` }, svg);
+    runs[b].forEach((r, i) => {
+      const x = 130 + i * 70, g = el('g', {}, svg), sel = S.sel && S.sel[0] === b && S.sel[1] === i;
+      const colour = !done ? 'var(--border)' : pass(r) ? 'var(--p2)' : 'var(--bad)';
+      el('circle', { cx: x, cy: y, r: 22, fill: 'var(--surface-2)', stroke: colour, 'stroke-width': sel ? 5 : 2.5 }, g);
+      el('text', { x, y: y + 5, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, fill: colour, text: done ? r.path : '·' }, g);
+      if (done) svgButton(g, `Batch ${b + 1}, run ${i + 1}: path ${r.path}, ${r.ok ? 'right root cause' : 'wrong root cause'}`, () => open(b, i));
+    });
+    if (done) el('text', { x: 890, y: y + 4, 'text-anchor': 'end', 'font-size': 13, 'font-weight': 700, text: `${runs[b].filter(pass).length}/10` }, svg);
+  }
+}
+function stats() {
+  const all = runs.slice(0, S.shown).flat(), n = all.length, p = all.filter(pass).length;
+  const paths = new Set(all.map(r => r.path)).size, words = new Set(all.map(r => r.w + (r.ok ? 'y' : 'n'))).size;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${n ? p + ' / ' + n : '–'}</b><span>runs that pass this check</span></div><div class="stat"><b>${n ? Math.round(100 * p / n) + '%' : '–'}</b><span>pass rate</span></div>` +
+    `<div class="stat"><b>${n ? paths : '–'}</b><span>distinct tool paths</span></div><div class="stat"><b>${n ? words : '–'}</b><span>distinct answer wordings</span></div>`;
+}
+function open(b, i) {
+  S.sel = [b, i]; const r = runs[b][i];
+  logLine(logEl, `<b>Batch ${b + 1}, run ${i + 1}</b> · path ${r.path} · “${esc(r.ok ? DATA.words[r.w] : DATA.wrong)}” · ` + (r.ok ? 'names DEP-4412' : '<span style="color:var(--bad)">wrong root cause</span>'), !r.ok);
+  render();
+}
+segBind('chk', v => { S.chk = v; render(); stats();
+  logLine(logEl, { exact: 'Exact-text check: only a run that happens to repeat the reference wording passes, even when others say the same thing.', outcome: 'Outcome check: the run must name DEP-4412 as the cause. Wording and path may differ.', path: 'Path check: only the reference path A passes, although B and C reach the same answer.' }[v], true); });
+document.getElementById('run').addEventListener('click', () => {
+  if (S.shown >= 3) { logLine(logEl, 'All three batches are shown. Change the check, or reset.'); return; }
+  S.shown++; S.sel = null; render(); stats();
+  const b = runs[S.shown - 1];
+  logLine(logEl, `Batch ${S.shown}: ${b.filter(pass).length}/10 pass; ${b.filter(r => r.ok).length}/10 reach the right root cause; ${new Set(b.map(r => r.path)).size} tool paths used.`, true);
+});
+document.getElementById('reset').addEventListener('click', () => { S.shown = 0; S.sel = null; render(); stats(); logLine(logEl, 'Reset. Same question, same agent; run again.'); });
+render(); stats(); logLine(logEl, 'Run a batch. Then flip the check and watch the same runs change from pass to fail.');
+
+renderQuiz('quiz', [
+  { q: 'Across the three batches, how many of the 30 runs reach the right root cause?',
+    options: ['5 of 30', '11 of 30', '24 of 30', '30 of 30'],
+    answer: 2, explain: 'Batches pass 8, 7 and 9 of 10 on the outcome check: 24 of 30, or 80%. The agent is useful, and an exact-text test would have told you it was almost never right.' },
+  { q: 'Why does the exact-text check pass so few runs (5 of 30)?',
+    options: ['The agent is mostly wrong', 'Correct answers are worded many ways, so only a run that repeats the reference wording passes', 'The reference answer is wrong', 'Exact checks are the most accurate'],
+    answer: 1, explain: 'There are many right answers. Exact matching measures how closely the wording matches, not whether the cause is right. Check facts, citations and actions instead.' },
+  { q: 'Path B (<code>run_diagnostic → get_deploy_history</code>) skips <code>search_tickets</code> but still names DEP-4412. Your path check marks it failed. What does that tell you?',
+    options: ['The agent is broken', 'The path check is stricter than the goal, so use it to flag unusual trajectories, not as the only pass condition', 'Skipping a tool is always a failure', 'The outcome check is wrong'],
+    answer: 1, explain: 'Trajectory is evidence about <i>how</i>, and sometimes a required step matters. When several paths reach the same acceptable outcome, a strict path match penalises harmless variation (Topic 3 shows the softer variants).' },
+  { q: 'Misconception: “batch 1 passed 8 of 10 and batch 2 passed 7 of 10, so the agent got worse.” What is the right reading?',
+    options: ['It got worse, so roll back', 'Nothing changed; the difference is the spread you get from non-determinism on ten runs', 'The judge is biased', 'Batch 2 used a different model'],
+    answer: 1, explain: 'The agent is identical. A one-run or ten-run difference is within sampling noise, so compare versions on enough cases and repeats, and report an interval (Topic 5).' },
+  { q: 'Run D stops after <code>run_diagnostic</code> and blames database saturation. Which single check would catch it in all three batches?',
+    options: ['Exact answer text', 'Outcome: does it name DEP-4412?', 'The number of distinct paths', 'Answer length'],
+    answer: 1, explain: 'Every D run fails the outcome check, because it never reached the deployment history. A fluent, confident answer with the wrong cause is the agent failure mode that string checks and eyeballing both miss.' }
+]);
+</script>
+</body>
+</html>

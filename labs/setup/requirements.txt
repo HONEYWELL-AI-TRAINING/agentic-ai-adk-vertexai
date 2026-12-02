@@ -4,13 +4,13 @@
 #   pip install -r labs/setup/requirements.txt
 
 # --- Module 1: code-based agents --------------------------------------------
-google-adk==2.15.1            # LlmAgent, Runner, sessions, Workflow graphs, adk web / adk run
+google-adk[mcp,a2a]==2.15.1   # LlmAgent, Runner, sessions, Workflow graphs, adk web / adk run; [mcp]: McpToolset (Module 5); [a2a]: A2A client and server (Module 8)
 google-genai==2.34.0          # Gemini client used by ADK (google-adk 2.15.1 requires google-genai <3)
 pydantic==2.14.4              # typed tool contracts (Lab 02 stretch)
 python-dotenv==1.2.4          # loads the repo-root .env
 
 # LangGraph at a glance (Module 1 guide §5.3); used hands-on from Module 3 (rag_graph.py) and Module 4
-langchain==1.5.2
+langchain[mcp]==1.5.2         # [mcp]: langchain.mcp.MCPAdapter (Module 5 stretch, beta)
 langgraph==1.2.24
 langchain-google-genai==4.4.3 # reads GOOGLE_GENAI_USE_VERTEXAI (not the ENTERPRISE name)
 
@@ -27,6 +27,35 @@ pillow==13.0.0                # Lab 05: draws the figures for multimodal RAG
 langgraph-checkpoint-postgres==3.2.1   # AsyncPostgresSaver; installs psycopg-pool
 langgraph-checkpoint-sqlite==3.1.3     # AsyncSqliteSaver: the offline fallback when CHECKPOINT_DSN is empty
 sqlalchemy[asyncio]==2.1.9             # optional, Lab 02 Part 6: ADK's DatabaseSessionService (the google-adk[db] extra)
+
+# --- Module 5: MCP foundations ------------------------------------------------
+mcp==2.3.0                    # the MCP Python SDK (both protocol eras); google-adk[mcp] admits 1.24 to <3
+fastmcp==4.2.6                # review_server.py and the lab's poisoned server; Module 6 builds on it
+# MCP Inspector is a Node.js tool, run with npx @modelcontextprotocol/inspector@2.17.0 (Node 22.23+)
+
+# --- Module 7: fine-tuning ------------------------------------------------------
+# The tuning client is google-genai (client.tunings.tune), already pinned above; the harness is standard library.
+numpy==2.5.5                  # the local LoRA adapter, the hashed features and the stand-in classifiers (checked on PyPI 2 December 2026)
+
+# --- Module 6: custom MCP server development ----------------------------------
+# No new pins. The mock ticketing API (ticketing_api.py) uses fastapi, uvicorn and httpx, which google-adk
+# and google-genai already install; lab_idp.py and the server's JWTVerifier use PyJWT and cryptography,
+# which fastmcp installs. The optional TypeScript stretch (guide section 7.2) needs Node 22.18 or later.
+
+# --- Module 8: specialist agents -----------------------------------------------
+a2a-sdk==1.4.0                # the A2A protocol SDK: agent cards, AgentExecutor, JSON-RPC routes (google-adk[a2a] 2.15.1 resolves it)
+# Everything else Module 8 uses is already pinned above: google-adk (single_turn sub-agents, AgentTool,
+# RemoteA2aAgent), fastmcp (the Service Desk MCP server), langgraph (the A2A stretch), starlette and uvicorn (via mcp).
+
+# --- Module 9: multi-agent systems and human-in-the-loop ---------------------
+# No new packages: google-adk[mcp] (Workflow, tool confirmation, RequestInput) and langgraph (Lab 04 Part 6 stretch) are pinned above.
+# Optional, for the cross-process approval in Lab 03 Part 4 (approval_cli.py): the same google-adk[db] extra as Module 4, i.e.
+#   sqlalchemy[asyncio]==2.1.9 and aiosqlite
+
+# --- Module 10: evaluating agents ----------------------------------------------
+# No new pins. The harness, statistics and scorecard are standard library; the live judge uses google-genai and the
+# live team uses google-adk (both pinned above). The optional Vertex AI Gen AI evaluation service (guide section 6) is
+# part of google-cloud-agentplatform / the google-genai client already pinned; the labs do not call it.
 
 # --- Notebooks ---------------------------------------------------------------
 jupyterlab==4.6.6

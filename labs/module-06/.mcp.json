@@ -1,0 +1,32 @@
+{
+  "mcpServers": {
+    "service-desk": {
+      "type": "http",
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": { "Authorization": "Bearer ${DESK_MCP_TOKEN}" }
+    },
+    "service-desk-local": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "service_desk_mcp.server", "--stdio"],
+      "env": { "TICKETING_API_KEY": "${TICKETING_READ_KEY}" },
+      "tools": ["search_tickets", "get_ticket"]
+    },
+    "github-ci": {
+      "type": "stdio",
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN",
+               "-e", "GITHUB_TOOLSETS=actions", "-e", "GITHUB_READ_ONLY=1",
+               "ghcr.io/github/github-mcp-server:v2.3.0"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PAT}" },
+      "tools": ["actions_list", "actions_get", "get_job_logs"]
+    },
+    "ci-standin": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["ci_standin_server.py"],
+      "env": { "GITHUB_TOOLSETS": "actions", "GITHUB_READ_ONLY": "1" },
+      "tools": ["actions_list", "actions_get", "get_job_logs"]
+    }
+  }
+}

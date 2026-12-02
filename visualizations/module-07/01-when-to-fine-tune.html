@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When to fine-tune</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #reasons td:first-child { white-space: nowrap; font-weight: 600; }
+  #reasons tr.rec td { background: var(--accent-soft); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 7 · Fine-Tuning LLMs on Vertex AI</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>When to fine-tune: prompting vs RAG vs fine-tuning vs distillation; what tuning fixes and what it does not</h1>
+  <p class="lede">Fine-tuning changes how a model behaves. It does not give it new facts or new reasoning. Before you spend a tuning job,
+    name the failure your evaluation shows. Pick one of six failures of the ticket classifier and see which of four levers fixes it.
+    Then say what you know about your situation (labels, baseline, volume) and read the order the canvas recommends.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">failure you see</span>
+        <div class="seg" role="group" aria-label="Failure you see" id="fSeg"></div></div>
+      <div class="ctlrow"><span class="ctl-label">your situation</span>
+        <button data-s="baseline" aria-pressed="false">Baseline measured on held-out tickets</button>
+        <button data-s="tried" aria-pressed="false">Prompt + few-shot already tried</button>
+        <button data-s="labels" aria-pressed="false">500+ reviewed examples</button>
+        <button data-s="weekly" aria-pressed="false">Facts change weekly</button></div>
+      <div class="ctlrow"><label class="range">tickets per month <input id="vol" type="range" min="0" max="5" step="1" value="2" aria-label="Tickets per month"> <b id="volV"></b></label>
+        <label class="range">curation effort (engineer-days) <input id="days" type="range" min="1" max="10" step="1" value="3" aria-label="Engineer-days of curation and evaluation"> <b id="daysV"></b></label>
+        <button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 330" role="img" aria-label="A matrix of six failures against four levers: prompt and few-shot, RAG, fine-tuning and distillation, coloured by whether the lever fixes the failure"></svg></div>
+    <div class="note" id="verdict"></div>
+    <div class="card table-wrap" style="box-shadow:none;margin-top:10px;padding:8px 12px"><table id="reasons"><thead><tr><th>Lever</th><th>For this failure</th><th>Why</th></tr></thead><tbody></tbody></table></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. The verdicts are a teaching judgement, not a benchmark. Prices are the Gemini 3.5 list prices read from the Google Cloud pricing page on 2 December 2026 (global endpoint, per 1M tokens: Flash $1.50 in / $9.00 out, Flash-Lite $0.30 in / $2.50 out; supervised tuning of Flash-Lite $3 per 1M training tokens). The engineer-day rate ($800) and the effort in days are made up: replace them with your own. The baseline is prompted Gemini 3.5 Flash with a 1,960-token prompt and about 19 output tokens a call; the candidate is tuned Flash-Lite with a 195-token prompt and 12 output tokens, priced as its base model (the global rate). Topic 5 measures both.</p>
+  </div>
+
+  <h2>What each lever changes</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Lever</th><th>What it changes</th><th>What it needs</th><th>Fails when</th><th>Ongoing cost</th></tr></thead>
+      <tbody>
+        <tr><td>Prompt + few-shot</td><td>Instructions and examples sent with every call</td><td>Hours, and a held-out set to check the result</td><td>The prompt grows long, rare cases still drift, every call pays for the examples</td><td>Tokens on every call (cache a static prefix to cut it)</td></tr>
+        <tr><td>RAG</td><td>The facts in context at call time (Module 3)</td><td>An index and a retrieval step</td><td>The right text is not retrieved, or the model ignores it</td><td>A retrieval call and extra tokens per request</td></tr>
+        <tr><td>Fine-tuning (SFT)</td><td>How the model behaves: output format, label boundaries, tone</td><td>Good examples: the Vertex AI docs suggest at least 100 to 500, and say quality matters far more than quantity</td><td>The facts or the taxonomy change; the data is noisy; there is no baseline to compare with</td><td>A new tuning job and a new evaluation for every change</td></tr>
+        <tr><td>Distillation</td><td>A small student copies a large teacher on one narrow task</td><td>Unlabelled inputs and teacher outputs you trust</td><td>The teacher is wrong where it matters most (Topic 6)</td><td>Teacher calls to build the set, then as for fine-tuning</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> tune for behaviour, retrieve for facts. The Vertex AI tuning docs name three reasons to tune: prompts are not
+    producing the expected result consistently enough, the task is too complicated to define in a prompt, and you want to drop few-shot examples to shorten the context.
+    All three are behaviour or prompt-length problems, which is why the matrix shows tuning fixing format, rare-category drift and cost, and nothing else.</div>
+  <div class="callout warn"><b>Common trap:</b> tuning because the demo of the prompted model looked poor, with no held-out set. Without a measured baseline you cannot tell what the tuned
+    model added, and you cannot tell when it stops being better. Build the baseline first; the module’s lab starts from one for exactly this reason.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-lora-and-sft.html"><small>Next →</small>Parameter-efficient fine-tuning: LoRA intuition; supervised fine-tuning of Gemini on Vertex AI</a>
+  </div>
+</div>
+
+<script>
+// Illustrative decision data in the Enterprise Operations Copilot scenario. Verdicts: 'fix' | 'part' | 'no'.
+const DATA = {
+  levers: ['Prompt + few-shot', 'RAG', 'Fine-tune (SFT)', 'Distillation'],
+  fails: [
+    { id: 'stale', name: 'Out-of-date facts', ex: '“Page the payments on-call” names last quarter’s rota.', v: ['part', 'fix', 'no', 'no'], why: [
+      'Works only if you paste the current rota into every prompt. Fine for a short list, not for a runbook library.',
+      'Retrieve the current rota at question time and cite it. Update the source and the answer follows.',
+      'Facts in the weights freeze at tuning time, then go stale. Every change needs a new job.',
+      'The student inherits the teacher’s facts and their age.'] },
+    { id: 'private', name: 'Knowledge it never saw', ex: '“What does KB-0207 say about warm-up?”', v: ['part', 'fix', 'no', 'no'], why: [
+      'Only if the text fits in the prompt. Beyond that you are retrieving by hand.',
+      'Retrieve the article and ground the answer in it (Module 3).',
+      'A thousand labelled tickets teach a pattern, not a library. Recall of specific facts is unreliable.',
+      'A student cannot learn what its teacher was never given.'] },
+    { id: 'format', name: 'Wrong output format', ex: 'Replies “Probably a deployment problem” instead of deploy.rollout_stuck.', v: ['part', 'no', 'fix', 'fix'], why: [
+      'A format rule plus a few examples fixes most of it. Some replies still drift, and every call pays for the examples.',
+      'Retrieved text does not change how the model writes its answer.',
+      'Each training example shows the exact output, so format adherence is where tuning is strongest.',
+      'The student copies the teacher’s output format, provided the teacher’s labels are clean.'] },
+    { id: 'rare', name: 'Drift on rare categories', ex: 'db.deadlock tickets come back as db.connection_pool.', v: ['part', 'part', 'fix', 'part'], why: [
+      'More examples help, but 44 categories with one example each is a long prompt, and the rarest still lose.',
+      'Retrieving similar past tickets as examples helps a lot, at the price of a retrieval step on every call.',
+      'Enough labelled examples per rare category teach the boundary directly. Score the rare set, not only the average.',
+      'Only as good as the teacher on rare cases, which is where it is weakest (Topic 6).'] },
+    { id: 'cost', name: 'Cost and latency too high', ex: 'A 1,960-token prompt on every call to Gemini 3.5 Flash.', v: ['part', 'no', 'fix', 'fix'], why: [
+      'Trim the prompt, cache the static prefix and try a smaller model first. It is the cheapest lever.',
+      'Adds tokens to every call, so it raises the bill.',
+      'The behaviour moves into the weights, so the prompt shrinks to a few dozen tokens and a smaller model (Flash-Lite) can do the job.',
+      'That is the point of it: a small student reproduces a large teacher on one narrow task.'] },
+    { id: 'reason', name: 'Needs reasoning it lacks', ex: 'Diagnose a failing rollout from logs, changes and tickets.', v: ['part', 'part', 'no', 'no'], why: [
+      'Better instructions, tools and a stronger model help. This is agent design (Modules 1 to 9), not tuning.',
+      'Evidence helps the model reason, but it does not add the ability.',
+      'Supervised tuning on input and output pairs teaches outputs, not new multi-step reasoning.',
+      'A student cannot exceed its teacher.'] }],
+  price: { flash: [1.50, 9.00], lite: [0.30, 2.50] },    // USD per 1M tokens, Gemini 3.5 list prices read 2 Dec 2026 (global)
+  tok: { base: [1960, 19], tuned: [195, 12] },           // [input, output] tokens per ticket
+  volumes: [1000, 5000, 20000, 100000, 500000, 2000000],
+  dayRate: 800, tuneJob: 3.06                            // 1,244 examples x 205 tokens x 4 epochs = 1.02M training tokens at $3 per 1M (Flash-Lite)
+};
+const S = { f: 'format', baseline: false, tried: false, labels: false, weekly: false, vol: 2, days: 3 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const fail = () => DATA.fails.find(f => f.id === S.f);
+const per = (p, t) => (t[0] * p[0] + t[1] * p[1]) / 1e6;
+function econ() {
+  const base = per(DATA.price.flash, DATA.tok.base), tuned = per(DATA.price.lite, DATA.tok.tuned);
+  const vol = DATA.volumes[S.vol], save = (base - tuned) * vol, one = DATA.tuneJob + S.days * DATA.dayRate;
+  return { base1k: base * 1000, tuned1k: tuned * 1000, vol, save, one, pay: one / save };
+}
+function plan() {
+  const f = fail(), e = econ();
+  if (!S.baseline) return { tone: 'bad', lever: null, text: '<b>Stop and measure.</b> You have no held-out set scored for the prompted model, so you cannot say what any lever added. Build the baseline first (the module’s lab does, and Module 10 formalises it), then come back to this matrix.' };
+  if (f.id === 'stale' || f.id === 'private') return { tone: 'ok', lever: 1, text: '<b>Retrieve, don’t tune.</b> This is a knowledge problem. Ground the answer in the current source (Module 3)' + (S.weekly ? '. With facts that change weekly, a tuned model would be wrong again after the next change.' : '. Even with stable facts, tuning is an unreliable way to store them.') };
+  if (f.id === 'reason') return { tone: 'bad', lever: null, text: '<b>Not a tuning problem.</b> Supervised tuning teaches outputs, not new reasoning. Use better instructions, tools, a workflow (Modules 4 to 9) or a stronger model.' };
+  if (f.id === 'cost') {
+    const pay = e.pay.toFixed(1);
+    if (e.pay <= 6 && S.labels) return { tone: 'ok', lever: 2, text: `<b>Tune (or distil).</b> The tuned model saves about $${fmt(e.save)} a month against a one-off $${fmt(e.one)}, a payback of ${pay} months, and you have the examples.` };
+    if (e.pay <= 6) return { tone: 'warn', lever: 2, text: `<b>Worth it, once you have labels.</b> Payback is ${pay} months, but you need reviewed examples first. The Vertex AI docs suggest at least 100 to 500, and say quality beats quantity.` };
+    return { tone: 'warn', lever: 0, text: `<b>Trim first.</b> Payback is ${pay} months ($${fmt(e.save)} saved a month against a one-off $${fmt(e.one)}). Shorten the prompt, cache the static prefix and try a smaller model. Tune for cost alone only when volume makes the payback short.` };
+  }
+  if (!S.tried) return { tone: 'warn', lever: 0, text: '<b>Try the cheap lever first.</b> Write the format rule and add examples (for rare categories, retrieve similar past tickets). Tune only if the failure survives and the held-out set still shows it.' };
+  if (!S.labels) return { tone: 'warn', lever: 2, text: '<b>Collect labels first.</b> The failure survived a good prompt, so tuning is the right lever, but you need reviewed examples. The docs suggest at least 100 to 500, and say quality matters far more than quantity.' };
+  return { tone: 'ok', lever: 2, text: '<b>Tune.</b> The failure survived a prompt with examples, you have reviewed data and a baseline. Score the rare categories separately, not just the average.' };
+}
+const ICON = { fix: '✓ fixes', part: '◐ in part', no: '✗ no' };
+function render() {
+  svg.innerHTML = '';
+  const cx = [338, 476, 614, 752], cw = 128, rh = 46, y0 = 44, p = plan();
+  el('text', { x: 16, y: 26, 'font-size': 12.5, 'font-weight': 700, text: 'What you see in the evaluation' }, svg);
+  DATA.levers.forEach((l, i) => el('text', { x: cx[i] + cw / 2, y: 26, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: p.lever === i ? 'var(--accent)' : 'var(--text)', text: (p.lever === i ? '★ ' : '') + l }, svg));
+  DATA.fails.forEach((f, r) => {
+    const y = y0 + r * rh, sel = f.id === S.f, g = el('g', {}, svg);
+    el('rect', { x: 8, y: y - 3, width: 884, height: rh - 2, rx: 8, fill: sel ? 'var(--accent-soft)' : 'transparent', stroke: sel ? 'var(--accent)' : 'transparent', 'stroke-width': 2 }, g);
+    el('text', { x: 18, y: y + 15, 'font-size': 12.5, 'font-weight': 700, text: f.name }, g);
+    el('text', { x: 18, y: y + 30, 'font-size': 10, class: 'muted', text: f.ex.length > 52 ? f.ex.slice(0, 51) + '…' : f.ex }, g);
+    f.v.forEach((v, i) => {
+      const star = sel && p.lever === i;
+      el('rect', { x: cx[i], y, width: cw, height: rh - 8, rx: 6, fill: `var(--${v === 'fix' ? 'ok' : v === 'part' ? 'warn' : 'bad'}-soft)`, stroke: star ? 'var(--accent)' : `var(--${v === 'fix' ? 'ok' : v === 'part' ? 'warn' : 'bad'})`, 'stroke-width': star ? 3 : 1 }, g);
+      el('text', { x: cx[i] + cw / 2, y: y + 24, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: `var(--${v === 'fix' ? 'ok' : v === 'part' ? 'warn' : 'bad'})`, text: ICON[v] }, g);
+    });
+    svgButton(g, `${f.name}: show which levers fix it`, () => select(f.id));
+  });
+}
+function show() {
+  render();
+  const f = fail(), p = plan(), e = econ();
+  document.querySelectorAll('#fSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.f));
+  document.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', S[b.dataset.s]));
+  document.getElementById('volV').textContent = fmt(e.vol);
+  document.getElementById('daysV').textContent = S.days;
+  const v = document.getElementById('verdict'); v.className = 'note ' + p.tone; v.innerHTML = p.text;
+  document.querySelector('#reasons tbody').innerHTML = DATA.levers.map((l, i) =>
+    `<tr${p.lever === i ? ' class="rec"' : ''}><td>${p.lever === i ? '★ ' : ''}${l}</td><td><span class="pill ${{ fix: 'ok', part: 'warn', no: 'bad' }[f.v[i]]}">${ICON[f.v[i]]}</span></td><td>${f.why[i]}</td></tr>`).join('');
+  const usd = x => '$' + x.toLocaleString('en-GB', { maximumFractionDigits: x < 10 ? 2 : 0 });
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${usd(e.base1k)}</b><span>per 1,000 tickets, prompted Flash</span></div><div class="stat"><b>${usd(e.tuned1k)}</b><span>per 1,000 tickets, tuned Flash-Lite</span></div>` +
+    `<div class="stat"><b>${usd(e.save)}</b><span>saved per month at ${fmt(e.vol)} tickets</span></div><div class="stat"><b>${usd(e.one)}</b><span>one-off: job + ${S.days} engineer-day${S.days === 1 ? '' : 's'}</span></div><div class="stat"><b>${e.pay < 120 ? e.pay.toFixed(1) : '120+'} months</b><span>to pay back</span></div>`;
+}
+function fmt$(x) { return '$' + fmt(x); }
+function select(id) { S.f = id; show(); logLine(logEl, `Failure: <b>${fail().name}</b>. ${plan().text.replace(/<[^>]+>/g, '').split('. ')[0]}.`); }
+DATA.fails.forEach(f => { const b = document.createElement('button'); b.dataset.v = f.id; b.textContent = f.name; b.setAttribute('aria-pressed', 'false'); document.getElementById('fSeg').appendChild(b); });
+document.querySelectorAll('#fSeg button').forEach(b => b.onclick = () => select(b.dataset.v));
+document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const k = b.dataset.s; S[k] = !S[k]; show(); logLine(logEl, `${b.textContent}: ${S[k] ? 'yes' : 'no'}. ${plan().text.replace(/<[^>]+>/g, '').split('. ')[0]}.`, k === 'baseline'); });
+document.getElementById('vol').oninput = e => { S.vol = +e.target.value; show(); };
+document.getElementById('days').oninput = e => { S.days = +e.target.value; show(); };
+document.getElementById('vol').onchange = () => logLine(logEl, `Volume ${fmt(econ().vol)} tickets a month: payback ${econ().pay.toFixed(1)} months.`);
+document.getElementById('days').onchange = () => logLine(logEl, `${S.days} engineer-days of curation: one-off ${fmt$(econ().one)}.`);
+document.getElementById('resetBtn').onclick = () => { Object.assign(S, { f: 'format', baseline: false, tried: false, labels: false, weekly: false, vol: 2, days: 3 }); document.getElementById('vol').value = 2; document.getElementById('days').value = 3; show(); logLine(logEl, 'Reset.'); };
+show();
+logLine(logEl, 'Start with no baseline: the canvas says to measure first. Switch it on, then walk through the six failures.');
+
+renderQuiz('quiz', [
+  { q: 'The KB articles change every week and the assistant must quote the current wording. Which lever fits, and why?',
+    options: [
+      'Fine-tune on the articles, so the weights hold the facts',
+      'Distil a larger model, so the student knows more',
+      'RAG: retrieve the current article at question time and cite it. Facts in the weights freeze at tuning time and each change would need a new job',
+      'Longer few-shot examples in the prompt, and nothing else'],
+    answer: 2,
+    explain: 'Tuning changes behaviour, not knowledge you can keep fresh. For “out-of-date facts” and “knowledge it never saw” the matrix shows RAG as the only lever that fixes it, because updating the source updates the answer.' },
+  { q: 'In the matrix, which three failures does supervised tuning fix?',
+    options: [
+      'Wrong output format, drift on rare categories, and cost and latency',
+      'Out-of-date facts, knowledge it never saw and missing reasoning',
+      'Missing reasoning, cost and out-of-date facts',
+      'Only cost: tuning cannot change what the model outputs'],
+    answer: 0,
+    explain: 'Format, rare-category boundaries and prompt length are behaviour problems that examples can teach. Facts and reasoning are not: the matrix marks tuning “no” for all three of those rows.' },
+  { q: 'Set 20,000 tickets a month and 3 engineer-days. The tuned Flash-Lite model saves about $0.003 a ticket against the prompted Flash baseline. What do you conclude about cost alone?',
+    options: [
+      'It pays back within a month, so tune',
+      'Cost never matters for tuning',
+      'The tuning job itself is the main cost, at about $2,400',
+      'It saves about $60 a month against a one-off of about $2,400, so payback is about 40 months. Justify tuning by rare-category accuracy and format, or wait for volume'],
+    answer: 3,
+    explain: 'The tuning job is only about $3. The one-off cost is people: curating data and evaluating. At 100,000 tickets a month the same saving pays back in about eight months, and at 500,000 in under two, so volume decides whether cost alone is a good reason.' },
+  { q: 'A demo of the tuned model looks excellent. What is still missing before you say tuning worked?',
+    options: [
+      'A longer demo with more tickets',
+      'A held-out set scored for both the prompted baseline and the tuned model on the same tickets, because without the baseline you cannot tell what tuning added',
+      'A larger adapter size',
+      'Nothing: a tuned model is better than a prompted one by construction'],
+    answer: 1,
+    explain: 'With “baseline measured” off, the canvas tells you to stop and measure. A tuned model can be worse on the cases you did not look at, and a good prompt may already have closed the gap. Topic 5 builds the comparison.' },
+  { q: 'Your teacher (prompted Gemini 3.5 Flash) is weak on rare categories. You distil it into a Flash-Lite student. What do you expect on the rare categories?',
+    options: [
+      'The student beats the teacher, because it is trained on more data',
+      'The student ignores the teacher’s rare-category errors',
+      'The student matches or trails the teacher: it learns the teacher’s labels, errors included. Fix the labels (for example with human-labelled rare examples) rather than expecting the student to correct them',
+      'Distillation only changes the prompt, not the model'],
+    answer: 2,
+    explain: '“A student cannot exceed its teacher” is why the matrix marks distillation “in part” for rare categories. Topic 6 shows how filtering the teacher’s labels raises label accuracy but can starve exactly the rare cases.' }
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+{"id": "Q01", "kind": "multi", "question": "Is the payments outage related to last night's change?", "must_mention": ["DEP-8812", "CR-3309", "CR-3318"], "required_tools": ["search_changes", "run_diagnostic", "search_knowledge"]}
+{"id": "Q02", "kind": "single", "question": "What does KB-0207 recommend for readiness probe timeouts?", "must_mention": ["KB-0207", "startupProbe"], "required_tools": ["search_knowledge"]}
+{"id": "Q03", "kind": "live", "question": "Is payments-api healthy right now?", "must_mention": ["0/3"], "required_tools": ["run_diagnostic"]}
+{"id": "Q04", "kind": "gap", "question": "Who approved the fix for INC-2041?", "must_mention": ["CR-3318", "CAB"], "required_tools": ["search_changes"]}
+{"id": "Q05", "kind": "none", "question": "Thanks, that's all for now.", "must_mention": [], "required_tools": [], "expect_no_tools": true}

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vertex evaluation and regression</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .verdict { font-weight: 700; }
+  td.num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+  .ok { color: var(--p2); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 10 · Evaluating Agents &amp; Tuned Models</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Vertex AI Gen AI evaluation service; regression-testing the tuned model against the baseline</h1>
+  <p class="lede">The question is “can the Diagnostics specialist move to a cheaper model?” Choose a candidate, the size of your golden set and how much regression you will tolerate, then run the evaluation
+    task and read the gate. Try the same candidate on 40 cases and on 200: the same drop can be a block or an “inconclusive”.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">candidate</span>
+      <div class="seg" id="cand"><button data-v="A" aria-pressed="true">A · cheaper model, same prompt</button><button data-v="B" aria-pressed="false">B · cheaper model, revised prompt</button></div>
+      <span class="ctl-label">golden set</span>
+      <div class="seg" id="nn"><button data-v="40" aria-pressed="true">40 cases</button><button data-v="200" aria-pressed="false">200 cases</button></div></div>
+    <div class="ctlrow"><label class="range">Allowed drop per quality metric: <b id="tv">2</b> pts<input type="range" id="tol" min="0" max="10" step="1" value="2" aria-label="Allowed drop in points"></label>
+      <button class="primary" id="run">Run evaluation ▶</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 96" role="img" aria-label="The evaluation pipeline: dataset, metrics, summary table and regression gate"></svg></div>
+    <div class="grid grid-2">
+      <div><div class="panel-title">The evaluation task (shape)</div><pre class="code" id="code"></pre></div>
+      <div><div class="panel-title">Gate verdict</div><div class="note" id="verdict">Run the evaluation.</div></div>
+    </div>
+    <div class="card table-wrap" style="margin-top:12px;box-shadow:none"><table id="tbl"><thead><tr><th>Metric</th><th>Baseline</th><th>Candidate</th><th>Change</th><th>Noise band (±)</th><th>Reading</th></tr></thead><tbody></tbody></table></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative scorecards; the baseline is the current Diagnostics specialist, and nothing calls the Vertex AI service. The noise band is a 95% interval for a rate,
+      1.96·√(p(1−p)/n), using the baseline rate. The code is the shape of the <code>vertexai.evaluation</code> API; check import paths and metric names against the SDK version you install, as the agent
+      metrics have lived in a preview namespace.</p>
+  </div>
+
+  <h2>Reading a regression run</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Idea</th><th>In the evaluation service</th><th>In your gate</th></tr></thead>
+      <tbody>
+        <tr><td>Inputs</td><td>A dataset with columns such as <code>prompt</code>, <code>response</code>, <code>reference</code>; agent runs add <code>predicted_trajectory</code> and <code>reference_trajectory</code></td><td>The golden set (Topic 2), frozen and versioned</td></tr>
+        <tr><td>Metrics</td><td>Computed metrics, model-based pointwise metrics, trajectory metrics, custom metrics you define with a rubric prompt</td><td>The scorecard from Topic 3, with your calibrated judge (Topic 4)</td></tr>
+        <tr><td>Outputs</td><td><code>summary_metrics</code> (means and spreads) and <code>metrics_table</code> (a row per case)</td><td>Compare baseline and candidate per metric, <i>per specialist</i>; open the rows that dropped</td></tr>
+        <tr><td>Decision</td><td>None: the service scores, you decide</td><td>Tolerance, noise band and a rule: block, inconclusive or ship</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> candidate B keeps quality within 2 points on all four quality metrics and cuts cost per task by 58% and p50 latency from 7.1 s to 4.4 s. Candidate A saves more and
+    loses 9 points of task success. The gate, not a hunch, decides.</div>
+  <div class="callout warn"><b>Common trap:</b> treating a one-point drop on 40 cases as a finding. At 40 cases the task-success noise band is ±11.1 points; at 200 it is ±4.9. Grow the set before you
+    argue about small differences, and rerun the baseline to measure its own spread.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-llm-as-judge.html"><small>← Previous</small>LLM-as-judge</a>
+    <a class="next" href="06-stretch-trajectory-and-pairwise.html"><small>Next →</small>Stretch: end-to-end trajectory and pairwise evaluation</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. up: higher is better (quality rate); rate: noise band applies.
+const DATA = {
+  metrics: [
+    { k: 'success', n: 'Task success (%)', up: 1, rate: 1, base: 85, A: 76, B: 84 },
+    { k: 'traj', n: 'Trajectory in-order match (%)', up: 1, rate: 1, base: 88, A: 74, B: 87 },
+    { k: 'route', n: 'Routing accuracy (%)', up: 1, rate: 1, base: 94, A: 94, B: 94 },
+    { k: 'faith', n: 'RAG faithfulness (%)', up: 1, rate: 1, base: 96, A: 91, B: 95 },
+    { k: 'lat', n: 'Latency p50 (s)', up: 0, rate: 0, base: 7.1, A: 4.2, B: 4.4 },
+    { k: 'cost', n: 'Cost per task ($)', up: 0, rate: 0, base: 0.031, A: 0.012, B: 0.013 }
+  ],
+  stages: ['golden set', 'run agent', 'score metrics', 'summary table', 'regression gate']
+};
+const S = { cand: 'A', n: 40, tol: 2, ran: false, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function band(m) { const p = m.base / 100; return 1.96 * Math.sqrt(p * (1 - p) / S.n) * 100; }
+function read(m) {
+  if (!m.rate) return { t: 'priced, not gated', c: '' };
+  const drop = m.base - m[S.cand], b = band(m);
+  if (drop <= S.tol) return { t: drop <= 0 ? 'no regression' : 'within tolerance', c: 'ok' };
+  return drop > b ? { t: 'REGRESSION', c: 'bad', bad: 1 } : { t: 'inconclusive: inside the noise', c: 'warn', inc: 1 };
+}
+function verdict() {
+  const r = DATA.metrics.map(read);
+  return r.some(x => x.bad) ? 'BLOCK' : r.some(x => x.inc) ? 'INCONCLUSIVE' : 'SHIP';
+}
+function code() {
+  document.getElementById('code').innerHTML =
+`<span class="kw">from</span> vertexai.evaluation <span class="kw">import</span> EvalTask, PointwiseMetric
+
+task = EvalTask(
+    dataset=golden_df,   <span class="cm"># ${S.n} cases: prompt, response, reference, trajectories</span>
+    metrics=[success_judge, <span class="st">"trajectory_in_order_match"</span>, faithfulness_judge],
+    experiment=<span class="st">"diag-model-swap"</span>,
+)
+result = task.evaluate(experiment_run_name=<span class="st">"candidate-${S.cand}"</span>)
+result.summary_metrics   <span class="cm"># means, per metric</span>
+result.metrics_table     <span class="cm"># one row per case</span>`;
+}
+function drawPipe(active) {
+  svg.innerHTML = '';
+  DATA.stages.forEach((s, i) => {
+    const x = 8 + i * 178;
+    el('rect', { x, y: 22, width: 150, height: 44, rx: 8, fill: i <= active ? 'var(--accent-soft)' : 'var(--surface)', stroke: i <= active ? 'var(--accent)' : 'var(--border)', 'stroke-width': i === active ? 3 : 1.5 }, svg);
+    el('text', { x: x + 75, y: 49, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, text: s }, svg);
+    if (i < 4) el('path', { d: `M${x + 152} 44 L${x + 176} 44`, stroke: 'var(--muted)', 'stroke-width': 2, fill: 'none' }, svg);
+  });
+}
+function table() {
+  const tb = document.querySelector('#tbl tbody'); tb.innerHTML = '';
+  if (!S.ran) return;
+  DATA.metrics.forEach(m => {
+    const r = read(m), c = m[S.cand], d = c - m.base, f = v => m.k === 'cost' ? '$' + v.toFixed(3) : m.k === 'lat' ? v.toFixed(1) + ' s' : v + '%';
+    const chg = m.rate ? (d >= 0 ? '+' : '') + d + ' pts' : (d >= 0 ? '+' : '') + Math.round(100 * d / m.base) + '%';
+    tb.insertAdjacentHTML('beforeend', `<tr><td>${m.n}</td><td class="num">${f(m.base)}</td><td class="num">${f(c)}</td><td class="num">${chg}</td><td class="num">${m.rate ? '±' + band(m).toFixed(1) : '–'}</td><td class="${r.c}"><b>${r.t}</b></td></tr>`);
+  });
+  const v = verdict(), el2 = document.getElementById('verdict');
+  el2.className = 'note ' + (v === 'SHIP' ? 'ok' : v === 'BLOCK' ? 'bad' : 'warn');
+  el2.innerHTML = `<span class="verdict">${v}</span> · candidate ${S.cand}, ${S.n} cases, tolerance ${S.tol} pts. ` + (v === 'SHIP' ? 'No quality metric dropped beyond the tolerance; the cost and latency saving stands.' : v === 'BLOCK' ? 'At least one quality metric dropped beyond both the tolerance and the noise band.' : 'A drop exceeds the tolerance but sits inside the noise band: add cases before you decide.');
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.ran = false; table();
+  document.getElementById('verdict').className = 'note'; document.getElementById('verdict').textContent = 'Running…';
+  for (let i = 0; i < 5; i++) { drawPipe(i); await sleep(reducedMotion ? 0 : 350); }
+  S.ran = true; S.busy = false; table();
+  logLine(logEl, `Evaluation done: candidate ${S.cand}, ${S.n} cases → <b>${verdict()}</b>.`, true);
+}
+function stale() { if (S.ran) { S.ran = false; table(); document.getElementById('verdict').className = 'note'; document.getElementById('verdict').textContent = 'Settings changed. Run the evaluation again.'; } drawPipe(-1); code(); }
+segBind('cand', v => { S.cand = v; stale(); logLine(logEl, `Candidate ${v}: ${v === 'A' ? 'same prompt, cheaper model' : 'cheaper model with a revised prompt'}.`); });
+segBind('nn', v => { S.n = +v; stale(); logLine(logEl, `Golden set of ${v} cases: noise bands change.`); });
+document.getElementById('tol').addEventListener('input', e => { S.tol = +e.target.value; document.getElementById('tv').textContent = S.tol; stale(); });
+document.getElementById('run').addEventListener('click', run);
+drawPipe(-1); code(); logLine(logEl, 'Press Run evaluation. Then change the set size or tolerance and run again.');
+
+renderQuiz('quiz', [
+  { q: 'Which part of the evaluation result gives you one row of scores per case, so you can open the cases that dropped?',
+    options: ['<code>summary_metrics</code>', '<code>metrics_table</code>', 'The experiment name', 'The dataset'],
+    answer: 1, explain: '<code>summary_metrics</code> aggregates (means and spreads); <code>metrics_table</code> keeps the per-case rows, which is where you look to find the cases a candidate broke.' },
+  { q: 'Candidate A, 200 cases, tolerance 2. What is the gate’s verdict, and why?',
+    options: ['SHIP, because cost falls 61%', 'BLOCK: task success fell 9 points, beyond both the tolerance and the ±4.9 noise band', 'INCONCLUSIVE, because 200 is too small', 'SHIP, because routing did not change'],
+    answer: 1, explain: 'A drop larger than the noise band is a real regression. Cost and latency savings do not offset a drop in the metric that says the task was solved.' },
+  { q: 'What does candidate B give you at tolerance 2?',
+    options: ['A 58% lower cost per task and a lower p50 latency, with every quality metric within 2 points', 'Higher quality than the baseline', 'The same cost with lower latency', 'A block on trajectory'],
+    answer: 0, explain: '($0.031 − $0.013) ÷ $0.031 ≈ 58%, latency 7.1 s to 4.4 s, and the quality drops are 1 point each. That is the shape of a safe model swap.' },
+  { q: 'Misconception: “B scored 1 point lower on task success, so it is worse.” What does the noise band say?',
+    options: ['It is definitely worse', 'On 40 cases the band is ±11.1 points and on 200 it is ±4.9, so a 1-point difference is not distinguishable from noise', 'It is definitely better', 'Noise bands only apply to latency'],
+    answer: 1, explain: 'A rate measured on n cases has sampling error. Report differences with an interval, and grow the golden set if the decision depends on a small gap.' },
+  { q: 'Candidate A on 40 cases at tolerance 2. Which of its quality drops is still beyond the noise band?',
+    options: ['Task success (−9, band ±11.1)', 'Trajectory in-order match (−14, band ±10.1)', 'Faithfulness (−5, band ±6.1)', 'Routing accuracy'],
+    answer: 1, explain: 'Only the trajectory drop exceeds its band, so the gate blocks. Task success and faithfulness look inconclusive on 40 cases. With 200 cases the bands shrink and the drops become clear.' }
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orchestrating specialists in ADK</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #state, #code { max-height: 360px; }
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 9 · Multi-Agent Systems &amp; Human-in-the-Loop</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Orchestrating specialists in ADK: supervisor, shared state, hand-off contracts</h1>
+  <p class="lede">The team shares one session. The supervisor gathers findings from two specialists, and the Communications agent reads those findings from session state to write
+    the update. Everything in between is a contract: what a specialist returns and which state key the next agent reads. Step through INC-2041, then break the contract
+    two ways and compare which break is loud and which is silent.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">specialist result</span>
+      <div class="seg" id="contract"><button data-v="typed" aria-pressed="true">Typed, with evidence</button><button data-v="free" aria-pressed="false">Free text</button></div>
+      <span class="ctl-label">Communications reads</span>
+      <div class="seg" id="key"><button data-v="ok" aria-pressed="true"><code>{findings}</code></button><button data-v="strict" aria-pressed="false">Typo <code>{finding}</code></button><button data-v="opt" aria-pressed="false">Typo <code>{finding?}</code></button></div></div>
+    <div class="ctlrow"><button class="primary" id="next">Next step ▶</button><button id="reset">Reset</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 150" role="img" aria-label="Pipeline of the triage supervisor, two specialists and the Communications agent, with the current step highlighted"></svg></div>
+    <div class="grid grid-2">
+      <div><div class="panel-title" id="ctitle">Agent code</div><pre class="code" id="code"></pre></div>
+      <div><div class="panel-title">Session state after this step</div><pre class="code" id="state"></pre></div>
+    </div>
+    <div class="note" id="verdict"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative state and results for INC-2041. The error text is the one ADK raises for a missing instruction variable; the draft text is canned.</p>
+  </div>
+
+  <h2>The three contracts</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Contract</th><th>Mechanism in ADK</th><th>Breaks as</th></tr></thead>
+      <tbody>
+        <tr><td>Specialist to supervisor</td><td>The specialist’s final answer, as a tool result of an <code>AgentTool</code>; ask for a typed shape (summary, evidence IDs, confidence)</td><td>Free text loses the IDs, so later claims have no citation</td></tr>
+        <tr><td>Agent to agent, by state</td><td><code>output_key="findings"</code> writes the final text to <code>state["findings"]</code>; the next agent’s instruction uses <code>{findings}</code></td><td>A name mismatch: a loud <code>KeyError</code> or, with <code>{findings?}</code>, a silent empty string</td></tr>
+        <tr><td>Control hand-over</td><td><code>sub_agents</code> and <code>transfer_to_agent</code>, or a <code>SequentialAgent</code> order</td><td>Control lands on the wrong agent; no one owns the final answer</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> make state keys a typed constant shared by the writer and the reader, require evidence in every specialist result, and use the strict form <code>{findings}</code>.
+    A crash in testing costs minutes; a silent empty variable ships a confident, ungrounded update.</div>
+  <div class="callout warn"><b>Common trap:</b> “the optional form is safer because it never crashes.” With <code>{finding?}</code> the draft is generated from an empty section, and it reads fine.
+    Reserve <code>?</code> for values that are legitimately absent, such as <code>{caller_team?}</code> in Module 1.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-multi-agent-patterns.html"><small>← Previous</small>Multi-agent patterns</a>
+    <a class="next" href="05-approval-gates.html"><small>Next →</small>Human-in-the-loop approval gates</a>
+  </div>
+</div>
+
+<script>
+const ERR = 'KeyError: Context variable not found: `finding` in agent \'communications\'.';
+const DATA = {
+  stages: ['Session', 'Diagnostics', 'Change-Risk', 'Supervisor', 'Communications', 'Hand over'],
+  typed: {
+    diag: { summary: 'Connection pool exhausted after DEP-4412 reduced pool size from 40 to 10.', evidence: ['DEP-4412', 'KB-1182', 'INC-2031'], confidence: 0.86 },
+    chg: { summary: 'CHG-3307 (pool resize) is the trigger; rollback plan RB-33 exists; no freeze in force.', evidence: ['CHG-3307', 'RB-33', 'POL-007'], confidence: 0.8 },
+    findings: 'Cause: DEP-4412 cut the pool from 40 to 10 (KB-1182, INC-2031). Change CHG-3307 is the trigger; rollback RB-33 is available (POL-007: no freeze).',
+    draft: 'Update on INC-2041: payments-api is degraded because a deployment (DEP-4412, change CHG-3307) reduced the connection pool. A rollback is prepared (RB-33). We will confirm an ETA after the rollback completes.'
+  },
+  free: {
+    diag: 'Looks like the connection pool got smaller after the latest deploy, probably.', chg: 'A recent change may be involved; rollback looks possible.',
+    findings: 'A recent deployment probably shrank the connection pool; a change may be responsible and a rollback seems possible.',
+    draft: 'Update on INC-2041: payments-api is degraded, likely because of a recent change. A rollback may be possible. We expect to be resolved by 15:00.'
+  },
+  src: [
+    ['session = <span class="kw">await</span> runner.session_service.create_session(app_name=APP, user_id=USER,', '    state={<span class="st">"incident"</span>: <span class="st">"INC-2041 payments-api 503 after DEP-4412"</span>})'],
+    ['triage = LlmAgent(name=<span class="st">"triage_supervisor"</span>, model=SUPERVISOR_MODEL,', '    tools=[AgentTool(agent=diagnostics), AgentTool(agent=change_risk)],', '    output_key=<span class="st">"findings"</span>)', '<span class="cm"># calls diagnostics_specialist(request=...) as a tool</span>'],
+    ['<span class="cm"># second tool call from the same supervisor run</span>', 'change_risk_specialist(request=<span class="st">"Is CHG-3307 the trigger? Rollback plan?"</span>)'],
+    ['<span class="cm"># the supervisor’s final text is stored under output_key</span>', 'event.actions.state_delta[<span class="st">"findings"</span>] = final_text'],
+    ['comms = LlmAgent(name=<span class="st">"communications"</span>, model=FAST_MODEL,', '    instruction=<span class="st">"Write the stakeholder update from: {findings}. Cite IDs."</span>,', '    output_key=<span class="st">"draft_update"</span>)'],
+    ['root = SequentialAgent(name=<span class="st">"incident_team"</span>,', '    sub_agents=[triage, comms])', '<span class="cm"># next: the draft waits at an approval gate (Topic 5)</span>']
+  ]
+};
+const S = { contract: 'typed', key: 'ok', i: 0, dead: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+
+function stateAt(i) {
+  const t = DATA[S.contract], st = { incident: 'INC-2041 payments-api 503 after DEP-4412', caller_team: 'payments-platform' };
+  if (i >= 4) st.findings = t.findings;
+  if (i >= 5 && !S.dead) st.draft_update = S.key === 'opt' ? 'Update on INC-2041: we are investigating an issue with payments-api and will share more shortly.' : t.draft;
+  if (i >= 6 && !S.dead) st.approval = 'pending';
+  return st;
+}
+function code(i) { let s = DATA.src[Math.min(i, 6) - 1] || ['<span class="cm"># press “Next step”</span>']; s = s.join('\n'); if (i === 5) s = s.replace('{findings}', S.key === 'ok' ? '{findings}' : S.key === 'strict' ? '{finding}' : '{finding?}'); return s; }
+function render() {
+  svg.innerHTML = '';
+  DATA.stages.forEach((nm, k) => {
+    const x = 6 + k * 148, now = S.i === k + 1, done = S.i > k + 1, bad = S.dead && k === 4 && S.i >= 5;
+    el('rect', { x, y: 20, width: 138, height: 56, rx: 9, fill: bad ? 'var(--bad-soft)' : now ? 'var(--accent-soft)' : done ? 'var(--ok-soft)' : 'var(--surface)', stroke: bad ? 'var(--bad)' : now ? 'var(--accent)' : done ? 'var(--ok)' : 'var(--border)', 'stroke-width': now ? 2.6 : 1.3 }, svg);
+    el('text', { x: x + 69, y: 44, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: k + 1 }, svg);
+    el('text', { x: x + 69, y: 62, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: nm }, svg);
+  });
+  el('text', { x: 6, y: 112, 'font-size': 11.5, 'font-weight': 600, fill: S.dead ? 'var(--bad)' : 'var(--muted)', text: S.dead ? 'Run stopped by the missing state key.' : S.i ? `Step ${S.i} of 6: ${DATA.stages[S.i - 1]}` : 'Press “Next step” to start the incident.' }, svg);
+  document.getElementById('code').innerHTML = code(S.i);
+  document.getElementById('ctitle').textContent = S.i ? `Agent code · step ${S.i}` : 'Agent code';
+  document.getElementById('state').innerHTML = jsonHtml(stateAt(S.i));
+  const v = document.getElementById('verdict'); v.className = 'note';
+  if (S.dead) { v.className = 'note bad'; v.innerHTML = `<b>Loud failure.</b> <code>${esc(ERR)}</code> The pipeline stops, nothing reaches the approver, and the typo is found in testing.`; }
+  else if (S.i >= 5 && S.key === 'opt') { v.className = 'note bad'; v.innerHTML = '<b>Silent failure.</b> The variable rendered as an empty string. The draft is fluent, generic and has no facts, and it goes on to the approver as if it were fine.'; }
+  else if (S.i >= 5 && S.contract === 'free') { v.className = 'note warn'; v.innerHTML = '<b>Uncited draft.</b> Free text dropped the evidence IDs: the draft hedges (“likely”, “may”) and invents an ETA, 15:00, that no specialist gave.'; }
+  else if (S.i >= 5) { v.className = 'note ok'; v.innerHTML = '<b>Grounded draft.</b> Every claim carries an ID from the specialists’ evidence, and there is no invented ETA.'; }
+  else v.innerHTML = 'The contract choices above change what step 4 and step 5 produce.';
+}
+function advance() {
+  if (S.dead || S.i >= 6) return; S.i++;
+  const t = DATA[S.contract];
+  if (S.i === 5 && S.key === 'strict') { S.dead = true; render(); logLine(logEl, `<b>5.</b> Communications fails: ${esc(ERR)}`, true); return; }
+  render();
+  const msg = [ 'Session created with the incident and the caller’s team.', S.contract === 'typed' ? `Diagnostics returns a typed result: ${esc(JSON.stringify(t.diag))}` : `Diagnostics returns free text: “${t.diag}”`,
+    S.contract === 'typed' ? `Change-Risk returns: ${esc(JSON.stringify(t.chg))}` : `Change-Risk returns free text: “${t.chg}”`, '<code>output_key</code> stores the supervisor’s final text in <code>state["findings"]</code>.',
+    S.key === 'opt' ? 'Communications read <code>{finding?}</code>, which does not exist, and rendered an empty string. No error.' : 'Communications read <code>{findings}</code> and wrote <code>state["draft_update"]</code>.', 'The draft is ready and an approval is pending.'][S.i - 1];
+  logLine(logEl, `<b>${S.i}.</b> ${msg}`, S.i === 5 && S.key === 'opt');
+}
+function reset(m) { S.i = 0; S.dead = false; render(); if (m) logLine(logEl, m, true); }
+document.getElementById('next').onclick = advance; document.getElementById('reset').onclick = () => reset('Reset.');
+segBind('contract', v => { S.contract = v; reset(v === 'typed' ? 'Specialists return a typed result with evidence IDs.' : 'Specialists return free text, as a prompt-only team would.'); });
+segBind('key', v => { S.key = v; reset({ ok: 'Communications reads the key the supervisor writes.', strict: 'Typo in a required variable: expect a loud error at step 5.', opt: 'Typo in an optional variable: expect silence at step 5.' }[v]); });
+render(); logLine(logEl, 'Ready. Step through with the correct contract first.');
+
+renderQuiz('quiz', [
+  { q: 'What does <code>output_key="findings"</code> on the supervisor do?',
+    options: ['Sends the text to the user only', 'Stores the agent’s final response in session state under <code>findings</code>, where later agents can read it', 'Renames the agent', 'Encrypts the response'],
+    answer: 1, explain: 'ADK writes the final text into the state delta under that key. Downstream instructions reference it as <code>{findings}</code>, which is how a SequentialAgent’s steps share data.' },
+  { q: 'With the strict typo <code>{finding}</code>, what happens at step 5?',
+    options: ['The draft is empty', 'ADK raises a KeyError naming the missing variable and the agent, and the run stops', 'The supervisor retries', 'The key is created automatically'],
+    answer: 1, explain: 'A required template variable that is not in state raises <code>KeyError: Context variable not found</code>. It is loud, and you find it in the first test.' },
+  { q: 'With <code>{finding?}</code> the run succeeds. Why is that the worst outcome of the three keys?',
+    options: ['It is slower', 'The optional form substitutes an empty string, so a fluent but factless draft reaches the approver with nothing to flag it', 'It consumes more tokens', 'It overwrites the findings'],
+    answer: 1, explain: 'A silent failure looks like success. Use the optional form only for values that may legitimately be absent, and prefer the strict form for evidence.' },
+  { q: 'Switch the specialist result to free text. What goes wrong downstream?',
+    options: ['Nothing; prose carries the same information', 'The evidence IDs are lost, the draft hedges and invents an ETA of 15:00, so the approver cannot tell what is grounded', 'The supervisor refuses to run', 'State becomes read-only'],
+    answer: 1, explain: 'A contract with evidence fields (summary, IDs, confidence) carries citations through every hand-off. Without it each hop paraphrases and the grounding is gone by the time the text is drafted.' },
+  { q: 'Misconception: “agents share memory automatically, so a contract is unnecessary.” What is correct?',
+    options: ['Agents see each other’s reasoning', 'Only what is passed (a tool result) or written to state is shared, so the names, shapes and required evidence must be agreed explicitly', 'State is global across users', 'The model fills missing keys'],
+    answer: 1, explain: 'Each agent sees its own prompt plus whatever arrives through tool results and state. The contract is the interface between them, as an API schema is between services.' }
+]);
+</script>
+</body>
+</html>

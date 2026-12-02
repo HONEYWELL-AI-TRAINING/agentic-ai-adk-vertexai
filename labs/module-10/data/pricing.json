@@ -1,0 +1,5 @@
+{
+  "_note": "ILLUSTRATIVE prices in USD per million tokens, for the offline simulator only. For a real run set PRICE_INPUT_PER_MTOK and PRICE_OUTPUT_PER_MTOK (and the *_CANDIDATE variants) from the Vertex AI pricing page.",
+  "baseline":  {"in": 1.25, "out": 10.0},
+  "candidate": {"in": 0.10, "out": 0.40}
+}

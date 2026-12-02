@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transports: stdio vs streamable HTTP</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 5 · MCP Foundations &amp; Integration</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Transports: stdio vs streamable HTTP; local vs remote servers</h1>
+  <p class="lede">The same JSON-RPC messages can travel two ways. Over stdio, the host spawns the server as a child process and
+    owns its lifetime. Over streamable HTTP, the server is a shared service that many hosts call. Since July 2026 that service can
+    be stateless. Run the sequence on each transport and protocol version, and click an arrow to read the exact message. Then
+    break it: drop a header, call from a web page, hit the wrong replica, or print to stdout.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">transport</span>
+        <div class="seg" role="group" aria-label="Transport" id="trSeg">
+          <button data-v="stdio" aria-pressed="true">stdio (local)</button><button data-v="http">streamable HTTP (remote)</button></div>
+        <span class="ctl-label">protocol</span>
+        <div class="seg" role="group" aria-label="Protocol version" id="verSeg">
+          <button data-v="modern" aria-pressed="true">2026-07-28</button><button data-v="legacy">2025-11-25</button></div></div>
+      <div class="ctlrow">
+        <button class="primary" id="runBtn">Connect, list, call ▶</button>
+        <span class="ctl-label">break it</span>
+        <span id="faults"></span>
+        <button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 340" role="img" aria-label="Sequence diagram of MCP messages between a host's client and a server"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="panel-title" id="wireTitle" style="margin-top:10px">Wire</div><pre class="code" id="wire"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Bodies, status codes and error messages were captured from a local mock CI server
+      on the MCP Python SDK 2.3.0 (dual-era), with SDK 2.3.0 and 1.30.0 clients and curl. That includes the 400 with
+      <code>-32020</code>, the 403, the 405, the <code>mcp-session-id</code> on a legacy <code>initialize</code>, and the stray stdout line.
+      The 404 on an unknown session follows the 2025-11-25 spec. Hostnames and the token are illustrative.</p>
+  </div>
+
+  <h2>Local or remote?</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Aspect</th><th>stdio, local</th><th>Streamable HTTP, remote</th></tr></thead>
+      <tbody>
+        <tr><td>Who runs it</td><td>Each host spawns its own process (for example <code>docker run -i --rm … ghcr.io/github/github-mcp-server</code>)</td><td>An operator runs one service for every host</td></tr>
+        <tr><td>Lifetime</td><td>Lives and dies with the host session</td><td>Independent of any host</td></tr>
+        <tr><td>Credentials</td><td>The user’s, passed in the environment</td><td>Per request: <code>Authorization</code> header, OAuth for remote servers</td></tr>
+        <tr><td>Privileges</td><td>Everything the user can do on that machine</td><td>Whatever the service account and the token allow</td></tr>
+        <tr><td>Framing</td><td>Newline-delimited JSON-RPC; stdout only for MCP messages, logs to stderr</td><td>One endpoint; POST carries every request; JSON or an SSE stream back</td></tr>
+        <tr><td>State (2026-07-28)</td><td>None needed</td><td>None: no session ID, so any replica can answer</td></tr>
+        <tr><td>State (2025-11-25)</td><td>The pipe is the session</td><td><code>Mcp-Session-Id</code> from <code>initialize</code>; route every request to the replica that holds it</td></tr>
+        <tr><td>Good for</td><td>Developer tools, file and repo access on one laptop, trying a server out</td><td>Shared enterprise systems, central audit, the Service Desk Agent in production</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> pick the transport by who should run the server and whose credentials it should
+    hold, not by speed. The Service Desk Agent in production calls remote servers. A developer trying a server in VS Code runs it
+    locally over stdio. The new headers (<code>Mcp-Method</code>, <code>Mcp-Name</code>) let a gateway route, rate-limit and allow-list by tool
+    without parsing the body.</div>
+  <div class="callout warn"><b>Common trap:</b> treating a local server as safe because it is local. A stdio server runs with your
+    user account, your files and the token you put in its environment. A local HTTP server that binds to <code>0.0.0.0</code>, or skips
+    the <code>Origin</code> check, can be driven by any web page you visit. Bind to <code>127.0.0.1</code> and keep the SDK’s transport security on.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-mcp-architecture.html"><small>← Previous</small>MCP architecture: hosts, clients, servers; tools, resources and prompts</a>
+    <a class="next" href="04-consuming-mcp.html"><small>Next →</small>Consuming MCP from VS Code, Gemini CLI and ADK</a>
+  </div>
+</div>
+
+<script>
+// Canned messages, captured offline from a mock CI server (MCP Python SDK 2.3.0) and trimmed. Illustrative host names and token.
+const META = '"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"service-desk","version":"0.5.0"},"io.modelcontextprotocol/clientCapabilities":{}}';
+const BODY = {
+  discover: `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{${META}}}`,
+  discoverR: '{"jsonrpc":"2.0","id":1,"result":{"cacheScope":"private","capabilities":{"tools":{"listChanged":true}},"resultType":"complete","supportedVersions":["2026-07-28"],"ttlMs":0}}',
+  list: `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{${META}}}`,
+  listR: '{"jsonrpc":"2.0","id":2,"result":{"cacheScope":"private","resultType":"complete","tools":[{"name":"actions_list",…},{"name":"actions_get",…},{"name":"get_job_logs",…}],"ttlMs":0}}',
+  call: `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_job_logs","arguments":{"owner":"eoc-demo","repo":"payments-api","run_id":912204,"failed_only":true},${META}}}`,
+  callR: '{"jsonrpc":"2.0","id":3,"result":{"content":[{"text":"readiness probe failed: GET /ready timed out after 30s\\n##[error]Process completed with exit code 1.","type":"text"}],"isError":false,"resultType":"complete"}}',
+  init: '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"google-adk","version":"2.15.1"}}}',
+  initR: '{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"tools":{"listChanged":false}},"protocolVersion":"2025-11-25","serverInfo":{"name":"ci-mock","version":"0.1.0"}}}',
+  inited: '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+  listL: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+  listLR: '{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"actions_list",…},{"name":"actions_get",…},{"name":"get_job_logs",…}]}}',
+  callL: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_job_logs","arguments":{"owner":"eoc-demo","repo":"payments-api","run_id":912204,"failed_only":true}}}',
+  callLR: '{"jsonrpc":"2.0","id":2,"result":{"content":[{"text":"readiness probe failed: GET /ready timed out after 30s …","type":"text"}],"isError":false}}'
+};
+const URL_ = 'POST /mcp HTTP/1.1\nHost: ci-mcp.ops.example\nContent-Type: application/json\nAccept: application/json, text/event-stream\nAuthorization: Bearer ghp_…';
+const SID = '418ae5d7e18046c6ace730fc691b1171';
+const req = (h, body) => `${URL_}\n${h}\n\n${body}`;
+const S = { tr: 'stdio', ver: 'modern', fault: null, rows: [], sel: -1, busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const FAULTS = {
+  stdio: [['print', 'print() to stdout'], ['close', 'Close the host']],
+  http: { modern: [['nomethod', 'Omit Mcp-Method'], ['origin', 'Call from a web page'], ['get', 'GET the endpoint']],
+          legacy: [['replica', 'Load balancer, no stickiness'], ['origin', 'Call from a web page']] }
+};
+function seq() {
+  const m = S.ver === 'modern', f = S.fault, R = [];
+  const add = (dir, label, msg, st, rep) => R.push({ dir, label, msg, st: st || 'ok', rep });
+  if (S.tr === 'stdio') {
+    add('spawn', 'spawn: python ci_server.py (stdin/stdout piped)', '$ python ci_server.py\n# the host starts the server as a child process; it inherits the environment, including GITHUB_PERSONAL_ACCESS_TOKEN');
+    if (m) { add('>', 'server/discover · id 1 (optional)', BODY.discover); add('<', 'result: supportedVersions, capabilities', BODY.discoverR); }
+    else { add('>', 'initialize · id 0', BODY.init); add('<', 'result: protocolVersion 2025-11-25', BODY.initR); add('>', 'notifications/initialized (no reply)', BODY.inited); }
+    add('>', 'tools/list', m ? BODY.list : BODY.listL); add('<', 'result: 3 tools', m ? BODY.listR : BODY.listLR);
+    add('>', 'tools/call get_job_logs', m ? BODY.call : BODY.callL);
+    if (f === 'print') add('<', 'stray line on stdout', 'fetching logs for 912204', 'warn');
+    add('<', 'result: the failed job’s log', m ? BODY.callR : BODY.callLR);
+    if (f === 'close') add('x', 'host exits: stdin closes, the server process exits', '# the client closes the pipe; the server sees EOF and exits.\n# Next session: a new process (and a new container with docker run --rm).', 'warn');
+    return R;
+  }
+  if (m) {
+    if (f === 'origin') { add('>', 'POST tools/list from a web page', req('Origin: http://attacker.example\nMCP-Protocol-Version: 2026-07-28\nMcp-Method: tools/list', BODY.list), 'bad', 1); add('<', '403 Forbidden', 'HTTP/1.1 403 Forbidden\n\nInvalid Origin header', 'bad', 1); return R; }
+    if (f === 'get') { add('>', 'GET /mcp (Accept: text/event-stream)', 'GET /mcp HTTP/1.1\nAccept: text/event-stream\nMCP-Protocol-Version: 2026-07-28', 'bad', 2); add('<', '405 Method Not Allowed', 'HTTP/1.1 405 Method Not Allowed\nallow: POST\n\n# 2026-07-28 removed the GET stream; change notifications use subscriptions/listen', 'bad', 2); return R; }
+    add('>', 'POST server/discover (optional)', req('MCP-Protocol-Version: 2026-07-28\nMcp-Method: server/discover', BODY.discover), 'ok', 0);
+    add('<', '200 application/json', 'HTTP/1.1 200 OK\ncontent-type: application/json\n\n' + BODY.discoverR, 'ok', 0);
+    if (f === 'nomethod') { add('>', 'POST tools/list without Mcp-Method', req('MCP-Protocol-Version: 2026-07-28', BODY.list), 'bad', 1); add('<', '400 Bad Request · -32020', 'HTTP/1.1 400 Bad Request\ncontent-type: application/json\n\n{"jsonrpc":"2.0","id":2,"error":{"code":-32020,"message":"mcp-method header does not match the request body\'s method"}}', 'bad', 1); return R; }
+    add('>', 'POST tools/list', req('MCP-Protocol-Version: 2026-07-28\nMcp-Method: tools/list', BODY.list), 'ok', 1);
+    add('<', '200 application/json', 'HTTP/1.1 200 OK\ncontent-type: application/json\n\n' + BODY.listR, 'ok', 1);
+    add('>', 'POST tools/call (Mcp-Name: get_job_logs)', req('MCP-Protocol-Version: 2026-07-28\nMcp-Method: tools/call\nMcp-Name: get_job_logs', BODY.call), 'ok', 2);
+    add('<', '200 application/json', 'HTTP/1.1 200 OK\ncontent-type: application/json\n\n' + BODY.callR, 'ok', 2);
+    return R;
+  }
+  if (f === 'origin') { add('>', 'POST initialize from a web page', req('Origin: http://attacker.example', BODY.init), 'bad', 1); add('<', '403 Forbidden', 'HTTP/1.1 403 Forbidden\n\nInvalid Origin header', 'bad', 1); return R; }
+  add('>', 'POST initialize', req('', BODY.init), 'ok', 1);
+  add('<', '200 text/event-stream + mcp-session-id', `HTTP/1.1 200 OK\ncontent-type: text/event-stream\nmcp-session-id: ${SID}\n\nevent: message\ndata: ${BODY.initR}`, 'ok', 1);
+  add('>', 'POST notifications/initialized → 202', req(`Mcp-Session-Id: ${SID}\nMCP-Protocol-Version: 2025-11-25`, BODY.inited) + '\n\n# reply: HTTP/1.1 202 Accepted (no body)', 'ok', 1);
+  add('>', 'POST tools/list (same session)', req(`Mcp-Session-Id: ${SID}\nMCP-Protocol-Version: 2025-11-25`, BODY.listL), 'ok', 1);
+  add('<', '200 text/event-stream', 'HTTP/1.1 200 OK\ncontent-type: text/event-stream\n\nevent: message\ndata: ' + BODY.listLR, 'ok', 1);
+  if (f === 'replica') {
+    add('>', 'POST tools/call, routed to replica 3', req(`Mcp-Session-Id: ${SID}\nMCP-Protocol-Version: 2025-11-25`, BODY.callL), 'bad', 2);
+    add('<', '404 Not Found: unknown session', 'HTTP/1.1 404 Not Found\n\n# replica 3 never saw this session. The client must start again with initialize (2025-11-25 spec).', 'bad', 2);
+    return R;
+  }
+  add('>', 'POST tools/call (same session)', req(`Mcp-Session-Id: ${SID}\nMCP-Protocol-Version: 2025-11-25`, BODY.callL), 'ok', 1);
+  add('<', '200 text/event-stream', 'HTTP/1.1 200 OK\ncontent-type: text/event-stream\n\nevent: message\ndata: ' + BODY.callLR, 'ok', 1);
+  return R;
+}
+function render(n) {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const http = S.tr === 'http', CX = 150, SX = 690;
+  el('rect', { x: 60, y: 10, width: 180, height: 40, rx: 8, fill: 'var(--surface)', stroke: 'var(--p1)', 'stroke-width': 1.5 }, svg);
+  el('text', { x: CX, y: 28, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: 'Host · MCP client' }, svg);
+  el('text', { x: CX, y: 43, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: S.ver === 'modern' ? 'SDK 2.3.0 client' : 'ADK 2.15.1 McpToolset' }, svg);
+  el('rect', { x: 600, y: 10, width: 180, height: 40, rx: 8, fill: 'var(--surface)', stroke: 'var(--p4)', 'stroke-width': 1.5 }, svg);
+  el('text', { x: SX, y: 28, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: http ? 'Server · shared service' : 'Server · child process' }, svg);
+  el('text', { x: SX, y: 43, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: http ? 'ci-mcp.ops.example/mcp' : 'python ci_server.py' }, svg);
+  el('text', { x: (CX + SX) / 2, y: 30, 'text-anchor': 'middle', 'font-size': 10, class: 'muted', text: http ? 'HTTPS · one endpoint · POST' : 'stdin → · ← stdout · stderr for logs' }, svg);
+  el('line', { x1: CX, y1: 50, x2: CX, y2: 332, stroke: 'var(--border)', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }, svg);
+  el('line', { x1: SX, y1: 50, x2: SX, y2: 332, stroke: 'var(--border)', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }, svg);
+  if (http) [0, 1, 2].forEach(r => {
+    const hit = S.rows.slice(0, n).some(x => x.rep === r), last = n > 0 && S.rows[n - 1].rep === r;
+    el('rect', { x: 800 + r * 30, y: 14, width: 24, height: 32, rx: 5, fill: last ? (S.rows[n - 1].st === 'bad' ? 'var(--bad-soft)' : 'var(--ok-soft)') : hit ? 'var(--accent-soft)' : 'var(--surface-2)', stroke: 'var(--p4)', 'stroke-width': 1.2 }, svg);
+    el('text', { x: 812 + r * 30, y: 35, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 600, text: 'r' + (r + 1) }, svg);
+  });
+  S.rows.slice(0, n).forEach((r, i) => {
+    const y = 72 + i * 31, col = r.st === 'bad' ? 'var(--bad)' : r.st === 'warn' ? 'var(--warn)' : 'var(--muted)';
+    const g = el('g', {}, svg);
+    if (r.dir === 'spawn' || r.dir === 'x') {
+      el('line', { x1: CX, y1: y, x2: SX - 4, y2: y, stroke: col, 'stroke-width': 1.5, 'stroke-dasharray': '2 3', 'marker-end': 'url(#ah)' }, g);
+    } else {
+      const [a, b] = r.dir === '>' ? [CX, SX - 4] : [SX, CX + 4];
+      el('line', { x1: a, y1: y, x2: b, y2: y, stroke: col, 'stroke-width': S.sel === i ? 3 : 1.6, 'marker-end': 'url(#ah)' }, g);
+    }
+    el('rect', { x: 250, y: y - 15, width: 340, height: 13, fill: 'transparent' }, g);
+    el('text', { x: (CX + SX) / 2, y: y - 4, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': S.sel === i ? 700 : 500, fill: r.st === 'ok' ? 'var(--text)' : col, text: r.label + (r.rep !== undefined ? `  → r${r.rep + 1}` : '') }, g);
+    svgButton(g, 'Show message: ' + r.label, () => { S.sel = i; show(n); });
+  });
+}
+function stats(n) {
+  const done = S.rows.slice(0, n), m = S.ver === 'modern';
+  const before = done.findIndex(r => r.label.includes('tools/call'));
+  const pre = (before < 0 ? done : done.slice(0, before)).filter(r => r.dir === '>').length;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${done.length}</b><span>messages so far</span></div>` +
+    `<div class="stat"><b>${pre}</b><span>requests before the first call</span></div>` +
+    `<div class="stat"><b>${S.tr === 'http' ? (m ? 'none' : 'Mcp-Session-Id') : 'the pipe'}</b><span>session state</span></div>` +
+    `<div class="stat"><b>${S.tr === 'stdio' ? '1 per host' : '1 shared'}</b><span>server processes</span></div>`;
+}
+function verdict(n) {
+  const v = document.getElementById('verdict');
+  if (!n) { v.className = 'note'; v.innerHTML = 'Run the sequence, then click any arrow to read its message.'; return; }
+  if (n < S.rows.length) { v.className = 'note'; v.innerHTML = 'Running…'; return; }
+  const F = {
+    print: ['warn', '<b>A stray line reached the client.</b> In our run the SDK 2.3.0 client skipped it and the call still succeeded, but the spec says stdout carries only MCP messages. Send logs to stderr: another client may drop the connection.'],
+    close: ['warn', '<b>The server went with the host.</b> A stdio server is private to one host session. That is fine for a developer’s tools and wrong for a shared system: there is no central audit, and each user runs their own copy.'],
+    nomethod: ['bad', '<b>Rejected before the body was read.</b> On 2026-07-28 every POST carries <code>Mcp-Method</code> (and <code>Mcp-Name</code> for calls). The server checks them against the body, so a gateway can route and allow-list on headers alone.'],
+    origin: ['bad', '<b>403: the Origin check stopped a web page from driving the server.</b> This blocks DNS-rebinding attacks on local HTTP servers. Keep it on, and bind local servers to 127.0.0.1.'],
+    get: ['bad', '<b>405: there is no GET stream in 2026-07-28.</b> Responses come back on the POST, as JSON or SSE. Long-lived change notifications use <code>subscriptions/listen</code>.'],
+    replica: ['bad', '<b>404: the replica did not know the session.</b> Legacy HTTP servers keep session state, so a load balancer must route each <code>Mcp-Session-Id</code> to the same replica, or the client re-initializes. The 2026-07-28 protocol removed sessions to fix exactly this.']
+  };
+  if (S.fault && F[S.fault]) { [v.className, v.innerHTML] = ['note ' + F[S.fault][0], F[S.fault][1]]; return; }
+  v.className = 'note ok';
+  v.innerHTML = S.ver === 'modern' ? `<b>No handshake.</b> Every request carries its version and capabilities in <code>_meta</code>. <code>server/discover</code> is optional${S.tr === 'http' ? ', and each POST may land on any replica (r1, r2, r3)' : ''}.`
+    : `<b>Handshake first.</b> <code>initialize</code>, then <code>notifications/initialized</code>, before any request${S.tr === 'http' ? `; every later POST carries <code>Mcp-Session-Id</code> and must reach replica 2` : ''}. This is what ADK 2.15.1 sends today.`;
+}
+function show(n) {
+  if (n === undefined) n = S.shown || 0; S.shown = n;
+  render(n); stats(n); verdict(n);
+  const r = S.rows[S.sel >= 0 ? S.sel : n - 1];
+  document.getElementById('wireTitle').textContent = r ? `Wire · ${r.label}` : 'Wire';
+  document.getElementById('wire').innerHTML = r ? (r.st === 'bad' ? `<span class="bad">${esc(r.msg)}</span>` : esc(r.msg)) : '<span class="cm"># run the sequence</span>';
+  document.getElementById('runBtn').disabled = S.busy;
+  const list = S.tr === 'stdio' ? FAULTS.stdio : FAULTS.http[S.ver];
+  document.getElementById('faults').innerHTML = list.map(([k, t]) => `<button data-f="${k}" aria-pressed="${S.fault === k}">${t}</button>`).join(' ');
+  document.querySelectorAll('#faults button').forEach(b => b.onclick = () => { if (S.busy) return; S.fault = S.fault === b.dataset.f ? null : b.dataset.f; run(); });
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.rows = seq(); S.sel = -1; show(0);
+  logLine(logEl, `${S.tr === 'stdio' ? 'stdio' : 'streamable HTTP'} · ${S.ver === 'modern' ? '2026-07-28' : '2025-11-25'}${S.fault ? ' · fault: ' + S.fault : ''}`);
+  const CX = 150, SX = 690;
+  for (let i = 0; i < S.rows.length; i++) {
+    const r = S.rows[i], y = 72 + i * 31;
+    const dot = el('circle', { cx: 0, cy: 0, r: 5, fill: r.st === 'bad' ? 'var(--bad)' : 'var(--accent)' }, svg);
+    const [a, b] = r.dir === '<' ? [SX, CX] : [CX, SX];
+    await tween(dot, a, y, b, y, 300); dot.remove();
+    show(i + 1);
+    if (r.st !== 'ok') logLine(logEl, esc(r.label), true);
+  }
+  S.busy = false; show(S.rows.length);
+}
+function reset(msg) { S.rows = []; S.sel = -1; S.fault = null; show(0); if (msg) logLine(logEl, msg); }
+[['trSeg', 'tr'], ['verSeg', 'ver']].forEach(([id, key]) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+  if (S.busy) return; S[key] = b.dataset.v; document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+  reset(`${key === 'tr' ? 'Transport' : 'Protocol'}: ${b.textContent}.`);
+}));
+document.getElementById('runBtn').onclick = () => { S.fault = null; run(); };
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+reset();
+logLine(logEl, 'Run each of the four combinations, then try each “break it” button.');
+
+renderQuiz('quiz', [
+  { q: 'Your VS Code config starts the GitHub MCP server with <code>docker run -i --rm … ghcr.io/github/github-mcp-server</code>. What does that make it?',
+    options: ['A stdio server: the host spawns it as a child process for this session, passes the token in its environment, and stops it when the session ends',
+      'A remote server shared by the team', 'A streamable HTTP server on localhost', 'An A2A agent'],
+    answer: 0,
+    explain: '<code>-i</code> keeps stdin open: the host talks JSON-RPC over the container’s stdin and stdout. Each user runs their own copy with their own token. The remote alternative is <code>https://api.githubcopilot.com/mcp/</code> (Topic 4).' },
+  { q: 'A 2026-07-28 POST arrives without the <code>Mcp-Method</code> header. What happens, and why does the header exist?',
+    options: ['Nothing: headers are optional', 'The server guesses the method from the URL',
+      'The server answers <code>400</code> with JSON-RPC error <code>-32020</code>. The header (with <code>Mcp-Name</code> for calls) lets gateways route, rate-limit and allow-list without parsing the body', 'The server closes the connection silently'],
+    answer: 2,
+    explain: 'The server checks the headers against the body and rejects a mismatch. That makes the headers trustworthy for infrastructure: a gateway can allow <code>Mcp-Name: get_job_logs</code> and block <code>actions_run_trigger</code> before the request reaches the server.' },
+  { q: 'You run a 2025-11-25 HTTP server as three replicas behind a round-robin load balancer. Some calls fail with 404. What do you change?',
+    options: ['Add a fourth replica',
+      'Route by <code>Mcp-Session-Id</code> (sticky sessions), or move to a 2026-07-28 stateless server: legacy sessions live on the replica that handled <code>initialize</code>', 'Switch the clients to stdio', 'Raise the client timeout'],
+    answer: 1,
+    explain: 'In 2025-11-25, <code>initialize</code> creates server-side session state, and a replica that never saw it answers 404. The client then has to start again. 2026-07-28 removed sessions: each request carries its version and capabilities, so any replica can answer.' },
+  { q: 'A teammate says: “Local stdio servers are safe; it’s the remote ones we need to review.” What is wrong with that?',
+    options: ['Nothing: stdio has no network, so nothing can go wrong', 'stdio servers cannot read files', 'Only HTTP servers can have tools',
+      'A stdio server runs with your user account, your files, and every token in its environment. A malicious or compromised package can do anything you can do on that machine'],
+    answer: 3,
+    explain: 'Local means the blast radius is your workstation and your credentials, not that the risk is gone. Review a local server like any dependency you run (Topic 5), and pass it only the token it needs.' },
+  { q: 'A web page you visit sends <code>POST /mcp</code> to your local MCP server with <code>Origin: http://attacker.example</code>. What should happen?',
+    options: ['The call succeeds, because it comes from your browser', 'The server asks you to confirm',
+      'The server rejects it (the SDK answered <code>403 Invalid Origin header</code>). Origin validation and binding to 127.0.0.1 stop DNS-rebinding attacks', 'The browser blocks every localhost request'],
+    answer: 2,
+    explain: 'Browsers will send requests to localhost. The spec requires servers to validate <code>Origin</code>, and local servers should bind to loopback only. The SDK also rejected a forged <code>Host</code> header with 421.' }
+]);
+</script>
+</body>
+</html>

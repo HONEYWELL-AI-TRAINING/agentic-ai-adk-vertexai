@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluating and serving the tuned model</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #replies td { font-size: 13px; }
+  #replies td.hit { background: var(--accent-soft); }
+  #replies .bad { color: var(--bad); } #replies .ok { color: var(--ok); } #replies .warn { color: var(--warn); }
+  #gate td:first-child, #conf li { font-size: 13.5px; }
+  #conf { margin: 0; padding-left: 18px; font-size: 13.5px; }
+  #env { max-height: 260px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 7 · Fine-Tuning LLMs on Vertex AI</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Evaluating the tuned model against the prompted baseline; serving and versioning the tuned endpoint</h1>
+  <p class="lede">A tuned model that looks good in the console is not evidence. Score three arms on the same 200 held-out tickets: prompted Gemini 3.5 Flash-Lite, prompted Gemini 3.5 Flash (the baseline) and the tuned Flash-Lite candidate.
+    Compare accuracy (overall and on the rare categories), format, latency and cost per 1,000 tickets, and read the whiskers: they show how much 20 rare tickets can really tell you.
+    Then promote the candidate behind a setting you can flip back, and publish a new taxonomy to see what a frozen model costs you.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">inspect</span>
+        <div class="seg" role="group" aria-label="Arm to inspect" id="armSeg"><button data-v="plite" aria-pressed="false">Prompted Flash-Lite</button><button data-v="pbase" aria-pressed="false">Prompted Flash (baseline)</button><button data-v="tuned" aria-pressed="true">Tuned Flash-Lite (candidate)</button></div></div>
+      <div class="ctlrow"><span class="ctl-label">serve</span>
+        <div class="seg" role="group" aria-label="Share of traffic on the tuned model" id="shareSeg"><button data-v="0" aria-pressed="true">Tuned share 0%</button><button data-v="10" aria-pressed="false">10% canary</button><button data-v="100" aria-pressed="false">100%</button></div>
+        <button id="v4Btn" aria-pressed="false">Taxonomy v4 published</button><button id="regBtn" aria-pressed="false">Serve in a non-global region (1.5×)</button><button class="danger" id="rollBtn">Roll back</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 310" role="img" aria-label="Five metrics for three arms: accuracy on all 200 tickets and on 20 rare-category tickets with 95% intervals, valid format, p95 latency and cost per 1,000 tickets"></svg></div>
+    <div class="grid grid-2" style="margin-top:10px">
+      <div><div class="panel-title" style="margin-top:0">Gate against the baseline</div><table id="gate"><tbody></tbody></table><div class="note" id="verdict"></div></div>
+      <div><div class="panel-title" style="margin-top:0">Most common wrong answers</div><ul id="conf"></ul></div>
+    </div>
+    <div class="panel-title">Same four tickets, three replies (PL prompted Flash-Lite, PF prompted Flash, TL tuned Flash-Lite)</div>
+    <div class="table-wrap"><table id="replies"><thead><tr><th>Ticket (expected code)</th><th>PL</th><th>PF</th><th>TL</th></tr></thead><tbody></tbody></table></div>
+    <div class="stats" id="stats"></div>
+    <div class="stage" style="margin-top:14px"><svg id="svg2" viewBox="0 0 900 190" role="img" aria-label="The application routes a share of tickets to the tuned endpoint and the rest to the baseline; the gate result and blended accuracy and cost are shown"></svg></div>
+    <div class="note" id="serveNote"></div>
+    <pre class="code" id="env"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: every count below is canned to show the shape of a real comparison; the lab measures the real ones. The 95% intervals are Wilson intervals for a proportion, computed in this page. Prices are the Gemini 3.5 list prices read from the Google Cloud pricing page on 2 December 2026 (global endpoint, per 1M tokens: Flash $1.50 in / $9.00 out, Flash-Lite $0.30 in / $2.50 out), applied to the tokens per ticket in the table. The page says a tuned endpoint costs its base model’s price on global and 1.5 times that in non-global regions; the button switches between the two. On a global endpoint, tuned and prompted Flash-Lite therefore cost the same per token, and the saving over them comes from the shorter prompt and shorter replies. Accuracy means the right code after extracting it from the reply; “valid format” means the reply is exactly one code. PL, PF and TL are the three arms in the order of the buttons.</p>
+  </div>
+
+  <h2>How the three arms are set up</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Arm</th><th>Prompt</th><th>Tokens per ticket (in / out)</th><th>Head · mid · rare correct</th><th>Valid format</th><th>p50 · p95 latency</th></tr></thead>
+      <tbody>
+        <tr><td>Prompted Flash-Lite (Gemini 3.5 Flash-Lite)</td><td>Taxonomy, house rules and examples</td><td>1,960 / 29</td><td>133/140 · 34/40 · 9/20</td><td>186/200</td><td>0.9 s · 1.7 s</td></tr>
+        <tr><td>Prompted Flash (baseline, Gemini 3.5 Flash)</td><td>The same prompt</td><td>1,960 / 19</td><td>135/140 · 36/40 · 13/20</td><td>194/200</td><td>1.8 s · 3.4 s</td></tr>
+        <tr><td>Tuned Flash-Lite (candidate)</td><td>One sentence of system instruction</td><td>195 / 12</td><td>136/140 · 37/40 · 15/20</td><td>200/200</td><td>0.4 s · 0.7 s</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Serving and versioning checklist</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Concern</th><th>What to do</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Same inputs</td><td>Send the system instruction and ticket format you trained with</td><td>The docs: production inputs should match the dataset’s format and instructions. Build both from one function.</td></tr>
+        <tr><td>Thinking setting</td><td>Follow the tuning docs: LOW on Gemini 3.8 Flash, MINIMAL on other Gemini 3 models, a budget of 0 on 2.5 and earlier</td><td>The tuned behaviour was trained without long reasoning; check the current page for your model</td></tr>
+        <tr><td>Controlled generation</td><td>Do not add a response schema to the tuned model. Validate the code in your own code and fall back to the baseline</td><td>The tuning page lists controlled generation on tuned models as a known issue that can reduce quality</td></tr>
+        <tr><td>Region</td><td>Pick it when you tune. Gemini 3 and later: <code>us</code> or <code>eu</code> for tuning; serving also allows <code>global</code></td><td>The tuned model is uploaded to the tuning region. The docs say global serving does not support CMEK or Data Residency Zones</td></tr>
+        <tr><td>Price</td><td>Price the endpoint you will serve from, not only the base model</td><td>The price list says a tuned endpoint costs the base model’s price on global and 1.5 times it in non-global regions (for Gemini 3.1 Flash-Lite, 3.5 Flash and 3.5 Flash-Lite)</td></tr>
+        <tr><td>Versioning</td><td>Put the taxonomy version and dataset date in <code>tuned_model_display_name</code> and <code>labels</code>; keep the model resource (it ends in <code>@1</code>)</td><td>Six months on, “which data made this endpoint” must have an answer</td></tr>
+        <tr><td>Rollout and rollback</td><td>Route a share of traffic by a setting, start at 10%, and keep the baseline deployed</td><td>Rolling back is then a setting, not a deployment</td></tr>
+        <tr><td>Re-tune triggers</td><td>A taxonomy change, a new service, a drop in the weekly spot-check</td><td>A tuned model is frozen at the data it saw; a prompt can be edited in minutes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> the honest summary here is that the tuned Flash-Lite model <i>matches</i> the prompted Flash baseline on accuracy, beats it on format and latency, and costs about a thirty-fifth as much per ticket on a global endpoint (about a twenty-third in a non-global region). The rare-category edge (15 against 13 of 20) is inside the noise. Say “matches” in the comparison report, and add rare tickets to the evaluation set before you claim more (Module 10 builds the harness).</div>
+  <div class="callout warn"><b>Common trap:</b> reading the cost saving as a tuned-model discount. On a global endpoint tuned and prompted Flash-Lite cost the same per token; the saving comes from a 1,960-token prompt shrinking to 195 tokens and from the smaller model. The prompted Flash-Lite arm separates the two: the smaller model takes $3.11 to $0.66 per 1,000 tickets, and tuning takes $0.66 to $0.09. Without that arm you would credit tuning with a saving that model size gives you anyway.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-tuning-job.html"><small>← Previous</small>Running a tuning job: epochs, adapter size, learning-rate multiplier; reading loss curves</a>
+    <a class="next" href="06-open-models-and-distillation.html"><small>Next →</small>Stretch: LoRA / QLoRA on an open model at overview level; distillation</a>
+  </div>
+</div>
+
+<script>
+// Canned results on 200 held-out tickets: head (140), mid (40), rare (20) categories.
+const DATA = {
+  price: { flash: [1.50, 9.00], lite: [0.30, 2.50] }, n: [140, 40, 20], v4: { share: 0.06, newOk: { plite: 0.85, pbase: 0.90, tuned: 0 } },
+  arms: [
+    { id: 'plite', short: 'PL', name: 'Prompted Flash-Lite', col: 'var(--p5)', tin: 1960, tout: 29, ok: [133, 34, 9], valid: 186, p50: 0.9, p95: 1.7, price: 'lite' },
+    { id: 'pbase', short: 'PF', name: 'Prompted Flash (baseline)', col: 'var(--p3)', tin: 1960, tout: 19, ok: [135, 36, 13], valid: 194, p50: 1.8, p95: 3.4, price: 'flash' },
+    { id: 'tuned', short: 'TL', name: 'Tuned Flash-Lite (candidate)', col: 'var(--p2)', tin: 195, tout: 12, ok: [136, 37, 15], valid: 200, p50: 0.4, p95: 0.7, price: 'lite', tuned: true }],
+  conf: { plite: [['db.deadlock', 'db.connection_pool', 4], ['net.egress', 'net.firewall', 3], ['avail.latency', 'avail.error_rate', 3], ['net.tls_certificate', 'iam.login_failure', 3], ['an avail.* code', 'a deploy.* code, during a deployment', 3], ['sec.secret_exposure', 'sec.suspicious_activity', 2], ['other', '', 6]],
+    pbase: [['db.deadlock', 'db.connection_pool', 3], ['an avail.* code', 'a deploy.* code, during a deployment', 3], ['net.egress', 'net.firewall', 2], ['net.tls_certificate', 'iam.login_failure', 2], ['avail.latency', 'avail.error_rate', 2], ['other', '', 4]],
+    tuned: [['db.deadlock', 'db.connection_pool', 2], ['net.egress', 'net.firewall', 2], ['avail.latency', 'avail.error_rate', 2], ['pay.decline_spike', 'pay.provider_outage', 2], ['other', '', 4]] },
+  replies: [
+    ['“Users cannot sign in: certificate error. The identity certificate expired at 08:10.”', 'net.tls_certificate', ['iam.login_failure', 'net.tls_certificate', 'net.tls_certificate']],
+    ['“Deadlocks on orders-api order updates, between the order update and the inventory job.”', 'db.deadlock', ['db.connection_pool', 'db.deadlock', 'db.deadlock']],
+    ['“orders-api p95 latency above objective; no errors.”', 'avail.latency', ['avail.latency. It is slow but succeeding, so this is a latency problem.', 'avail.latency', 'avail.latency']],
+    ['“Egress proxy returns 407 for payments-api calls to the provider API.”', 'net.egress', ['net.firewall', 'net.firewall', 'net.egress']]]
+};
+const S = { arm: 'tuned', share: 0, v4: false, reg: false };
+const svg = document.getElementById('svg'), svg2 = document.getElementById('svg2'), logEl = document.getElementById('log');
+const A = id => DATA.arms.find(a => a.id === id);
+const acc = a => (a.ok[0] + a.ok[1] + a.ok[2]) / 200, rare = a => a.ok[2] / 20, valid = a => a.valid / 200;
+const per1k = a => 1000 * (a.tin * DATA.price[a.price][0] + a.tout * DATA.price[a.price][1]) / 1e6 * (a.tuned && S.reg ? 1.5 : 1);
+const wilson = (k, n) => { const z = 1.96, p = k / n, d = 1 + z * z / n, c = p + z * z / (2 * n), h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - h) / d, (c + h) / d]; };
+const pc = x => (100 * x).toFixed(1) + '%', usd = x => '$' + x.toFixed(2);
+const METRICS = [
+  { k: 'Accuracy, all 200 tickets', v: a => acc(a), ci: a => wilson(a.ok[0] + a.ok[1] + a.ok[2], 200), max: 1, f: pc },
+  { k: 'Accuracy, 20 rare-category tickets', v: a => rare(a), ci: a => wilson(a.ok[2], 20), max: 1, f: pc },
+  { k: 'Replies that are exactly one valid code', v: a => valid(a), max: 1, f: pc },
+  { k: 'Latency p95 (seconds)', v: a => a.p95, max: 4, f: x => x.toFixed(1) + ' s' },
+  { k: 'Cost per 1,000 tickets', v: a => per1k(a), max: 4, f: usd }];
+function gate(a) {
+  const b = A('pbase'), ov = (x, y) => !(x[0] > y[1] || y[0] > x[1]);
+  return [
+    ['Accuracy, all tickets: within 2 points of the baseline or better', acc(a) >= acc(b) - 0.02, `${pc(acc(a))} vs ${pc(acc(b))}`, ov(wilson(a.ok[0] + a.ok[1] + a.ok[2], 200), wilson(b.ok[0] + b.ok[1] + b.ok[2], 200))],
+    ['Rare categories: at least the baseline', rare(a) >= rare(b), `${a.ok[2]}/20 vs ${b.ok[2]}/20`, ov(wilson(a.ok[2], 20), wilson(b.ok[2], 20))],
+    ['Format: at least 99% valid single codes', valid(a) >= 0.99, pc(valid(a))],
+    ['Latency p95: no slower than the baseline', a.p95 <= b.p95, `${a.p95} s vs ${b.p95} s`],
+    ['Cost per 1,000: no higher than the baseline', per1k(a) <= per1k(b), `${usd(per1k(a))} vs ${usd(per1k(b))}`]];
+}
+function renderScore() {
+  svg.innerHTML = '';
+  DATA.arms.forEach((a, j) => { const x = 270 + j * 200; el('rect', { x, y: 6, width: 12, height: 12, rx: 3, fill: a.col }, svg); el('text', { x: x + 18, y: 16, 'font-size': 11, 'font-weight': S.arm === a.id ? 700 : 400, text: a.name }, svg); });
+  METRICS.forEach((m, i) => { const y = 34 + i * 54;
+    el('text', { x: 16, y: y + 16, 'font-size': 12.5, 'font-weight': 700, text: m.k }, svg);
+    DATA.arms.forEach((a, j) => { const g = el('g', {}, svg), by = y + j * 15, len = 400 * m.v(a) / m.max, on = S.arm === a.id;
+      el('rect', { x: 270, y: by, width: Math.max(3, len), height: 11, rx: 3, fill: a.col, opacity: on ? 1 : .4 }, g);
+      if (m.ci) { const [lo, hi] = m.ci(a), x1 = 270 + 400 * lo, x2 = 270 + 400 * hi;
+        el('line', { x1, y1: by + 5.5, x2, y2: by + 5.5, stroke: 'var(--text)', 'stroke-width': 1.5, opacity: on ? 1 : .5 }, g);
+        el('line', { x1, y1: by + 1, x2: x1, y2: by + 10, stroke: 'var(--text)', 'stroke-width': 1.5, opacity: on ? 1 : .5 }, g); el('line', { x1: x2, y1: by + 1, x2, y2: by + 10, stroke: 'var(--text)', 'stroke-width': 1.5, opacity: on ? 1 : .5 }, g); }
+      el('text', { x: 270 + (m.ci ? 400 * m.ci(a)[1] : Math.max(3, len)) + 8, y: by + 10, 'font-size': 10.5, 'font-weight': on ? 700 : 400, text: m.f(m.v(a)) }, g);
+      svgButton(g, `${a.name}: ${m.k} ${m.f(m.v(a))}`, () => pickArm(a.id)); }); });
+  el('text', { x: 884, y: 304, 'text-anchor': 'end', 'font-size': 10, class: 'muted', text: 'Whiskers: 95% interval' }, svg);
+}
+function renderServe() {
+  svg2.innerHTML = ''; const t = A('tuned'), b = A('pbase'), sh = S.share / 100;
+  const gt = gate(t), fails = gt.filter(x => !x[1]).length, v4acc = acc(t) * (1 - DATA.v4.share) + DATA.v4.newOk.tuned * DATA.v4.share, v4base = acc(b) * (1 - DATA.v4.share) + DATA.v4.newOk.pbase * DATA.v4.share;
+  const tAcc = S.v4 ? v4acc : acc(t), bAcc = S.v4 ? v4base : acc(b), ok = !fails && !(S.v4 && tAcc < bAcc - 0.02);
+  el('rect', { x: 20, y: 60, width: 190, height: 70, rx: 8, fill: 'var(--surface)', stroke: 'var(--p0)', 'stroke-width': 2 }, svg2);
+  el('text', { x: 115, y: 88, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, 'font-family': 'var(--mono)', text: 'classify(ticket)' }, svg2);
+  el('text', { x: 115, y: 108, 'text-anchor': 'middle', 'font-size': 11, text: `TUNED_SHARE=${(sh).toFixed(sh && sh < 1 ? 1 : 0)}` }, svg2);
+  const ends = [['Baseline: prompted Flash', 'AGENT_MODEL · stays deployed', 18, 1 - sh, b.col], ['Candidate: tuned Flash-Lite', 'tuned_model.endpoint · taxonomy v3', 110, sh, t.col]];
+  ends.forEach(([n, s, y, w, col]) => { el('line', { x1: 210, y1: 95, x2: 440, y2: y + 27, stroke: col, 'stroke-width': Math.max(1, 14 * w), opacity: w ? .85 : .25, 'stroke-linecap': 'round' }, svg2);
+    el('rect', { x: 440, y, width: 250, height: 54, rx: 8, fill: 'var(--surface)', stroke: col, 'stroke-width': 2 }, svg2); el('text', { x: 452, y: y + 22, 'font-size': 12, 'font-weight': 700, text: n }, svg2);
+    el('text', { x: 452, y: y + 40, 'font-size': 10.5, class: 'muted', text: s }, svg2); el('text', { x: 680, y: y + 22, 'text-anchor': 'end', 'font-size': 13, 'font-weight': 700, fill: col, text: Math.round(w * 100) + '%' }, svg2); });
+  el('rect', { x: 708, y: 110, width: 178, height: 54, rx: 8, fill: ok ? 'var(--ok-soft)' : 'var(--bad-soft)', stroke: ok ? 'var(--ok)' : 'var(--bad)' }, svg2);
+  el('text', { x: 797, y: 132, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: ok ? 'var(--ok)' : 'var(--bad)', text: ok ? 'Gate: PASS' : 'Gate: BLOCK' }, svg2);
+  el('text', { x: 797, y: 150, 'text-anchor': 'middle', 'font-size': 10.5, text: S.v4 ? `v4 traffic: ${pc(tAcc)} vs ${pc(bAcc)}` : `${gt.length - fails} of ${gt.length} checks pass` }, svg2);
+  const blendAcc = sh * tAcc + (1 - sh) * bAcc, blendCost = sh * per1k(t) + (1 - sh) * per1k(b);
+  el('text', { x: 20, y: 172, 'font-size': 12, 'font-weight': 700, text: `Blended accuracy ${pc(blendAcc)} · cost per 1,000 tickets ${usd(blendCost)}` }, svg2);
+  return { ok, tAcc, bAcc, blendAcc };
+}
+function show() {
+  renderScore(); const a = A(S.arm), b = A('pbase');
+  document.querySelectorAll('#armSeg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === S.arm));
+  document.querySelectorAll('#shareSeg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === String(S.share)));
+  document.getElementById('v4Btn').setAttribute('aria-pressed', S.v4); document.getElementById('regBtn').setAttribute('aria-pressed', S.reg);
+  const gv = document.getElementById('verdict');
+  if (a === b) { document.querySelector('#gate tbody').innerHTML = ''; gv.className = 'note'; gv.innerHTML = '<b>The baseline is the reference</b>: every candidate is gated against it. Note that even the baseline returns an invalid format on 6 of 200 tickets, which a parser has to handle.'; }
+  else { const g = gate(a), fails = g.filter(x => !x[1]);
+    document.querySelector('#gate tbody').innerHTML = g.map(x => `<tr><td>${x[0]}</td><td><span class="pill ${x[1] ? 'ok' : 'bad'}">${x[1] ? 'pass' : 'fail'}</span></td><td>${x[2]}${x[3] ? ' <span class="pill warn">within noise</span>' : ''}</td></tr>`).join('');
+    const noise = g.filter(x => x[3]).length;
+    if (fails.length) { gv.className = 'note bad'; gv.innerHTML = `<b>BLOCK:</b> ${fails.length} of 5 checks fail. Do not promote ${esc(a.name)}.`; }
+    else { gv.className = 'note ok'; gv.innerHTML = `<b>PASS:</b> 5 of 5. ${noise ? `On accuracy the 95% intervals overlap the baseline’s (${noise} of 2 rows), so the honest claim is “matches”, not “beats”.` : ''}`; } }
+  document.getElementById('conf').innerHTML = DATA.conf[S.arm].map(([x, y, n]) => `<li>${y ? `<code>${x}</code> → <code>${y}</code>` : 'everything else'}: ${n}</li>`).join('');
+  document.querySelector('#replies tbody').innerHTML = DATA.replies.map(([q, exp, r]) => `<tr><td>${q}<br><code>${exp}</code></td>` + r.map((x, j) => { const good = x === exp, fmtBad = !good && x.startsWith(exp);
+    return `<td class="${DATA.arms[j].id === S.arm ? 'hit' : ''}"><span class="${good ? 'ok' : fmtBad ? 'warn' : 'bad'}">${good ? '✓' : fmtBad ? '! right code, extra text' : '✗'}</span><br><code>${esc(good || fmtBad ? exp : x)}</code></td>`; }).join('') + '</tr>').join('');
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${pc(acc(a))}</b><span>accuracy, 200 tickets</span></div><div class="stat"><b>${a.ok[2]} / 20</b><span>rare categories</span></div><div class="stat"><b>${pc(valid(a))}</b><span>valid format</span></div>` +
+    `<div class="stat"><b>${a.p50} / ${a.p95} s</b><span>p50 / p95 latency</span></div><div class="stat"><b>${usd(per1k(a))}</b><span>per 1,000 tickets</span></div><div class="stat"><b>${usd(per1k(a) * 20)}</b><span>per month at 20,000 tickets</span></div>`;
+  const sv = renderServe(), sn = document.getElementById('serveNote');
+  if (S.v4 && S.share) { sn.className = 'note bad'; sn.innerHTML = `<b>Taxonomy v4 is live</b> and 6% of tickets now fall in categories the tuned model has never seen, so it answers with an old code: ${pc(sv.tAcc)} on v4 traffic against ${pc(sv.bAcc)} for the baseline. Roll back, then edit the baseline prompt (minutes), build a v4 dataset and tune again (a new job, a new gate).`; }
+  else if (S.v4) { sn.className = 'note warn'; sn.innerHTML = `<b>Taxonomy v4 is published.</b> The prompted baseline needs a prompt edit. The tuned model would score ${pc(sv.tAcc)} against ${pc(sv.bAcc)}, so the gate blocks promotion until you retrain on v4 labels.`; }
+  else if (S.share === 0) { sn.className = 'note'; sn.innerHTML = 'The candidate passes the gate but takes no traffic yet. Start with a 10% canary and watch the weekly spot-check.'; }
+  else { sn.className = 'note ok'; sn.innerHTML = `<b>${S.share}% of tickets go to the tuned endpoint.</b> The baseline stays deployed, so <code>TUNED_SHARE=0</code> is the rollback.`; }
+  document.getElementById('env').innerHTML = `<span class="cm"># .env (the tuned endpoint is tuned_model.endpoint from the job; the display name and labels carry the data version)</span>
+TUNED_MODEL_ENDPOINT=projects/…/locations/us/endpoints/…
+TUNED_SHARE=${(S.share / 100).toFixed(S.share && S.share < 100 ? 1 : 0)}
+
+<span class="kw">def</span> classify(ticket):
+    use_tuned = random.random() &lt; float(os.environ[<span class="st">"TUNED_SHARE"</span>])
+    model = os.environ[<span class="st">"TUNED_MODEL_ENDPOINT"</span>] <span class="kw">if</span> use_tuned <span class="kw">else</span> os.environ[<span class="st">"AGENT_MODEL"</span>]
+    reply = client.models.generate_content(model=model, contents=build_prompt(ticket, tuned=use_tuned))
+    code = parse_code(reply.text)         <span class="cm"># validate in code; no response schema on the tuned model</span>
+    <span class="kw">return</span> code <span class="kw">if</span> code <span class="kw">in</span> CODES <span class="kw">else</span> classify_with_baseline(ticket)`;
+}
+function pickArm(id) { S.arm = id; show(); const a = A(id); logLine(logEl, `Inspecting <b>${esc(a.name)}</b>: ${pc(acc(a))} accuracy, ${a.ok[2]}/20 rare, ${pc(valid(a))} valid format, ${usd(per1k(a))} per 1,000 tickets.`); }
+segBind('armSeg', pickArm);
+segBind('shareSeg', v => { S.share = +v; show(); const sv = renderServe(); logLine(logEl, `Tuned share ${v}%: blended accuracy ${pc(sv.blendAcc)}.`, S.v4 && S.share > 0); });
+document.getElementById('v4Btn').onclick = () => { S.v4 = !S.v4; show(); logLine(logEl, S.v4 ? 'Taxonomy v4 published: 6% of tickets use new categories.' : 'Back to taxonomy v3.', S.v4 && S.share > 0); };
+document.getElementById('regBtn').onclick = () => { S.reg = !S.reg; show(); logLine(logEl, S.reg ? `Serving from a non-global region: the tuned endpoint costs 1.5 times its base model, ${usd(per1k(A('tuned')))} per 1,000 tickets.` : `Serving from global: the tuned endpoint costs the base model’s price, ${usd(per1k(A('tuned')))} per 1,000 tickets.`); };
+document.getElementById('rollBtn').onclick = () => { S.share = 0; show(); logLine(logEl, 'Rolled back: TUNED_SHARE=0. The baseline serves everything.', true); };
+document.getElementById('resetBtn').onclick = () => { Object.assign(S, { arm: 'tuned', share: 0, v4: false, reg: false }); show(); logLine(logEl, 'Reset.'); };
+show();
+logLine(logEl, 'Inspect each arm, read the gate, then move the tuned share to 10% and publish taxonomy v4.');
+
+renderQuiz('quiz', [
+  { q: 'What is the right test of the tuned model?',
+    options: [
+      'The same held-out tickets, scored the same way, for the prompted baseline and the tuned model: accuracy overall and on rare categories, format, latency and cost per 1,000 tickets',
+      'A few tickets you try by hand in the console',
+      'The training loss curve',
+      'Accuracy on the training examples'],
+    answer: 0,
+    explain: 'The lab’s comparison and the gate on this page use exactly those axes. A hand-picked demo cannot show rare-category behaviour or cost, and training metrics only show fit (Topic 4).' },
+  { q: 'On the 20 rare tickets, the tuned model gets 15 right and the baseline 13. The 95% intervals are about 53–89% and 43–82%. What can you claim?',
+    options: [
+      'The tuned model is better on rare categories',
+      'The baseline is better',
+      'The tuned model matches the baseline on rare categories. The intervals overlap, so two tickets’ difference is within noise; add more rare tickets to the evaluation set before claiming a win',
+      'Nothing can be said about rare categories'],
+    answer: 2,
+    explain: 'With n = 20, one ticket moves the rate by 5 points. The same holds on all 200 tickets (188 against 184, intervals about 90–97% and 87–95%). “Matches at a fraction of the cost” is the claim the data supports.' },
+  { q: 'Taxonomy v4 is published (6% of tickets use new categories) while the tuned model serves 100% of traffic. What do you do?',
+    options: [
+      'Nothing: the tuned model generalises to the new codes',
+      'Raise the learning-rate multiplier',
+      'Add the new codes to the tuned model’s system instruction at serving time',
+      'Roll back with <code>TUNED_SHARE=0</code>, edit the baseline prompt, then build a v4 dataset and run a new tuning job and gate'],
+    answer: 3,
+    explain: 'The tuned model never saw the new codes, so on v4 traffic it scores about 88.4% against about 91.9% for the baseline. A prompt can be edited in minutes; a tuned model needs new labelled data and a new job. That maintenance cost belongs in the decision to tune (Topic 1).' },
+  { q: 'Cost per 1,000 tickets falls from $3.11 (prompted Flash, the baseline) to $0.09 (tuned Flash-Lite on a global endpoint), and prompted Flash-Lite costs $0.66. Where does the saving come from?',
+    options: [
+      'Vertex AI bills tuned models at a lower per-token rate',
+      'From the smaller model ($3.11 to $0.66) and from the shorter prompt, 195 tokens instead of 1,960 ($0.66 to $0.09). Prompted and tuned Flash-Lite cost the same per token on a global endpoint',
+      'Adapters make inference free',
+      'The tuned model produces no output tokens'],
+    answer: 1,
+    explain: 'Input tokens dominate: 1,960 × $1.50 per million for Flash, 1,960 × $0.30 for Flash-Lite, then 195 × $0.30 once the behaviour is tuned in. The price list charges a tuned endpoint the base price on global and 1.5 times it in a non-global region (about $0.13 per 1,000 tickets), so where you serve from matters too.' },
+  { q: 'You want the tuned classifier to always return a valid category code. What does the tuning page warn about adding a response schema (controlled generation) to the tuned model?',
+    options: [
+      'Nothing: it always improves tuned models',
+      'It is not supported on any Gemini model',
+      'It is listed as a known issue that can reduce the tuned model’s quality. Validate the code in your own code and fall back to the baseline instead',
+      'It doubles the training cost'],
+    answer: 2,
+    explain: 'That is why the code panel parses the reply, checks it against the taxonomy and falls back to the baseline. The tuned model returned a valid code on all 200 tickets here, but your parser should not rely on it.' }
+]);
+</script>
+</body>
+</html>

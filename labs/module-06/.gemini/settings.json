@@ -1,0 +1,60 @@
+{
+  "mcpServers": {
+    "service-desk": {
+      "httpUrl": "http://127.0.0.1:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer $DESK_MCP_TOKEN"
+      },
+      "includeTools": [
+        "search_tickets",
+        "get_ticket",
+        "create_ticket",
+        "update_ticket"
+      ],
+      "timeout": 15000,
+      "trust": false
+    },
+    "github-ci": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-e",
+        "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "-e",
+        "GITHUB_TOOLSETS=actions",
+        "-e",
+        "GITHUB_READ_ONLY=1",
+        "ghcr.io/github/github-mcp-server:v2.3.0"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "$GITHUB_PAT"
+      },
+      "includeTools": [
+        "actions_list",
+        "actions_get",
+        "get_job_logs"
+      ],
+      "timeout": 30000,
+      "trust": false
+    },
+    "ci-standin": {
+      "command": "python",
+      "args": [
+        "ci_standin_server.py"
+      ],
+      "env": {
+        "GITHUB_TOOLSETS": "actions",
+        "GITHUB_READ_ONLY": "1"
+      },
+      "includeTools": [
+        "actions_list",
+        "actions_get",
+        "get_job_logs"
+      ],
+      "timeout": 15000,
+      "trust": false
+    }
+  }
+}

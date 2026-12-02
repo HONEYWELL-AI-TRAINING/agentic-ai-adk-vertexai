@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measuring specialists</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  table.cm td, table.cm th { text-align: center; font-variant-numeric: tabular-nums; }
+  table.cm td.diag { background: var(--ok-soft); font-weight: 700; }
+  table.cm td.off { color: var(--bad); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 8 · Specialist Agents</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>Measuring specialists: routing accuracy, task success, cost per call</h1>
+  <p class="lede">“Splitting made it better” is a claim; a routing test set turns it into a number. Twelve labelled requests, three systems: the single generalist,
+    specialists with sharp descriptions and specialists with vague ones. Switch systems and read four metrics. Then look at cost per <i>successful</i> task,
+    which is the number that tells you whether the split paid for itself.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">system</span>
+      <div class="seg" id="sys"><button data-v="gen" aria-pressed="true">Generalist (24 tools)</button><button data-v="sharp" aria-pressed="false">Specialists, sharp cards</button><button data-v="vague" aria-pressed="false">Specialists, vague cards</button></div>
+      <span class="ctl-label">cases</span>
+      <div class="seg" id="subset"><button data-v="all" aria-pressed="true">All 12</button><button data-v="hard" aria-pressed="false">Hard only</button></div></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 420" role="img" aria-label="Twelve routing test cases with expected specialist, routed specialist, task success and token cost for the selected system"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid grid-2" style="margin-top:8px">
+      <div><div class="panel-title">Routing confusion (rows expected, columns routed)</div><div class="card table-wrap" style="padding:0"><table class="cm" id="cm"></table></div></div>
+      <div><div class="panel-title">Against the generalist baseline</div><div class="note" id="delta"></div></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative run of a 12-case set. For the generalist, “routed” is the domain of the first tool it called. Cost uses placeholder Pro-tier rates
+      (2.50 per million input tokens, 10.00 per million output, 300 output tokens per task). Click a row for its details.</p>
+  </div>
+
+  <h2>What to measure, and where it comes from</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Metric</th><th>How to compute it</th><th>Catches</th></tr></thead>
+      <tbody>
+        <tr><td>Routing accuracy</td><td>Routed specialist equals the labelled one, over the routing set</td><td>Vague or overlapping descriptions; cross-domain requests</td></tr>
+        <tr><td>Task success</td><td>The final answer meets the case’s checklist (right facts, cited IDs, no forbidden action)</td><td>Right route, wrong answer: weak tools, knowledge or model</td></tr>
+        <tr><td>Cost per call</td><td>Input plus output tokens × rate, summed across the routing hop and the specialist</td><td>Schema bloat, extra hops, retries after misroutes</td></tr>
+        <tr><td>Cost per successful task</td><td>Total cost ÷ tasks that succeeded</td><td>A cheap system that fails often is not cheap</td></tr>
+        <tr><td>Latency</td><td>p50 and p95 wall-clock per task</td><td>Hop overhead; slow specialists</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> label the routing set once (expected specialist per request, easy and hard cases, at least one cross-domain case) and rerun it
+    on every change to descriptions, tools or models. Report routing accuracy and task success separately, because they fail for different reasons and have different fixes.</div>
+  <div class="callout warn"><b>Common trap:</b> judging the split from the average. On “hard only” the sharp specialists still beat the generalist, but 2 of 4 hard cases fail either way.
+    The aggregate hides where the next fix belongs. Module 10 turns this set into a full evaluation harness with a calibrated judge.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-exposing-specialists.html"><small>← Previous</small>Exposing specialists: agent-as-tool and A2A</a>
+    <a class="next" href="06-stretch-a2a-and-langgraph.html"><small>Next →</small>Stretch: serving a specialist over A2A; a LangGraph specialist</a>
+  </div>
+</div>
+
+<script>
+// Illustrative results. Row: [routed, task_ok, tokens, seconds]
+const DATA = {
+  names: { K: 'Knowledge', D: 'Diagnostics', C: 'Change-Risk' },
+  cases: [
+    ['RT-01', 'Find the runbook for Redis key eviction', 'K', 'easy'], ['RT-02', 'Has anyone seen this timeout before?', 'K', 'easy'],
+    ['RT-03', 'Summarise INC-2031 and the KB fix', 'K', 'easy'], ['RT-04', 'What does POL-007 say about Friday deploys?', 'K', 'hard'],
+    ['RT-05', 'Why is payments-api returning 503 after DEP-4412?', 'D', 'easy'], ['RT-06', 'Show checkout-svc logs since 09:00', 'D', 'easy'],
+    ['RT-07', 'Is identity-svc healthy right now?', 'D', 'easy'], ['RT-08', 'Is the latency spike a connection-pool problem?', 'D', 'hard'],
+    ['RT-09', 'What risk score does CHG-3307 carry?', 'C', 'easy'], ['RT-10', 'Who has to approve CHG-3307?', 'C', 'easy'],
+    ['RT-11', 'Is it safe to deploy orders-api during the freeze?', 'C', 'hard'], ['RT-12', 'Did CHG-3307 cause the 503s on payments-api?', 'D', 'hard']
+  ],
+  run: {
+    gen: [['K',1,5240,5.9],['K',1,5310,6.2],['K',1,5480,6.6],['C',0,5390,6.4],['D',1,5620,7.1],['D',1,5290,6.0],['D',1,5200,5.8],['K',0,5710,7.4],['C',1,5350,6.1],['C',1,5270,5.9],['D',0,5560,6.9],['C',0,5890,7.8]],
+    sharp: [['K',1,1980,3.4],['K',1,2010,3.5],['K',1,2290,4.1],['K',1,2070,3.7],['D',1,2490,4.6],['D',1,2350,4.2],['D',1,2180,3.9],['D',0,2640,5.1],['C',1,1930,3.3],['C',1,1960,3.4],['C',1,2210,3.9],['C',0,2330,4.4]],
+    vague: [['K',1,2060,3.8],['D',0,3150,5.9],['K',1,2310,4.3],['C',0,2980,5.6],['K',0,3320,6.2],['K',1,2080,3.9],['C',0,2860,5.5],['D',1,2700,5.0],['C',1,2000,3.7],['C',1,2020,3.8],['D',0,3050,5.8],['C',0,2400,4.6]]
+  },
+  rate: [2.5, 10], outTok: 300,
+  label: { gen: 'Generalist', sharp: 'Specialists with sharp cards', vague: 'Specialists with vague cards' }
+};
+const S = { sys: 'gen', subset: 'all', sel: null };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const cost = tok => (tok * DATA.rate[0] + DATA.outTok * DATA.rate[1]) / 1e6;
+const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+function metrics(sys) {
+  const idx = DATA.cases.map((c, i) => i).filter(i => S.subset === 'all' || DATA.cases[i][3] === 'hard');
+  const rows = idx.map(i => DATA.run[sys][i]), n = rows.length;
+  const route = idx.filter(i => DATA.run[sys][i][0] === DATA.cases[i][2]).length, ok = rows.filter(r => r[1]).length;
+  const tot = rows.reduce((a, r) => a + cost(r[2]), 0);
+  return { n, route, ok, tok: rows.reduce((a, r) => a + r[2], 0) / n, per1k: tot / n * 1000, perOk: ok ? tot / ok : NaN, p50: median(rows.map(r => r[3])), idx };
+}
+function render() {
+  svg.innerHTML = '';
+  const run = DATA.run[S.sys], M = metrics(S.sys), cols = { K: 'var(--p2)', D: 'var(--p1)', C: 'var(--p3)' };
+  ['expected', 'routed', 'task', 'tokens'].forEach((h, j) => el('text', { x: [440, 548, 650, 700][j], y: 14, 'font-size': 10, class: 'muted', text: h }, svg));
+  DATA.cases.forEach(([id, q, exp, tag], i) => {
+    const y = 22 + i * 33, [rt, ok, tok] = run[i], sel = S.sel === i, g = el('g', {}, svg), inSet = M.idx.includes(i);
+    el('rect', { x: 4, y, width: 892, height: 29, rx: 6, fill: sel ? 'var(--accent-soft)' : 'var(--surface)', stroke: sel ? 'var(--accent)' : 'var(--border)', 'stroke-width': sel ? 2 : 1, opacity: inSet ? 1 : .35 }, g);
+    el('text', { x: 12, y: y + 19, 'font-size': 11, text: `${id}  ${q}` }, g);
+    if (tag === 'hard') el('text', { x: 392, y: y + 19, 'font-size': 9.5, fill: 'var(--warn)', 'font-weight': 700, text: 'HARD' }, g);
+    el('text', { x: 440, y: y + 19, 'font-size': 11, fill: cols[exp], 'font-weight': 700, text: DATA.names[exp] }, g);
+    el('text', { x: 548, y: y + 19, 'font-size': 11, 'font-weight': 700, fill: rt === exp ? 'var(--ok)' : 'var(--bad)', text: `${rt === exp ? '✓' : '✕'} ${DATA.names[rt]}` }, g);
+    el('text', { x: 650, y: y + 19, 'font-size': 12, 'font-weight': 700, fill: ok ? 'var(--ok)' : 'var(--bad)', text: ok ? '✓ pass' : '✕ fail' }, g);
+    el('rect', { x: 700, y: y + 9, width: tok / 6890 * 150, height: 11, rx: 3, fill: 'var(--p0)', opacity: .8 }, g);
+    el('text', { x: 700 + tok / 6890 * 150 + 5, y: y + 19, 'font-size': 10, class: 'muted', text: fmt(tok) }, g);
+    svgButton(g, `${id}: ${q}`, () => { S.sel = i; logLine(logEl, `${id} (${tag}): expected ${DATA.names[exp]}, routed ${DATA.names[rt]}, ${ok ? 'passed' : 'failed'}, ${fmt(tok)} tokens, ${run[i][3]} s.` + (rt !== exp && ok ? ' Misrouted but still passed: the neighbour could answer.' : rt === exp && !ok ? ' Right route, wrong answer: a tool, knowledge or model problem, not routing.' : ''), !ok); render(); });
+  });
+  const pct = (a, b) => Math.round(100 * a / b) + '%';
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${pct(M.route, M.n)}</b><span>routing accuracy (${M.route}/${M.n})</span></div><div class="stat"><b>${pct(M.ok, M.n)}</b><span>task success (${M.ok}/${M.n})</span></div>` +
+    `<div class="stat"><b>${fmt(M.tok)}</b><span>avg tokens per task</span></div><div class="stat"><b>$${M.per1k.toFixed(2)}</b><span>per 1,000 tasks</span></div>` +
+    `<div class="stat"><b>$${(M.perOk * 1000).toFixed(2)}</b><span>per 1,000 successful tasks</span></div><div class="stat"><b>${M.p50.toFixed(1)} s</b><span>p50 latency</span></div>`;
+  const m = { K: { K: 0, D: 0, C: 0 }, D: { K: 0, D: 0, C: 0 }, C: { K: 0, D: 0, C: 0 } };
+  M.idx.forEach(i => m[DATA.cases[i][2]][run[i][0]]++);
+  document.getElementById('cm').innerHTML = '<thead><tr><th></th><th>→ Knowledge</th><th>→ Diagnostics</th><th>→ Change-Risk</th></tr></thead><tbody>' +
+    ['K', 'D', 'C'].map(e => `<tr><th>${DATA.names[e]}</th>${['K', 'D', 'C'].map(r => `<td class="${e === r ? 'diag' : m[e][r] ? 'off' : ''}">${m[e][r]}</td>`).join('')}</tr>`).join('') + '</tbody>';
+  const B = metrics('gen'), d = (a, b, unit) => (a >= b ? '+' : '−') + Math.abs(a - b).toFixed(unit);
+  document.getElementById('delta').innerHTML = S.sys === 'gen' ? 'This is the baseline: every other row is compared against it.' :
+    `<b>${DATA.label[S.sys]}</b> vs generalist: success ${d(100 * M.ok / M.n, 100 * B.ok / B.n, 0)} points, tokens ${d(M.tok, B.tok, 0)}, cost per successful task ${d(M.perOk * 1000, B.perOk * 1000, 2)} per 1,000, p50 ${d(M.p50, B.p50, 1)} s.`;
+}
+segBind('sys', v => { S.sys = v; S.sel = null; render(); logLine(logEl, DATA.label[v] + ' selected.', true); });
+segBind('subset', v => { S.subset = v; render(); logLine(logEl, v === 'hard' ? 'Hard cases only: RT-04, RT-08, RT-11 and RT-12.' : 'All twelve cases.', true); });
+render(); logLine(logEl, 'Baseline loaded: the generalist. Switch to the specialists.');
+
+renderQuiz('quiz', [
+  { q: 'Specialists with sharp cards: routing accuracy is 92% (11/12) but task success is 83% (10/12). What explains the gap?',
+    options: ['The metrics are computed differently by accident', 'RT-08 routed correctly but answered wrongly: a tool, knowledge or model problem, not a routing problem', 'Success is always lower than routing', 'Two cases were not run'],
+    answer: 1, explain: 'RT-08 goes to Diagnostics (right) and still fails the checklist. Fixing the descriptions would not help; look at the specialist’s tools, retrieval or model. That separation is the reason to report both metrics.' },
+  { q: 'Which system has the lowest cost per <i>1,000 tasks</i>, and which has the lowest per <i>1,000 successful</i> tasks?',
+    options: ['Vague specialists for both', 'Sharp specialists for both', 'Sharp for per-task; the generalist for per-success', 'The generalist for both'],
+    answer: 1, explain: 'Sharp cards give about 2,200 tokens per task against about 5,500 for the generalist, and more of them succeed, so both numbers favour them. The vague set shows how a cheaper-looking system loses ground when failures are divided out.' },
+  { q: 'Switch to “Hard only”. Which statement is correct for the sharp specialists?',
+    options: ['They pass all four hard cases', 'They pass 2 of 4 hard cases (the generalist passes 0 of 4): better, but the aggregate hid where fixes remain', 'They fail more than the generalist', 'Hard cases cannot be scored'],
+    answer: 1, explain: 'Sharp specialists pass RT-04 and RT-11 and fail RT-08 and RT-12; the generalist fails all four. The hard subset is where regressions and next fixes show up, and why you keep it labelled.' },
+  { q: 'Misconception: “fewer tokens per task means the specialist system is automatically cheaper to run.” What is missing?',
+    options: ['Nothing, it is a direct proportion', 'Failures and retries: divide cost by successful tasks, and count the routing hop and any misroute retries', 'The temperature setting', 'The number of specialists'],
+    answer: 1, explain: 'The vague specialists use about half the generalist’s tokens per task, yet misroutes add retries and their success rate is 50%. Cost per successful task is the fair comparison.' },
+  { q: 'You change the Diagnostics description. Which check do you run before merging?',
+    options: ['None: descriptions are prose', 'Re-run the routing set and compare routing accuracy, task success and cost with the previous run', 'Only run the easy cases', 'Re-run RT-05 only'],
+    answer: 1, explain: 'A description is a routing contract. A small wording change can steal requests from a neighbour, so it needs a regression run on the whole labelled set, including the hard cases.' }
+]);
+</script>
+</body>
+</html>

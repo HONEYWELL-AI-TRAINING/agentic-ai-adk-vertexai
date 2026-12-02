@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch: sampling, roots and elicitation; MCP adapters for LangGraph</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 5 · MCP Foundations &amp; Integration</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: sampling, roots and elicitation; MCP adapters for LangGraph</h1>
+  <p class="lede">Sometimes a server needs something back mid-call: the on-call engineer’s go-ahead, a summary from the
+    host’s model, or the folders it may touch. In 2025-11-25 the server sent its own request over the open connection. In
+    2026-07-28 it returns “input required” and the client calls again, so no server has to hold the call open. Run each feature in
+    both versions, and answer as eng-104. Then run three tool calls from a LangGraph node and count the sessions the adapter
+    opens.</p>
+
+  <div class="card">
+    <div class="controls" style="display:block">
+      <div class="ctlrow"><span class="ctl-label">server needs</span>
+        <div class="seg" role="group" aria-label="Feature" id="featSeg">
+          <button data-v="elicit" aria-pressed="true">elicitation</button><button data-v="sample">sampling</button><button data-v="roots">roots</button></div>
+        <span class="ctl-label">protocol</span>
+        <div class="seg" role="group" aria-label="Protocol version" id="verSeg">
+          <button data-v="modern" aria-pressed="true">2026-07-28 (MRTR)</button><button data-v="legacy">2025-11-25</button></div></div>
+      <div class="ctlrow"><span class="ctl-label" id="ansLabel">eng-104 answers</span>
+        <div class="seg" role="group" aria-label="Answer" id="ansSeg">
+          <button data-v="accept" aria-pressed="true">accept</button><button data-v="decline">decline</button></div>
+        <button class="primary" id="runBtn">Call the tool ▶</button></div>
+      <div class="ctlrow"><span class="ctl-label">LangGraph</span>
+        <div class="seg" role="group" aria-label="Adapter pattern" id="lgSeg">
+          <button data-v="tools" aria-pressed="true">client.get_tools()</button><button data-v="session">client.session("ci")</button></div>
+        <button class="primary" id="lgBtn">3 calls from one node ▶</button><button id="resetBtn">Reset</button></div>
+    </div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 340" role="img" aria-label="Top: the messages for one tool call that needs input. Bottom: the MCP sessions a LangGraph node opens"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div class="note" id="verdict"></div>
+    <div class="grid grid-2" style="margin-top:4px">
+      <div><div class="panel-title" id="wireTitle">Wire</div><pre class="code" id="wire"></pre></div>
+      <div><div class="panel-title" id="codeTitle">Code</div><pre class="code" id="code"></pre></div>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">The elicitation messages were captured offline from a mock server on the MCP Python SDK
+      2.3.0, with a 2.3.0 client (MRTR) and a 1.30.0 client (legacy). That run also showed the question code running twice under MRTR
+      and once under legacy. The <code>requestState</code> is shortened, and the input key is renamed from the SDK’s generated one.
+      The decline path, sampling and roots follow the 2026-07-28 spec shapes (illustrative). The LangGraph counts were measured with
+      langchain-mcp-adapters 0.3.2 over stdio.</p>
+  </div>
+
+  <h2>What changed in 2026-07-28</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Feature</th><th>The server wants</th><th>2025-11-25</th><th>2026-07-28</th><th>Status</th><th>ADK <code>McpToolset</code></th></tr></thead>
+      <tbody>
+        <tr><td>Elicitation</td><td>Structured input from the user</td><td><code>elicitation/create</code> sent mid-call</td><td>In <code>inputRequests</code>; the client retries with <code>inputResponses</code></td><td>Current</td><td><code>elicitation_callback=</code></td></tr>
+        <tr><td>Sampling</td><td>A completion from the host’s model</td><td><code>sampling/createMessage</code> sent mid-call</td><td>The same request, inside <code>inputRequests</code></td><td>Deprecated (SEP-2577), still works</td><td><code>sampling_callback=</code>, <code>sampling_capabilities=</code></td></tr>
+        <tr><td>Roots</td><td>The URIs it should work within</td><td><code>roots/list</code>, plus <code>notifications/roots/list_changed</code></td><td><code>roots/list</code> inside <code>inputRequests</code>; the notification is removed</td><td>Deprecated (SEP-2577)</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>LangGraph pattern</th><th>Sessions for 3 calls</th><th>Use when</th></tr></thead>
+      <tbody>
+        <tr><td><code>tools = await client.get_tools()</code></td><td>4: one to list, then a new one for every call (over stdio, a new server process each time)</td><td>Remote stateless servers; a quick start</td></tr>
+        <tr><td><code>async with client.session("ci") as s: tools = await load_mcp_tools(s)</code></td><td>1, held for the block</td><td>stdio servers, anything with start-up cost, or anything that keeps state</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> MRTR makes servers stateless. The pending question rides in
+    <code>requestState</code>, which the client echoes unchanged, so any replica can finish the call. The cost: code before the question
+    runs again on each round. In the offline run the resolver ran twice and the tool body once. As with <code>interrupt()</code> in
+    Module 4, keep side effects after the answer.</div>
+  <div class="callout warn"><b>Common trap:</b> mixing MCP SDK majors. langchain-mcp-adapters 0.3.2 requires <code>mcp&lt;2</code>, while ADK
+    2.15.1 accepts <code>mcp&lt;3</code>. If you force <code>mcp</code> 2.x into a shared environment, the resolver falls back to adapters 0.3.1, which
+    then fails to import (<code>cannot import name 'RequestContext'</code>). Pin <code>mcp&lt;2</code> where both run.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-reviewing-servers.html"><small>← Previous</small>Reviewing prebuilt servers: capability vs risk; MCP Inspector</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 5 overview</a>
+  </div>
+</div>
+
+<script>
+// Canned messages. Elicitation captured offline (SDK 2.3.0 / 1.30.0); sampling and roots follow the spec shapes. Illustrative IDs.
+const RS = 'v1.PI46Dvv8ogYjP0TRMvrrE7mUOHpq…';
+const SCHEMA = { type: 'object', properties: { confirm: { type: 'boolean', title: 'Confirm' }, reason: { type: 'string', title: 'Reason', default: '' } }, required: ['confirm'] };
+const F = {
+  elicit: { tool: 'rerun_failed_jobs', args: { run_id: 912204 }, key: 'confirm_rerun', method: 'elicitation/create',
+    params: { message: 'Re-run the failed jobs of run 912204?', mode: 'form', requestedSchema: SCHEMA },
+    answer: a => a === 'accept' ? { action: 'accept', content: { confirm: true, reason: 'approved by eng-104' } } : { action: 'decline' },
+    result: a => a === 'accept' ? 're-run requested for run 912204' : 'not re-run (decline)', human: true },
+  sample: { tool: 'summarize_failure', args: { run_id: 912204 }, key: 'summary', method: 'sampling/createMessage',
+    params: { messages: [{ role: 'user', content: { type: 'text', text: 'Summarise the first error in one sentence: 00:55:03 readiness probe failed: GET /ready timed out after 30s …' } }], maxTokens: 120 },
+    answer: () => ({ role: 'assistant', content: { type: 'text', text: 'The canary never became ready: GET /ready timed out after 30 s.' }, model: 'gemini-3.5-flash', stopReason: 'endTurn' }),
+    result: () => 'Run 912204: the canary never became ready (GET /ready timed out after 30 s).', human: false },
+  roots: { tool: 'search_runbooks', args: { query: 'readiness probe timeout' }, key: 'roots', method: 'roots/list', params: {},
+    answer: () => ({ roots: [{ uri: 'file:///srv/runbooks/payments', name: 'payments runbooks' }] }),
+    result: () => '1 match in file:///srv/runbooks/payments/readiness.md (KB-0207)', human: false }
+};
+const S = { feat: 'elicit', ver: 'modern', ans: 'accept', lg: 'tools', rows: [], shown: 0, sel: -1, lgRuns: null, busy: false, bodyRuns: 0, qRuns: 0 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const meta = '{…version, clientInfo, capabilities…}';
+function seq() {
+  const f = F[S.feat], m = S.ver === 'modern', R = [], add = (dir, label, msg, st) => R.push({ dir, label, msg, st: st || 'ok' });
+  const ans = f.answer(S.ans);
+  const callP = { name: f.tool, arguments: f.args };
+  if (m) {
+    add('>', `tools/call ${f.tool} · id 2`, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { ...callP, _meta: meta } });
+    add('<', 'result: resultType "input_required"', { jsonrpc: '2.0', id: 2, result: { resultType: 'input_required', inputRequests: { [f.key]: { method: f.method, params: f.params } }, requestState: RS } }, 'warn');
+    add('h', f.human ? 'host shows eng-104 a form' : S.feat === 'sample' ? 'host runs its own model' : 'host lists its roots', { asked: f.method, answered: ans });
+    add('>', `tools/call again · new id 3 + inputResponses`, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { inputResponses: { [f.key]: ans }, requestState: RS, ...callP, _meta: meta } });
+    add('<', 'result: resultType "complete"', { jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: f.result(S.ans) }], isError: false, resultType: 'complete' } }, 'ok');
+  } else {
+    add('>', `tools/call ${f.tool} · id 1`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: callP });
+    add('<', `server sends ${f.method} (its own request)`, { jsonrpc: '2.0', id: 1, method: f.method, params: f.params }, 'warn');
+    add('h', f.human ? 'host shows eng-104 a form' : S.feat === 'sample' ? 'host runs its own model' : 'host lists its roots', { asked: f.method, answered: ans });
+    add('>', 'client replies to the server’s request', { jsonrpc: '2.0', id: 1, result: ans });
+    add('<', 'tools/call result', { jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: f.result(S.ans) }], isError: false } }, 'ok');
+  }
+  return R;
+}
+function render() {
+  svg.innerHTML = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>';
+  const CX = 150, SX = 700, m = S.ver === 'modern';
+  [[CX, 'Host · MCP client', S.feat === 'elicit' ? 'eng-104 answers here' : S.feat === 'sample' ? 'its model: gemini-3.5-flash' : 'knows the roots', 'var(--p1)'], [SX, 'Server', m ? 'stateless: any replica' : 'holds the call open', 'var(--p4)']].forEach(([x, t, s, c]) => {
+    el('rect', { x: x - 95, y: 8, width: 190, height: 38, rx: 8, fill: 'var(--surface)', stroke: c, 'stroke-width': 1.5 }, svg);
+    el('text', { x, y: 25, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, text: t }, svg);
+    el('text', { x, y: 39, 'text-anchor': 'middle', 'font-size': 9.5, class: 'muted', text: s }, svg);
+    el('line', { x1: x, y1: 46, x2: x, y2: 212, stroke: 'var(--border)', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }, svg);
+  });
+  S.rows.slice(0, S.shown).forEach((r, i) => {
+    const y = 66 + i * 32, g = el('g', {}, svg), col = r.st === 'warn' ? 'var(--warn)' : 'var(--muted)';
+    if (r.dir === 'h') {
+      el('rect', { x: CX - 80, y: y - 13, width: 160, height: 20, rx: 10, fill: 'var(--accent-soft)', stroke: 'var(--accent)' }, g);
+      el('text', { x: CX, y: y + 1, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 600, text: r.label }, g);
+    } else {
+      const [a, b] = r.dir === '>' ? [CX, SX - 4] : [SX, CX + 4];
+      el('line', { x1: a, y1: y, x2: b, y2: y, stroke: col, 'stroke-width': S.sel === i ? 3 : 1.6, 'marker-end': 'url(#ah)' }, g);
+      el('text', { x: (CX + SX) / 2, y: y - 5, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': S.sel === i ? 700 : 500, fill: r.st === 'warn' ? 'var(--warn)' : 'var(--text)', text: r.label }, g);
+    }
+    svgButton(g, 'Show message: ' + r.label, () => { S.sel = i; show(); });
+  });
+  // LangGraph strip
+  el('line', { x1: 16, y1: 224, x2: 884, y2: 224, stroke: 'var(--border)' }, svg);
+  el('text', { x: 16, y: 244, 'font-size': 12, 'font-weight': 700, text: 'LangGraph node → MultiServerMCPClient → stdio server "ci"' }, svg);
+  el('text', { x: 16, y: 259, 'font-size': 9.5, class: 'muted', text: S.lg === 'tools' ? 'client.get_tools(): each tool call opens its own session' : 'async with client.session("ci") as s: tools = await load_mcp_tools(s)' }, svg);
+  const runs = S.lgRuns || [];
+  runs.forEach((sess, i) => {
+    const x = 16 + i * 218;
+    el('rect', { x, y: 268, width: 206, height: 62, rx: 8, fill: 'var(--surface)', stroke: 'var(--p1)', 'stroke-width': 1.4 }, svg);
+    el('text', { x: x + 10, y: 285, 'font-size': 11, 'font-weight': 700, text: `session ${i + 1} · process ${i + 1}` }, svg);
+    el('text', { x: x + 10, y: 301, 'font-size': 10, 'font-family': 'var(--mono)', text: 'initialize · tools/list' }, svg);
+    el('text', { x: x + 10, y: 317, 'font-size': 10, 'font-family': 'var(--mono)', fill: sess ? 'var(--p1)' : 'var(--muted)', text: sess ? sess : '(listing only)' }, svg);
+  });
+}
+function show() {
+  render();
+  const r = S.rows[S.sel >= 0 ? S.sel : S.shown - 1];
+  document.getElementById('wireTitle').textContent = r ? 'Wire · ' + r.label : 'Wire';
+  document.getElementById('wire').innerHTML = r ? jsonHtml(r.msg) : '<span class="cm"># call the tool, then click any arrow</span>';
+  const m = S.ver === 'modern', f = F[S.feat];
+  const sessions = S.lgRuns ? S.lgRuns.length : 0;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${S.rows.length ? (m ? 2 : 1) : 0}</b><span>tools/call requests sent</span></div><div class="stat"><b>${S.qRuns}</b><span>times the question code ran</span></div><div class="stat"><b>${S.bodyRuns}</b><span>times the tool body ran</span></div><div class="stat"><b>${sessions}</b><span>LangGraph sessions opened</span></div>`;
+  const v = document.getElementById('verdict');
+  if (S.lgRuns && !S.rows.length) { v.className = 'note ' + (S.lg === 'tools' ? 'warn' : 'ok'); v.innerHTML = S.lg === 'tools' ? '<b>4 sessions for 3 calls.</b> One to list the tools, then a fresh session, and over stdio a fresh server process, for every call. Each repeats <code>initialize</code> and <code>tools/list</code>.' : '<b>1 session for 3 calls.</b> One handshake, one tool list, three calls on the same connection.'; }
+  else if (S.shown && S.shown === S.rows.length) {
+    const dep = S.feat !== 'elicit' ? ` <code>${f.method}</code> is deprecated in 2026-07-28 (SEP-2577) but still works during the deprecation window.` : '';
+    v.className = 'note ' + (S.feat === 'elicit' ? 'ok' : 'warn');
+    v.innerHTML = (m ? `<b>Two calls, no open connection.</b> The server returned what it needed and an opaque <code>requestState</code>. The client answered and called again with a new id. The question code ran twice.` : `<b>One call held open.</b> The server sent its own <code>${f.method}</code> request on the live connection and waited. The same replica must stay with the call to the end.`) + dep;
+  } else { v.className = 'note'; v.innerHTML = 'Call the tool, or run the LangGraph node.'; }
+  const codeT = document.getElementById('codeTitle'), code = document.getElementById('code');
+  if (S.lgRuns && !S.rows.length) {
+    codeT.textContent = 'LangGraph node (langchain-mcp-adapters 0.3.2)';
+    code.innerHTML = esc(S.lg === 'tools'
+      ? 'client = MultiServerMCPClient({"ci": {"transport": "stdio",\n    "command": "python", "args": ["ci_server.py"]}})\ntools = await client.get_tools()          # session 1: list\n\nasync def gather_ci(state):\n    for run_id in state["runs"]:            # sessions 2-4: one per call\n        await tools[0].ainvoke({"owner": "eoc-demo", "repo": "payments-api", "run_id": run_id})'
+      : 'client = MultiServerMCPClient({"ci": {"transport": "stdio",\n    "command": "python", "args": ["ci_server.py"]}})\n\nasync def gather_ci(state):\n    async with client.session("ci") as s:   # one session for the block\n        tools = await load_mcp_tools(s)\n        for run_id in state["runs"]:\n            await tools[0].ainvoke({"owner": "eoc-demo", "repo": "payments-api", "run_id": run_id})');
+  } else if (S.feat === 'elicit') {
+    codeT.textContent = 'Server (MCP Python SDK 2.3.0): the same code serves both versions';
+    code.innerHTML = esc('class Confirm(BaseModel):\n    confirm: bool\n    reason: str = ""\n\ndef ask(run_id: int):                      # runs again on every MRTR round\n    return Elicit(f"Re-run the failed jobs of run {run_id}?", Confirm)\n\n@mcp.tool()\nasync def rerun_failed_jobs(run_id: int,\n        ok: Annotated[ElicitationResult[Confirm], Resolve(ask)]) -> str:\n    if isinstance(ok, AcceptedElicitation) and ok.data.confirm:\n        return f"re-run requested for run {run_id}"   # side effect after the answer\n    return f"not re-run ({ok.action})"');
+  } else {
+    codeT.textContent = 'Client side (ADK McpToolset)';
+    code.innerHTML = esc(S.feat === 'sample' ? 'ci_tools = McpToolset(\n    connection_params=…,\n    sampling_callback=answer_with_our_model,   # the host pays for these tokens\n    sampling_capabilities=SamplingCapability(),\n)' : '# Roots are a client capability; McpToolset 2.15.1 has no roots parameter.\n# The server must still enforce its own boundaries: roots are advisory.\n{"roots": [{"uri": "file:///srv/runbooks/payments", "name": "payments runbooks"}]}');
+  }
+  document.getElementById('ansSeg').style.visibility = S.feat === 'elicit' ? 'visible' : 'hidden';
+  document.getElementById('ansLabel').style.visibility = S.feat === 'elicit' ? 'visible' : 'hidden';
+  document.getElementById('runBtn').disabled = S.busy; document.getElementById('lgBtn').disabled = S.busy;
+}
+async function run() {
+  if (S.busy) return; S.busy = true; S.lgRuns = null; S.rows = seq(); S.shown = 0; S.sel = -1; S.qRuns = 0; S.bodyRuns = 0; show();
+  const m = S.ver === 'modern', CX = 150, SX = 700;
+  for (let i = 0; i < S.rows.length; i++) {
+    const r = S.rows[i], y = 66 + i * 32;
+    if (r.dir !== 'h') { const dot = el('circle', { cx: 0, cy: 0, r: 5, fill: 'var(--accent)' }, svg); const [a, b] = r.dir === '>' ? [CX, SX] : [SX, CX]; await tween(dot, a, y, b, y, 320); dot.remove(); }
+    else await sleep(reducedMotion ? 0 : 250);
+    if (r.dir === '>' && (i === 0 || m)) { S.qRuns++; }
+    if (i === S.rows.length - 1) S.bodyRuns = 1;
+    S.shown = i + 1; show();
+    logLine(logEl, esc(r.label), r.st === 'warn');
+  }
+  S.busy = false; show();
+}
+async function runLg() {
+  if (S.busy) return; S.busy = true; S.rows = []; S.shown = 0; S.qRuns = 0; S.bodyRuns = 0; S.lgRuns = [];
+  const plan = S.lg === 'tools' ? [null, 'tools/call #1', 'tools/call #2', 'tools/call #3'] : ['tools/call ×3'];
+  for (const p of plan) { S.lgRuns.push(p); show(); logLine(logEl, `session ${S.lgRuns.length}: initialize, tools/list${p ? ', ' + p : ''}`); await sleep(reducedMotion ? 0 : 300); }
+  S.busy = false; show();
+  logLine(logEl, `${S.lgRuns.length} session${S.lgRuns.length > 1 ? 's' : ''} for 3 calls`, S.lg === 'tools');
+}
+function reset(msg) { S.rows = []; S.shown = 0; S.sel = -1; S.lgRuns = null; S.qRuns = 0; S.bodyRuns = 0; show(); if (msg) logLine(logEl, msg); }
+[['featSeg', 'feat'], ['verSeg', 'ver'], ['ansSeg', 'ans'], ['lgSeg', 'lg']].forEach(([id, key]) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+  if (S.busy) return; S[key] = b.dataset.v; document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+  reset(`${{ feat: 'Feature', ver: 'Protocol', ans: 'eng-104 answers', lg: 'LangGraph pattern' }[key]}: ${b.textContent}.`);
+}));
+document.getElementById('runBtn').onclick = run;
+document.getElementById('lgBtn').onclick = runLg;
+document.getElementById('resetBtn').onclick = () => { if (!S.busy) reset('Reset.'); };
+reset();
+logLine(logEl, 'Call the tool in both protocol versions, then try sampling and roots. Run the LangGraph node with each pattern.');
+
+renderQuiz('quiz', [
+  { q: 'A server tool needs the on-call engineer to confirm a re-run, with a reason, before it acts. Which MCP feature fits?',
+    options: ['Sampling', 'Roots', 'A prompt',
+      'Elicitation: the server asks the user for structured input against a JSON schema, through the client, and gets back accept, decline or cancel'],
+    answer: 3,
+    explain: 'Sampling asks the host’s model, not a person. Roots tell the server which URIs to work within. Prompts are templates the user picks before a call. Elicitation is the only feature that puts a person in the loop mid-call. It remains current in 2026-07-28.' },
+  { q: 'In 2026-07-28, how does the server get eng-104’s answer?',
+    options: ['It sends <code>elicitation/create</code> as its own request on the open connection', 'It polls the client',
+      'It returns <code>resultType: "input_required"</code> with <code>inputRequests</code> and an opaque <code>requestState</code>. The client calls the tool again, with a new JSON-RPC id, adding <code>inputResponses</code> and the unchanged <code>requestState</code>', 'Through a webhook'],
+    answer: 2,
+    explain: 'That is the multi round-trip request (MRTR) pattern. It replaces server-initiated requests, so a stateless server, or a different replica, can finish the call. The client must not inspect or change <code>requestState</code>.' },
+  { q: 'A LangGraph node makes 3 calls to a stdio server through <code>tools = await client.get_tools()</code>, and it is slow. What do you change?',
+    options: ['Open one session for the node with <code>async with client.session("ci") as s</code> and <code>load_mcp_tools(s)</code>. The default opens a new session, and over stdio a new process, for every call: 4 sessions for 3 calls',
+      'Raise the timeout', 'Switch the server to sampling', 'Cache the tool results'],
+    answer: 0,
+    explain: 'With langchain-mcp-adapters 0.3.2, the offline count was 4 <code>initialize</code> handshakes and 4 <code>tools/list</code> calls for 3 <code>tools/call</code> requests. With an explicit session it was 1, 1 and 3.' },
+  { q: 'A teammate says: “We gave the file server one root, <code>file:///srv/runbooks/payments</code>, so it cannot read anything else.” Is that right?',
+    options: ['Yes: the protocol enforces roots',
+      'No. Roots are advisory: they tell a cooperative server where to work. The server, and the OS permissions it runs with, must enforce the boundary. Roots are also deprecated in 2026-07-28', 'Yes, but only over stdio', 'No, because roots only apply to prompts'],
+    answer: 1,
+    explain: 'Nothing in the protocol stops a server from opening other paths. Treat roots as a hint, and enforce access with the server’s own allow-list and a sandbox, as you will in Module 6.' },
+  { q: 'Under MRTR, the server’s <code>ask()</code> resolver logged an audit line. After one accepted confirmation, how many audit lines are there, and why?',
+    options: ['One, because the tool body ran once', 'None, because resolvers do not run on retry',
+      'Two. Code before the question runs again on each round (the offline run showed the resolver twice and the tool body once), so keep side effects after the answer', 'Three, one per message'],
+    answer: 2,
+    explain: 'The server is stateless, so on the retry it rebuilds its position by running the question code again. It then finds the recorded answer instead of asking. It is the same lesson as a LangGraph node that resumes from <code>interrupt()</code> (Module 4).' }
+]);
+</script>
+</body>
+</html>

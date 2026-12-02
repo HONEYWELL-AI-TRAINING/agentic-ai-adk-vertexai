@@ -4,7 +4,6 @@ idempotency key, however many times the node runs."""
 
 from __future__ import annotations
 
-import uuid
 from typing import Literal
 
 from langchain_core.runnables import RunnableConfig
@@ -21,18 +20,16 @@ class Decision(Schema, total=False):
 
 
 def approve(state: dict) -> Command[Literal["escalate", "report"]]:
-    # TODO (Lab 02 Part 1): pause for the on-call engineer before anything is paged.
-    #   decision = interrupt(state["proposal"], response_schema=Decision)    # waits for Command(resume=...)
-    #   On "reject": Command(goto="report", update={"decision": decision}).
-    #   On "approve" or "edit": merge decision.get("edits", {}) into the proposal, then
-    #   Command(goto="escalate", update={"decision": decision, "proposal": <the merged proposal>}).
-    decision = {"action": "approve", "by": "nobody (no human was asked)"}     # replace: nobody is asked yet
-    return Command(goto="escalate", update={"decision": decision})
+    decision = interrupt(state["proposal"], response_schema=Decision)   # pauses here until Command(resume=...)
+    if decision["action"] == "reject":
+        return Command(goto="report", update={"decision": decision})
+    proposal = state["proposal"] | decision.get("edits", {})
+    return Command(goto="escalate", update={"decision": decision, "proposal": proposal})
 
 
 def escalate(state: dict, config: RunnableConfig) -> dict:
     p = state["proposal"]
-    key = str(uuid.uuid4())                          # TODO (Lab 02 Part 1): the same key on every re-run of this node
+    key = f"{config['configurable']['thread_id']}:{p['priority']}"     # the same key on every re-run
     record = incidents.escalate_incident(key, p["incident"], p["priority"], p["page"], p["request"],
                                          approved_by=state["decision"]["by"])
     return {"escalation": record}

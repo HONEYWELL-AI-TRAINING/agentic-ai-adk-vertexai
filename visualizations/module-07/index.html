@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 7 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-06/index.html">← Module 6</a><a href="../module-08/index.html">Module 8 →</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 7 · Day 3 · 2 hours</div>
+  <h1>Fine-Tuning LLMs on Vertex AI</h1>
+  <p class="lede">Interactive visualizations for each Module 7 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model
+    or starts a tuning job.</p>
+  <div class="note">How the pages were checked: the SDK call, the job configuration fields, the job states and the <code>tuned_model</code> fields were checked against <code>google-genai</code> 2.34, and the supported models, adapter sizes,
+    dataset limits, billing rule and JSONL shape against the Vertex AI Gemini supervised-tuning docs. The docs give no loss-curve guidance beyond “start with the defaults”, so the curves come from a small formula. Token prices are the Gemini 3.5 list prices read from the Google Cloud pricing page on 2 December 2026; accuracy, latency and every ticket are canned to show the shape of each effect.
+    The lab measures the real ones on your own data.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Decide when fine-tuning is the right tool, and tune and evaluate a Gemini model on Vertex AI against a prompted baseline on quality, latency and cost. <i>(Programme learning outcome 2.
+    Built from the outline’s topics and use case; no Module 7 guide or labs existed when these pages were written.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Vertex AI supervised tuning</span><span class="pill">Gemini Flash-tier</span><span class="pill">Python</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-when-to-fine-tune.html">
+      <div class="num">01</div><h3>When to fine-tune: prompting vs RAG vs fine-tuning vs distillation; what tuning fixes and what it does not</h3>
+      <p>Pick one of six failures of the ticket classifier and see which of four levers fixes it. Set your labels, baseline and volume to get the order to try them in, and the payback on cost.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-lora-and-sft.html">
+      <div class="num">02</div><h3>Parameter-efficient fine-tuning: LoRA intuition; supervised fine-tuning of Gemini on Vertex AI</h3>
+      <p>Change the adapter size and see how few weights LoRA trains. Then step a supervised tuning job from the JSONL file to a callable endpoint, with the real SDK code changing as you go.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-tuning-dataset.html">
+      <div class="num">03</div><h3>Building a tuning dataset from historical tickets: JSONL, quality, train/validation split, leakage and PII checks</h3>
+      <p>Run five checks over a ticket export and watch rows drop, text get redacted and the JSONL line change. Then split three ways and count the rows that leak.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-tuning-job.html">
+      <div class="num">04</div><h3>Running a tuning job: epochs, adapter size, learning-rate multiplier; reading loss curves</h3>
+      <p>Move four settings and read the training and validation curves. Tell a good fit from underfitting, overfitting and an unstable run, and pick the checkpoint to serve.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-evaluate-and-serve.html">
+      <div class="num">05</div><h3>Evaluating the tuned model against the prompted baseline; serving and versioning the tuned endpoint</h3>
+      <p>Score three arms on 200 held-out tickets, read the intervals and the gate, then promote the candidate behind a setting. Publish a new taxonomy and see what a frozen model costs you.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-open-models-and-distillation.html">
+      <div class="num">06</div><h3>Stretch: LoRA / QLoRA on an open model at overview level; distillation</h3>
+      <p>Size the GPU memory for full fine-tuning, LoRA and QLoRA. Then filter a teacher’s labels for a distillation set and see why a cleaner set can mean a weaker student on the rare categories.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: classify tickets into 40+ internal categories - the prompted model drifts on rare categories and costs too much; a tuned Flash-tier model matches the house format at a fraction of the cost</li>
+      <li>Lab: build a tuning dataset and launch a supervised tuning job; while it runs, evaluate a pre-tuned reference model against the prompted baseline on accuracy, latency and cost per 1,000 tickets</li>
+      <li>Solution Build: tuning dataset and job; tuned ticket classifier with comparison report</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 7 opens Day 3: it builds the tuned Flash-tier classifier that the Module 8 specialists can use,
+    and that the Module 10 evaluation harness regression-tests against the prompted baseline.</p>
+</div>
+<script>renderProgramme('progmap', 'M07', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M08', 'M09', 'M10']);</script>
+</body>
+</html>
