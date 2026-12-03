@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safe releases</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .sl { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 13 · Production Deployment &amp; AgentOps</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Safe releases: canary and shadow rollout; rollback</h1>
+  <p class="lede">The gate passed, but a rare fault can still get through. Canary puts a small share of real users on the candidate; shadow copies traffic and throws the answers away, so it risks only your bill and your tools.
+    Slide the share, switch strategy, then roll back and see what the old revision finds.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">rollout strategy</span>
+      <div class="seg" id="st"><button data-v="canary" aria-pressed="true">Canary</button><button data-v="shadow" aria-pressed="false">Shadow</button></div>
+      <label class="range">traffic share <input type="range" id="pc" min="1" max="50" step="1" value="5" aria-label="Share of traffic sent to the candidate in percent"> <b id="pcv"></b></label></div>
+    <div class="ctlrow"><span class="ctl-label">conditions</span>
+      <button id="real" aria-pressed="false">Mirrored runs call real tools (shadow)</button>
+      <button id="wrote" aria-pressed="false">v43 has written sessions and memory</button>
+      <button class="danger" id="rb">Roll back to r-42</button><button id="reset">Reset</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 260" role="img" aria-label="Traffic from users split by a router between revision r-42 and the candidate r-43; in shadow mode the candidate receives copies whose answers are discarded"></svg></div>
+    <div class="stats" id="stats"></div>
+    <pre class="code" id="cmd" aria-label="Cloud Run commands for the current state"></pre>
+    <div id="expl" class="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. 600 requests an hour; the candidate has a rare fault that spoils 2% of the requests it answers; a human or judge needs 5 bad answers to be sure; $0.0602 a request (Module 12); 8% of requests call a tool that restarts a service. Revision names are synthetic. Canary uses the documented Cloud Run tag and traffic-percentage commands; Agent Engine revision splits are documented as Preview; shadow for agents is a design you build.</p>
+  </div>
+
+  <h2>Canary, shadow and rollback compared</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th></th><th>Canary</th><th>Shadow</th></tr></thead>
+      <tbody>
+        <tr><td>Who sees the candidate’s answer</td><td>The small share routed to it</td><td>Nobody; it is scored and discarded</td></tr>
+        <tr><td>What it costs</td><td>No extra requests</td><td>Every mirrored request is paid twice</td></tr>
+        <tr><td>The trap</td><td>Too little traffic to see a rare failure</td><td>Side effects: a mirrored run that calls real tools is not a copy</td></tr>
+        <tr><td>Mechanism</td><td>Cloud Run revision tags and percentages; Agent Engine revision traffic split (Preview)</td><td>You build it: sampled requests to a dry-run candidate, Module 9 approval gates closed</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Production baseline:</b> run shadow first on read-only or dry-run tools to compare answers at no user risk, then canary a few percent while watching the Module 12 error and tool-failure metrics, and keep the previous revision serving-ready so a rollback is a traffic move you have already practised.</div>
+  <div class="callout warn"><b>Common trap:</b> rolling back the code but not the data. Sessions, memory and a tuned adapter written by the new version may not suit the old one, so test the way back and keep the release record from Topic 3 to know what to restore.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-ci-cd-and-the-evaluation-gate.html"><small>← Previous</small>CI/CD and the evaluation gate</a>
+    <a class="next" href="05-running-in-production.html"><small>Next →</small>Running in production</a>
+  </div>
+</div>
+
+<script>
+const DATA = { vol: 600, fault: 0.02, need: 5, cost: 0.0602, restartShare: 0.08, sessions: 14, memory: 6 };
+const S = { st: 'canary', pc: 5, real: false, wrote: false, rolled: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+function calc() {
+  const p = S.rolled ? 0 : S.pc / 100, cand = DATA.vol * p, bad = cand * DATA.fault;
+  return { cand, bad, hurt: S.st === 'canary' ? bad : 0, hrs: bad ? DATA.need / bad : Infinity,
+    extra: S.st === 'shadow' ? cand * DATA.cost : 0, dup: S.st === 'shadow' && S.real ? cand * DATA.restartShare : 0 };
+}
+function render() {
+  const c = calc(), p = S.rolled ? 0 : S.pc; svg.innerHTML = '';
+  const shadow = S.st === 'shadow', sw = v => Math.max(3, v * 1.6);
+  el('rect', { x: 20, y: 100, width: 110, height: 60, rx: 8, fill: 'var(--surface-2)', stroke: 'var(--p0)', 'stroke-width': 2 }, svg);
+  el('text', { x: 75, y: 128, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: 'Users' }, svg);
+  el('text', { x: 75, y: 146, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: DATA.vol + ' req/h' }, svg);
+  el('rect', { x: 250, y: 100, width: 110, height: 60, rx: 8, fill: 'var(--surface-2)', stroke: 'var(--p3)', 'stroke-width': 2 }, svg);
+  el('text', { x: 305, y: 128, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: 'Router' }, svg);
+  el('text', { x: 305, y: 146, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'tags + percentages' }, svg);
+  el('line', { x1: 130, y1: 130, x2: 250, y2: 130, stroke: 'var(--p0)', 'stroke-width': 8 }, svg);
+  const stable = shadow ? 100 : 100 - p;
+  el('line', { x1: 360, y1: 120, x2: 600, y2: 70, stroke: 'var(--ok)', 'stroke-width': sw(stable / 6) }, svg);
+  el('line', { x1: 360, y1: 140, x2: 600, y2: 190, stroke: shadow ? 'var(--warn)' : 'var(--bad)', 'stroke-width': sw(p / 6), 'stroke-dasharray': shadow ? '6 4' : '0', opacity: p ? 1 : 0.2 }, svg);
+  const rev = (y, name, sub, col, on) => { el('rect', { x: 600, y, width: 170, height: 60, rx: 8, fill: 'var(--surface-2)', stroke: col, 'stroke-width': on ? 3 : 1.5, opacity: on ? 1 : 0.5 }, svg); el('text', { x: 685, y: y + 26, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: name }, svg); el('text', { x: 685, y: y + 44, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: sub }, svg); };
+  rev(40, 'r-42 (known good)', (S.rolled ? 100 : stable) + '% of live traffic', 'var(--ok)', true);
+  rev(160, 'r-43 (candidate)', S.rolled ? 'tagged cand, 0% traffic' : p + '%' + (shadow ? ' copied, discarded' : ' of live traffic'), shadow ? 'var(--warn)' : 'var(--bad)', !S.rolled);
+  el('text', { x: 480, y: 238, 'text-anchor': 'middle', 'font-size': 11.5, class: 'muted', text: shadow ? 'shadow: users always get r-42’s answer; r-43’s answer is only scored' : 'canary: the share on r-43 gets r-43’s answer, good or bad' }, svg);
+  if (S.wrote && !S.rolled) el('text', { x: 790, y: 200, 'font-size': 11, fill: 'var(--warn)', text: 'wrote ' + DATA.sessions + ' sessions' }, svg), el('text', { x: 790, y: 216, 'font-size': 11, fill: 'var(--warn)', text: 'and ' + DATA.memory + ' memory items' }, svg);
+  document.getElementById('pcv').textContent = S.rolled ? '0% (rolled back)' : p + '%';
+  ['real', 'wrote'].forEach(k => document.getElementById(k).setAttribute('aria-pressed', String(S[k])));
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${c.hurt.toFixed(1)}</b><span>users hurt / hour</span></div><div class="stat"><b>${isFinite(c.hrs) ? c.hrs.toFixed(1) + ' h' : '–'}</b><span>to see ${DATA.need} bad answers</span></div><div class="stat"><b>$${c.extra.toFixed(2)}</b><span>extra spend / hour</span></div><div class="stat"><b>${c.dup.toFixed(1)}</b><span>duplicated side effects / hour</span></div>`;
+  document.getElementById('cmd').innerHTML = S.rolled ? '<span class="cm"># regression seen: put all traffic back on the known-good revision</span>\ngcloud run services update-traffic myservice --to-revisions r-42=100'
+    : '<span class="cm"># candidate deployed without traffic, tagged</span>\ngcloud run deploy myservice --image IMAGE_URL --no-traffic --tag cand\n' + (shadow ? '<span class="cm"># shadow: not a gcloud flag; your code copies sampled requests to the cand tag and discards the answers</span>' : 'gcloud run services update-traffic myservice --to-tags cand=' + p);
+  const n = document.getElementById('expl');
+  if (S.rolled) { n.className = 'note ' + (S.wrote ? 'warn' : 'ok'); n.innerHTML = S.wrote ? `<b>Traffic is back on r-42, but the state is not.</b> r-43 wrote ${DATA.sessions} sessions and ${DATA.memory} memory items; check that r-42 can read them, or restore or quarantine them.` : '<b>Rolled back.</b> Nothing was written by r-43, so a pointer move was enough.'; }
+  else if (shadow) { n.className = 'note ' + (S.real ? 'bad' : 'ok'); n.innerHTML = S.real ? `<b>Unsafe shadow.</b> The copies call real tools, so about ${c.dup.toFixed(1)} restart_service calls an hour happen twice. Run mirrored requests against read-only or dry-run tools with the approval gate closed.` : `<b>No user is hurt</b>, but you pay $${c.extra.toFixed(2)} an hour for the copies, and bad answers are seen only because you score them.`; }
+  else { n.className = 'note ' + (c.hrs > 24 ? 'warn' : 'ok'); n.innerHTML = c.hrs > 24 ? `<b>Too little traffic.</b> At ${p}% the candidate answers ${c.cand.toFixed(0)} requests an hour, so a 2% fault takes ${c.hrs.toFixed(0)} hours to show.` : `<b>Visible in ${c.hrs.toFixed(1)} hours</b>, with ${c.hurt.toFixed(1)} users an hour getting a bad answer meanwhile. A larger share finds it sooner and hurts more people per hour.`; }
+}
+segBind('st', v => { S.st = v; S.rolled = false; render(); logLine(logEl, v === 'canary' ? '<b>Canary</b>: real users on the candidate.' : '<b>Shadow</b>: copies only, answers discarded.', true); });
+const pc = document.getElementById('pc'); pc.oninput = () => { S.pc = +pc.value; S.rolled = false; render(); }; pc.onchange = () => logLine(logEl, `Share <b>${S.pc}%</b>: ${calc().hrs.toFixed(1)} h to see ${DATA.need} bad answers.`);
+['real', 'wrote'].forEach(k => document.getElementById(k).onclick = () => { S[k] = !S[k]; render(); logLine(logEl, `${k === 'real' ? 'Mirrored runs call real tools' : 'v43 wrote sessions and memory'}: <b>${S[k]}</b>.`); });
+document.getElementById('rb').onclick = () => { S.rolled = true; render(); logLine(logEl, 'Traffic moved: <b>r-42 = 100%</b>.', true); };
+document.getElementById('reset').onclick = () => { Object.assign(S, { st: 'canary', pc: 5, real: false, wrote: false, rolled: false }); pc.value = 5; document.querySelectorAll('#st button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === 'canary'))); render(); logLine(logEl, 'Reset.'); };
+render(); logLine(logEl, 'Canary at 5%: the candidate has a rare fault. How long until you see it?');
+
+renderQuiz('quiz', [
+  { q: 'Canary at 5%. About how many users an hour get a bad answer, and how long until 5 bad answers have been seen?', options: ['6 an hour, 0.8 hours', '0.6 an hour, about 8 hours', '30 an hour, 1 hour', '0.06 an hour, 83 hours'], answer: 1, explain: '5% of 600 is 30 requests an hour on the candidate; 2% of those is 0.6 bad answers an hour. Five bad answers take 5 ÷ 0.6 ≈ 8.3 hours.' },
+  { q: 'Switch to shadow at 5%. Who sees the candidate’s bad answers, and what is the price?', options: ['5% of users; nothing extra', 'Nobody; about $1.81 an hour for the mirrored requests', 'Everybody; double the bill', 'Nobody; nothing extra'], answer: 1, explain: 'Users always get the stable revision’s answer. The 30 mirrored requests an hour cost 30 × $0.0602 ≈ $1.81, because every mirrored request is paid twice.' },
+  { q: 'Your shadow runs call the real <code>restart_service</code> tool. What do you do?', options: ['Nothing: shadow answers are discarded so side effects are too', 'Point mirrored runs at read-only or dry-run tools and keep the approval gate closed', 'Raise the mirror share so errors show sooner', 'Switch to a canary of 50%'], answer: 1, explain: 'Discarding the answer does not undo the action. At 5% about 2.4 mirrored restarts an hour would happen on top of the real ones. A shadow copy must not send, write or approve anything.' },
+  { q: 'Misconception: “rollback is just a traffic move, so it is always safe.” Tick <i>v43 has written sessions and memory</i>, then roll back. What do you learn?', options: ['Nothing changes: rollback undoes everything', 'Traffic returns to r-42, but the 14 sessions and 6 memory items written by r-43 remain and may not suit r-42', 'The rollback fails because the revision was deleted', 'Memory is always deleted on rollback'], answer: 1, explain: 'The pointer move restores code, not data. Test the way back, and decide whether to restore, migrate or quarantine what the new version wrote.' },
+  { q: 'Canary at 1%. The same 2% fault now takes about 42 hours to show. What is this the trap of?', options: ['Shadow, because it costs money', 'A canary with too little traffic to see a rare failure', 'A gate with too small a margin', 'Cold starts'], answer: 1, explain: '1% of 600 is 6 requests an hour, 0.12 bad answers an hour, so 5 ÷ 0.12 ≈ 41.7 hours. A small share protects users but delays detection; pair it with the gate and with shadow scoring.' }
+]);
+</script>
+</body>
+</html>

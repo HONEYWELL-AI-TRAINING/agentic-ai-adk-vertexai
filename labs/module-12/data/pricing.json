@@ -1,0 +1,11 @@
+{
+  "_note": "ILLUSTRATIVE prices in USD per million tokens. The offline stand-ins are priced as if they were two Gemini tiers, so the dashboards have realistic proportions. For a real run, replace these with the figures on the Vertex AI pricing page (or set PRICE_INPUT_PER_MTOK and PRICE_OUTPUT_PER_MTOK) and record the date.",
+  "currency": "USD",
+  "source": "course-illustrative; same order of magnitude as Module 7 section 6.3 and Module 10 data/pricing.json",
+  "as_of": "2026-12-02",
+  "models": [
+    {"match": "offline-stand-in-lite", "tier": "lite",     "in": 0.10, "out": 0.40},
+    {"match": "offline-stand-in",      "tier": "standard", "in": 1.25, "out": 10.00},
+    {"match": "offline-desk",          "tier": "standard", "in": 0.30, "out": 2.50}
+  ]
+}

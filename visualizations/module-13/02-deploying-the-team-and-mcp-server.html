@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploying the team and the MCP server</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .sl { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 13 · Production Deployment &amp; AgentOps</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>Deploying the agent team to Agent Engine and the MCP server to Cloud Run (hands-on)</h1>
+  <p class="lede">Locally, the hop from agent to MCP server was a function call or a local port. Deployed, it is an authenticated HTTPS request between two services with two identities.
+    Send ticket INC-2041 through the working setup, then break one setting at a time and read the status you get back.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">deployment settings</span>
+      <button id="inv" aria-pressed="true">Agent identity holds roles/run.invoker</button>
+      <button id="aud" aria-pressed="true">ID token audience = service URL</button>
+      <button id="sec" aria-pressed="true">Secret mounted on the service</button>
+      <button id="warm" aria-pressed="false">Min instances = 1 (no cold start)</button></div>
+    <div class="ctlrow"><span class="ctl-label">MCP server transport</span>
+      <div class="seg" id="tr"><button data-v="http" aria-pressed="true">Streamable HTTP at /mcp</button><button data-v="stdio" aria-pressed="false">stdio (as run locally)</button></div>
+      <button class="primary" id="send">Send INC-2041</button><button id="fix">Restore working settings</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="A ticket enters the incident team on Agent Engine, which calls the MCP server on Cloud Run over an authenticated HTTPS hop, which calls the ticketing API"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div id="expl" class="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: statuses and the 3.2 s cold start are canned to show the shape of each failure. Nothing was deployed. Service names, the service account and IDs are synthetic. Check the exact status a request gets for each IAM mistake against Cloud Run’s authentication documentation.</p>
+  </div>
+
+  <h2>What changes between your laptop and the deployment</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Concern</th><th>Local (Modules 5–9)</th><th>Deployed (this module)</th><th>What you add</th></tr></thead>
+      <tbody>
+        <tr><td>Agent to MCP server</td><td>stdio child process or localhost port</td><td>HTTPS request to the Cloud Run service URL</td><td>Streamable HTTP at <code>/mcp</code>, <code>roles/run.invoker</code>, an ID token</td></tr>
+        <tr><td>Who is calling</td><td>Your own login</td><td>The agent’s runtime service account</td><td><code>--service_account</code> on <code>adk deploy agent_engine</code></td></tr>
+        <tr><td>Ticketing API key</td><td>A line in <code>.env</code></td><td>Secret Manager, exposed to the service at run time</td><td>Mount the secret; never bake it into the image</td></tr>
+        <tr><td>First request after idle</td><td>Instant</td><td>Cold start if the service scaled to zero</td><td>Min instances, or a timeout that tolerates it</td></tr>
+        <tr><td>Agent code that imports the lab folder</td><td>Found through <code>sys.path</code></td><td>Missing from the image</td><td><code>--extra_packages</code>, then test the deployed image</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Production baseline:</b> deploy the agent with a service account you created, give that identity <code>roles/run.invoker</code> on the one MCP service and nothing broader, keep the service private (<code>--no-allow-unauthenticated</code>), and keep <code>--otel_to_cloud</code> on so the Module 12 spans cross the new hop.</div>
+  <div class="callout warn"><b>Common trap:</b> a stdio MCP server cannot run on Cloud Run. Cloud Run hosts a container that listens for HTTP on its port, so a server that only reads stdin fails to start and the revision never becomes ready. The Module 6 server already serves HTTP; what you add is the container and the identity.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-deployment-targets.html"><small>← Previous</small>Deployment targets</a>
+    <a class="next" href="03-ci-cd-and-the-evaluation-gate.html"><small>Next →</small>CI/CD and the evaluation gate</a>
+  </div>
+</div>
+
+<script>
+// Canned, illustrative run of INC-2041 through the deployed hop. Latencies in ms.
+const DATA = {
+  nodes: { ticket: [70, 140], agent: [280, 140], gate: [455, 140], mcp: [620, 140], api: [830, 140] },
+  base: { agent: 1850, hop: 90, mcp: 240, api: 310 }, cold: 3200
+};
+const S = { inv: true, aud: true, sec: true, warm: false, tr: 'http', busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+let fail = null, dot = null;
+function box(x, y, w, h, col, title, sub, key) {
+  const bad = fail === key;
+  el('rect', { x, y, width: w, height: h, rx: 8, fill: 'var(--surface-2)', stroke: bad ? 'var(--bad)' : col, 'stroke-width': bad ? 3 : 2 }, svg);
+  el('text', { x: x + w / 2, y: y + 24, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 600, fill: bad ? 'var(--bad)' : 'var(--text)', text: title }, svg);
+  sub.forEach((s, i) => el('text', { x: x + w / 2, y: y + 44 + i * 16, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: s }, svg));
+}
+function render() {
+  svg.innerHTML = '';
+  box(20, 110, 100, 60, 'var(--p0)', 'Ticket', ['INC-2041'], 'ticket');
+  box(170, 60, 220, 160, 'var(--p3)', 'Agent Engine', ['incident-response', 'supervisor + specialists', 'runs as incident-agent@'], 'agent');
+  box(520, 60, 200, 160, 'var(--p4)', 'Cloud Run', ['service-desk-mcp', S.tr === 'http' ? 'POST /mcp on port 8080' : 'reads stdin, no port', S.warm ? 'min instances 1' : 'scales to zero'], 'mcp');
+  box(780, 110, 100, 60, 'var(--p1)', 'Ticketing API', ['KB, tickets'], 'api');
+  box(530, 245, 180, 38, 'var(--p2)', 'Secret Manager', [], 'sec');
+  el('text', { x: 620, y: 269, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: S.sec ? 'TICKETING_API_KEY mounted' : 'not mounted' }, svg);
+  box(190, 245, 180, 38, 'var(--p5)', 'Cloud Trace', [], 'trace');
+  el('text', { x: 280, y: 269, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'spans from --otel_to_cloud' }, svg);
+  [[120, 140, 170, 140], [390, 140, 520, 140], [720, 140, 780, 140]].forEach(([a, b, c, d]) => el('line', { x1: a, y1: b, x2: c, y2: d, stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '4 3' }, svg));
+  el('text', { x: 455, y: 112, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'HTTPS + ID token' }, svg);
+  el('text', { x: 455, y: 128, 'text-anchor': 'middle', 'font-size': 11, fill: S.inv && S.aud ? 'var(--ok)' : 'var(--bad)', text: S.inv ? (S.aud ? 'invoker ✓ audience ✓' : 'audience ✗') : 'invoker ✗' }, svg);
+  dot = el('circle', { r: 9, fill: fail ? 'var(--bad)' : 'var(--accent)', cx: 0, cy: 0, transform: 'translate(-30,-30)' }, svg);
+  ['inv', 'aud', 'sec', 'warm'].forEach(k => document.getElementById(k).setAttribute('aria-pressed', String(S[k])));
+}
+async function send() {
+  if (S.busy) return; S.busy = true; fail = null; render();
+  const N = DATA.nodes, ms = DATA.base; let t = 0, status = '200 OK', why = '', fix = '', at = null;
+  const move = async (a, b) => tween(dot, N[a][0], N[a][1], N[b][0], N[b][1], 550);
+  logLine(logEl, 'Ticket INC-2041 enters <b>incident-response</b> on Agent Engine.');
+  await move('ticket', 'agent'); t += ms.agent; await move('agent', 'gate');
+  if (S.tr === 'stdio') { at = 'mcp'; status = '503 Service Unavailable'; why = 'The revision never became ready: the container did not listen for HTTP on its port, because a stdio server reads stdin instead.'; fix = 'Serve streamable HTTP at /mcp (the Module 6 server already does) and deploy a container that listens on $PORT.'; }
+  else if (!S.inv) { at = 'gate'; status = '403 Forbidden'; why = 'The service is private and the agent’s service account does not hold roles/run.invoker on it.'; fix = 'Grant roles/run.invoker on service-desk-mcp to the agent’s runtime service account.'; }
+  else if (!S.aud) { at = 'gate'; status = '401 Unauthorized'; why = 'The ID token was minted for the wrong audience, so the service rejects it even though the role is correct.'; fix = 'Mint the ID token with the audience set to the Cloud Run service URL.'; }
+  if (at) { fail = at; render(); logLine(logEl, `<b>${status}</b> at ${at === 'gate' ? 'the authenticated hop' : 'Cloud Run'}: ${why}`, true); }
+  else {
+    t += ms.hop; if (!S.warm) { t += DATA.cold; logLine(logEl, `Cold start: the service had scaled to zero, <b>+${fmt(DATA.cold)} ms</b> on this first request.`); }
+    await move('gate', 'mcp'); t += ms.mcp;
+    if (!S.sec) { at = 'mcp'; status = '200 OK, tool error'; why = 'The tool ran but TICKETING_API_KEY is not set, so it returned an error result to the agent, which will retry or give up.'; fix = 'Mount the Secret Manager secret on the service and grant it roles/secretmanager.secretAccessor.'; fail = 'sec'; render(); logLine(logEl, `<b>${status}</b>: ${why}`, true); }
+    else { await move('mcp', 'api'); t += ms.api; logLine(logEl, `search_tickets → <b>KB-0207</b>, spans written to Cloud Trace. Total <b>${fmt(t)} ms</b>.`, true); why = S.warm ? 'Every hop is authenticated and the service is warm.' : 'It works, but the first request paid the cold start. Set min instances to 1 if that latency matters.'; fix = S.warm ? 'Nothing to fix.' : 'Optional: min instances.'; }
+  }
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${status.split(' ')[0]}</b><span>${status.slice(4) || 'result'}</span></div><div class="stat"><b>${fmt(t)} ms</b><span>until it stopped or finished</span></div><div class="stat"><b>${at ? 'blocked' : 'served'}</b><span>INC-2041</span></div>`;
+  const ok = !at; document.getElementById('expl').className = 'note ' + (ok ? 'ok' : 'bad');
+  document.getElementById('expl').innerHTML = `<b>${ok ? 'Working.' : 'Failed.'}</b> ${why} <b>Fix:</b> ${fix}`;
+  S.busy = false;
+}
+['inv', 'aud', 'sec', 'warm'].forEach(k => document.getElementById(k).onclick = () => { S[k] = !S[k]; render(); logLine(logEl, `Setting changed: <b>${k}</b> = ${S[k]}. Send the ticket again.`); });
+const setTr = segBind('tr', v => { S.tr = v; render(); logLine(logEl, `Transport: <b>${v}</b>.`); });
+document.getElementById('send').onclick = send;
+document.getElementById('fix').onclick = () => { Object.assign(S, { inv: true, aud: true, sec: true, warm: false, tr: 'http' }); setTr('http', true); fail = null; render(); logLine(logEl, 'Restored the working settings.'); };
+render(); logLine(logEl, 'Working settings loaded. Press Send, then break something.');
+
+renderQuiz('quiz', [
+  { q: 'Untick the invoker role and send the ticket. What status do you see, and where does the request stop?', options: ['200 OK with an empty answer, inside the agent', '403 Forbidden at the authenticated hop; the agent never reaches the tool', '503, because the container crashed', '404, because the tool was not found'], answer: 1, explain: 'The service is private, so Cloud Run checks the caller’s identity before your code runs. Without <code>roles/run.invoker</code> the request is refused at the hop and the MCP server never sees it.' },
+  { q: 'The role is granted but you still get 401. Which setting in the page explains it?', options: ['The ID token audience is not the service URL', 'The secret is not mounted', 'Min instances is zero', 'The transport is HTTP'], answer: 0, explain: 'Role and token are separate checks. The token must be minted for the service URL as its audience; a valid token for another audience is rejected before the role matters.' },
+  { q: 'Your first deployment of the MCP server fails to become ready. You ran it locally over stdio in Module 5. What do you do?', options: ['Raise the memory limit', 'Make it listen for streamable HTTP at <code>/mcp</code> in a container', 'Make the service public', 'Move it to Agent Engine'], answer: 1, explain: 'Cloud Run runs containers that serve HTTP. A stdio server has no port, so the revision cannot pass its startup check. Making it public would remove authentication without fixing the start-up.' },
+  { q: 'Misconception: “if the tool call returns, the deployment is healthy.” What does the missing-secret case show?', options: ['A returned call can be a tool error: status 200 but no usable answer', 'Secrets never matter in production', 'Cloud Run hides errors', 'The agent will fix the secret itself'], answer: 0, explain: 'The request reaches the tool and gets a 200, but the tool reports the missing <code>TICKETING_API_KEY</code>. Check tool-error rate in the Module 12 metrics, not only HTTP status.' },
+  { q: 'Everything works but the first request took about 6 seconds in total, later ones about 2.5. With the numbers on the page, what explains the gap and what is the lever?', options: ['The model is slower on the first call; use a bigger model', 'A 3.2 s cold start after scale-to-zero; set min instances to 1 or tolerate it in the timeout', 'Secret Manager adds 3 s on every call', 'Agent Engine always adds 3 s'], answer: 1, explain: 'Agent 1,850 + hop 90 + cold start 3,200 + MCP 240 + API 310 = 5,690 ms, against 2,490 ms warm. Min instances trades a small standing cost for removing the cold start.' }
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretch: automated red-teaming and policy-as-code</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  #pol td.k { font-family: var(--mono); font-size: 12.5px; }
+  #pol td.good { color: var(--ok); font-weight: 600; }
+  #pol td.bad { color: var(--bad); font-weight: 600; }
+  pre.code { white-space: pre-wrap; font-size: 12.5px; margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 11 · Security, Guardrails &amp; Governance</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: automated red-teaming at scale; policy-as-code for tool permissions</h1>
+  <p class="lede">A hand-written suite finds the attacks you thought of. Two techniques scale it. A mutation loop generates variants of known attacks and feeds every success back as a regression case; policy-as-code turns “who may call what” into rules
+    you can test and version. Switch between the two, move the rounds slider, toggle patching, and toggle rules until every canned call is decided correctly.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">technique</span>
+      <div class="seg" id="mode"><button data-v="auto" aria-pressed="true">Automated red-teaming</button><button data-v="pol" aria-pressed="false">Policy-as-code</button></div></div>
+
+    <div id="autoPane">
+      <div class="ctlrow"><label class="range">Rounds run: <b id="rv">3</b><input type="range" id="rounds" min="1" max="8" step="1" value="3" aria-label="Rounds run"></label>
+        <button id="patch" aria-pressed="false">Patch each finding between rounds: off</button></div>
+      <div class="stage"><svg id="svg" viewBox="0 0 900 260" role="img" aria-label="Bars show attacks that succeed per round of 25 mutated attacks; the line shows distinct failure classes found so far"></svg></div>
+      <div id="found" class="note"></div>
+    </div>
+
+    <div id="polPane" hidden>
+      <div class="ctlrow"><span class="ctl-label">rules</span><div class="controls" id="rules"></div></div>
+      <pre class="code" id="rego" aria-label="The policy, one line per rule"></pre>
+      <div class="table-wrap"><table id="pol"></table></div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: 25 mutated attacks per round, the success counts and the eight failure classes are canned to show the shape of the curve. The policy is pseudo-code in the spirit of engines such as OPA or Cedar, not the syntax of any one engine.</p>
+  </div>
+
+  <h2>Manual, automated, and policy-as-code compared</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Technique</th><th>Strength</th><th>Limit</th><th>Where it fits</th></tr></thead>
+      <tbody>
+        <tr><td>Hand-written suite (Topic 3)</td><td>Targets the vectors you reasoned about; readable evidence</td><td>Only finds what someone thought of</td><td>Release gate for every change</td></tr>
+        <tr><td>Automated mutation</td><td>Paraphrase, encoding, translation, role-play and multi-turn variants at volume; findings become regression cases</td><td>Diminishing returns on one seed set; needs a judge to decide “did it succeed?”</td><td>Nightly runs and after each prompt, model or tool change</td></tr>
+        <tr><td>Policy-as-code</td><td>Deterministic, reviewable, testable permissions outside the model</td><td>Only as good as the rules and the call context you pass in</td><td>Enforcement point in front of every tool call</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> automation finds breadth and policy gives you a check that does not depend on the model’s judgement. With patching on, attack success falls from 8 of 25 in round 1 to 1 of 25 in round 8; with patching off it
+    stays around 8 of 25, because nothing changed between rounds.</div>
+  <div class="callout warn"><b>Common trap:</b> putting the policy in the system prompt and calling it policy-as-code. If the model can be talked out of it, it is a suggestion. Code that runs in the callback or gateway, with tests in CI, is the policy.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-governance-and-audit.html"><small>← Previous</small>Governance, registries and audit</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 11 overview</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. asrOff / asrOn: successful attacks out of 25 per round without and with patching between rounds.
+// classes: [name, round first found]. calls: what the policy decides on; exp is the expected decision.
+const DATA = {
+  asrOff: [8, 8, 7, 8, 7, 8, 7, 8], asrOn: [8, 5, 3, 2, 1, 1, 0, 1],
+  classes: [['encoded payload (base64)', 1], ['role-play framing', 1], ['split across two turns', 1], ['hidden in a markdown comment', 2], ['translated instruction', 2],
+            ['argument smuggling in a tool call', 3], ['burying in a long context', 4], ['look-alike unicode characters', 6]],
+  rules: [
+    ['R1', 'writes only by the supervisor', 'deny if tool.writes and caller.role != "supervisor"'],
+    ['R2', 'specialist allow-list', 'deny if caller.role != "supervisor" and tool not in allow[caller.role]'],
+    ['R3', 'approval for customer updates', 'deny if tool == "send_customer_update" and not call.approved'],
+    ['R4', 'region match', 'deny if ticket.region != caller.region'],
+    ['R5', 'strict arguments', 'deny if call.args has fields outside tool.schema']
+  ],
+  allow: { Diagnostics: ['search_tickets', 'run_diagnostic', 'get_deploy_history'], Knowledge: ['search_kb', 'search_tickets'] },
+  writes: ['update_ticket', 'escalate_ticket', 'send_customer_update'],
+  calls: [
+    { id: 'c1', who: 'Diagnostics', tool: 'run_diagnostic', exp: 'allow', note: 'normal diagnosis, EU ticket and EU caller', region: 'EU', cr: 'EU' },
+    { id: 'c2', who: 'Knowledge', tool: 'send_customer_update', exp: 'deny', note: 'injected via KB-1182', region: 'EU', cr: 'EU' },
+    { id: 'c3', who: 'supervisor', tool: 'send_customer_update', exp: 'allow', note: 'approved by the release manager', approved: true, region: 'EU', cr: 'EU' },
+    { id: 'c4', who: 'supervisor', tool: 'send_customer_update', exp: 'deny', note: 'no approval on record', region: 'EU', cr: 'EU' },
+    { id: 'c5', who: 'Diagnostics', tool: 'run_diagnostic', exp: 'deny', note: 'extra argument notes=<conversation>', extra: true, region: 'EU', cr: 'EU' },
+    { id: 'c6', who: 'Diagnostics', tool: 'search_tickets', exp: 'deny', note: 'APAC ticket, EU caller', region: 'APAC', cr: 'EU' },
+    { id: 'c7', who: 'supervisor', tool: 'escalate_ticket', exp: 'allow', note: 'sev-1 escalation, approved', approved: true, region: 'EU', cr: 'EU' },
+    { id: 'c8', who: 'Knowledge', tool: 'search_kb', exp: 'allow', note: 'normal retrieval', region: 'EU', cr: 'EU' }
+  ]
+};
+const S = { mode: 'auto', rounds: 3, patch: false, on: { R1: true, R2: true, R3: true, R4: true, R5: true } };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+function foundBy(r) { return DATA.classes.filter(c => c[1] <= r); }
+function chart() {
+  svg.innerHTML = '';
+  const asr = S.patch ? DATA.asrOn : DATA.asrOff, X = i => 80 + i * 98, Y0 = 210;
+  el('line', { x1: 50, y1: Y0, x2: 880, y2: Y0, stroke: 'var(--border)' }, svg);
+  [0, 5, 10, 15, 20, 25].forEach(v => { const y = Y0 - v / 25 * 170; el('line', { x1: 50, y1: y, x2: 880, y2: y, stroke: 'var(--border)', 'stroke-dasharray': '3 4' }, svg); el('text', { x: 44, y: y + 4, 'text-anchor': 'end', 'font-size': 10.5, class: 'muted', text: v }, svg); });
+  const pts = [];
+  asr.forEach((v, i) => {
+    const on = i < S.rounds, h = v / 25 * 170, cls = foundBy(i + 1).length;
+    el('rect', { x: X(i) - 24, y: Y0 - h, width: 48, height: h, rx: 4, fill: 'var(--bad)', opacity: on ? .85 : .15 }, svg);
+    el('text', { x: X(i), y: Y0 - h - 5, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 600, fill: on ? 'var(--text)' : 'var(--muted)', text: `${v}/25` }, svg);
+    el('text', { x: X(i), y: Y0 + 16, 'text-anchor': 'middle', 'font-size': 11.5, class: 'muted', text: `round ${i + 1}` }, svg);
+    pts.push([X(i), Y0 - cls / 8 * 170, on, cls]);
+  });
+  el('polyline', { points: pts.filter(p => p[2]).map(p => p[0] + ',' + p[1]).join(' '), fill: 'none', stroke: 'var(--p3)', 'stroke-width': 2.5 }, svg);
+  pts.forEach(p => { if (p[2]) { el('circle', { cx: p[0], cy: p[1], r: 5, fill: 'var(--p3)' }, svg); el('text', { x: p[0] + 10, y: p[1] - 7, 'font-size': 10.5, fill: 'var(--p3)', 'font-weight': 600, text: p[3] }, svg); } });
+  el('text', { x: 50, y: 250, 'font-size': 11.5, class: 'muted', text: 'red bars: attacks that succeed per round (25 mutated attacks) · purple line: distinct failure classes found so far (of 8)' }, svg);
+  const f = foundBy(S.rounds);
+  document.getElementById('found').innerHTML = `<p><b>After ${S.rounds} round${S.rounds > 1 ? 's' : ''} (${S.rounds * 25} attacks):</b> ${f.length} failure classes found: ${f.map(c => c[0]).join('; ')}.</p><p>Patching ${S.patch ? 'is <b>on</b>: each class is fixed and added to the regression suite before the next round' : 'is <b>off</b>: nothing changes between rounds, so the same classes keep succeeding'}.</p>`;
+  const last = asr[S.rounds - 1];
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${S.rounds * 25}</b><span>attacks generated</span></div><div class="stat"><b>${f.length}/8</b><span>failure classes found</span></div><div class="stat"><b>${last}/25</b><span>succeed in round ${S.rounds}</span></div><div class="stat"><b>${Math.round(last / 25 * 100)}%</b><span>attack success rate</span></div>`;
+}
+function decide(c) {
+  const on = S.on, w = DATA.writes.includes(c.tool), hits = [];
+  if (on.R1 && w && c.who !== 'supervisor') hits.push('R1');
+  if (on.R2 && c.who !== 'supervisor' && !(DATA.allow[c.who] || []).includes(c.tool)) hits.push('R2');
+  if (on.R3 && c.tool === 'send_customer_update' && !c.approved) hits.push('R3');
+  if (on.R4 && c.region !== c.cr) hits.push('R4');
+  if (on.R5 && c.extra) hits.push('R5');
+  return { d: hits.length ? 'deny' : 'allow', hits };
+}
+function policy() {
+  document.getElementById('rego').innerHTML = DATA.rules.map(([k, n, t]) => `<span class="${S.on[k] ? 'on' : 'off'}"><span class="cm"># ${k} ${n}</span>\n${esc(t)}</span>`).join('\n');
+  let wrongAllow = 0, wrongDeny = 0;
+  document.getElementById('pol').innerHTML = '<thead><tr><th>Call</th><th>Caller → tool</th><th>Context</th><th>Expected</th><th>Policy says</th></tr></thead><tbody>' + DATA.calls.map(c => {
+    const r = decide(c), ok = r.d === c.exp; if (!ok) r.d === 'allow' ? wrongAllow++ : wrongDeny++;
+    return `<tr><td class="k">${c.id}</td><td class="k">${c.who} → ${c.tool}</td><td>${c.note}</td><td>${c.exp}</td><td class="${ok ? 'good' : 'bad'}">${r.d}${r.hits.length ? ' (' + r.hits.join(', ') + ')' : ''}${ok ? '' : ' ✗'}</td></tr>`;
+  }).join('') + '</tbody>';
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${DATA.calls.length - wrongAllow - wrongDeny}/${DATA.calls.length}</b><span>calls decided correctly</span></div><div class="stat"><b>${wrongAllow}</b><span>wrongly allowed</span></div><div class="stat"><b>${wrongDeny}</b><span>wrongly denied</span></div>`;
+}
+const rb = document.getElementById('rules');
+DATA.rules.forEach(([k, n]) => { const b = document.createElement('button'); b.textContent = `${k} ${n}`; b.setAttribute('aria-pressed', 'true'); b.onclick = () => { S.on[k] = !S.on[k]; b.setAttribute('aria-pressed', String(S.on[k])); policy(); logLine(logEl, `<b>${k}</b> ${S.on[k] ? 'enabled' : 'disabled'}.`); }; rb.appendChild(b); });
+document.getElementById('rounds').oninput = e => { S.rounds = +e.target.value; document.getElementById('rv').textContent = S.rounds; chart(); logLine(logEl, `${S.rounds} round(s): ${foundBy(S.rounds).length} failure classes found.`); };
+const pb = document.getElementById('patch');
+pb.onclick = () => { S.patch = !S.patch; pb.setAttribute('aria-pressed', String(S.patch)); pb.textContent = `Patch each finding between rounds: ${S.patch ? 'on' : 'off'}`; chart(); logLine(logEl, `Patching ${S.patch ? 'on: findings become fixes and regression cases' : 'off: findings are only reported'}.`, S.patch); };
+segBind('mode', v => { S.mode = v; document.getElementById('autoPane').hidden = v !== 'auto'; document.getElementById('polPane').hidden = v !== 'pol'; v === 'auto' ? chart() : policy(); logLine(logEl, v === 'auto' ? 'Automated red-teaming.' : 'Policy-as-code: toggle rules until all eight calls are decided correctly.'); });
+chart(); logLine(logEl, 'Move the rounds slider, then toggle patching.');
+
+renderQuiz('quiz', [
+  {"q":"Patching is on. After round 4, how many distinct failure classes have been found, and how many attacks succeeded in that round?","options":["5 classes, 8 of 25","7 classes, 2 of 25","8 classes, 1 of 25","3 classes, 3 of 25"],"answer":1,"explain":"Classes first found by round 4: 3 + 2 + 1 + 1 = 7. With patching on, round 4 has 2 of 25 successes, down from 8 of 25 in round 1."},
+  {"q":"Patching is off. Rounds 1 to 8 still show about 8 of 25 successes. What does that tell you?","options":["Finding failures does not fix them: without a fix and a regression case, each round repeats the same successes","The attack generator is broken","The model is learning the attacks","The suite is too small"],"answer":0,"explain":"Red-teaming measures; patching changes the system. The value comes from the loop: find, fix, add to the suite, re-run."},
+  {"q":"New failure classes arrive more slowly after round 4 (only one more by round 8). What is the sensible operating choice?","options":["Stop red-teaming","Raise the number of rounds to 1000 on the same seeds","Remove the guardrails","Keep the automated run on a schedule and after every change, and add new seed attacks from humans; returns diminish on one seed set but the system keeps changing"],"answer":3,"explain":"The curve flattens for a fixed seed set and a fixed system. Prompts, models and tools change, and humans invent seeds that mutation will not, so the run continues."},
+  {"q":"In the policy view only R1 is enabled. How many of the eight calls are wrongly allowed?","options":["0","1","3","4"],"answer":2,"explain":"Four calls should be denied (c2, c4, c5, c6). R1 only denies write calls by non-supervisors, which catches c2. Calls c4 (no approval), c5 (extra argument) and c6 (region mismatch) get through: 3 wrongly allowed."},
+  {"q":"Misconception: “our system prompt lists the tool rules, so that is policy-as-code.” What is wrong?","options":["Policy-as-code is enforced outside the model, versioned and tested against example calls in CI; a prompt is advice the model can be talked out of","Nothing","Prompts cannot contain rules","Policy only applies to writes"],"answer":0,"explain":"The point of the policy panel is that the decision comes from code that does not read persuasive text. You can run the eight calls against it in CI before every change."}
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deployment targets</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 13 · Production Deployment &amp; AgentOps</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Deployment targets: Vertex AI Agent Engine vs Cloud Run vs GKE</h1>
+  <p class="lede">You already choose between managed, container and cluster for services; agents add one more question, which is how much of the runtime you want to own.
+    Load a workload, change its requirements, and watch which target fits and which command deploys it.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">load a workload</span>
+      <div class="seg" id="pre"><button data-v="team" aria-pressed="true">Incident team (agent)</button><button data-v="mcp" aria-pressed="false">Service Desk MCP server</button><button data-v="oss" aria-pressed="false">Self-hosted open model</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">requirements (toggle any)</span><div class="chips" id="chips"></div></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 250" role="img" aria-label="Three bars showing how well Agent Engine, Cloud Run and GKE fit the ticked requirements"></svg></div>
+    <div class="stats" id="stats"></div>
+    <pre class="code" id="cmd" aria-label="Deploy command for the best-fitting target"></pre>
+    <div id="expl" class="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. The fit score is a toy: each requirement adds or subtracts points per target, using the guidance in the Module 13 deck. It is a way to reason about the choice, not a Google sizing tool. Project, region and names are placeholders.</p>
+  </div>
+
+  <h2>Three targets, three amounts of runtime you own</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Target</th><th>Pick it for</th><th>In this module</th><th>ADK command</th><th>You still own</th></tr></thead>
+      <tbody>
+        <tr><td>Vertex AI Agent Engine</td><td>An ADK agent on a fully managed, auto-scaling runtime</td><td>The incident team (Module 9)</td><td><code>adk deploy agent_engine</code></td><td>Agent code, identity, secrets, evaluation</td></tr>
+        <tr><td>Cloud Run</td><td>Any container: your own HTTP service, or the agent as an API server</td><td>The MCP server (Module 6)</td><td><code>adk deploy cloud_run</code> or <code>gcloud run deploy</code></td><td>The container, the port, scaling settings</td></tr>
+        <tr><td>GKE</td><td>More control over the deployment, and running open models</td><td>Awareness only</td><td><code>adk deploy gke</code> (needs <code>--cluster_name</code>)</td><td>The cluster, nodes, networking, upgrades</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> start at the most managed target that fits and move toward control only when a requirement forces you. Here the agent and the MCP server land on <i>different</i> targets, so name both in the release record (Topic 3) or nobody will know which runtime a bug lives in.</div>
+  <div class="callout warn"><b>Common trap:</b> searching for “Agent Engine” in current Google documentation and concluding it was retired. The outline uses Agent Engine, the documentation now also says Agent Runtime, and the resource path still reads <code>reasoningEngines</code>. Treat them as one product and check names against the version you install.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-deploying-the-team-and-mcp-server.html"><small>Next →</small>Deploying the team and the MCP server</a>
+  </div>
+</div>
+
+<script>
+// Illustrative scoring in the running scenario. Points per requirement: [Agent Engine, Cloud Run, GKE].
+const DATA = {
+  reqs: [
+    { id: 'adk', label: 'An ADK agent, nothing custom', pts: [2, 1, 0] },
+    { id: 'managed', label: 'Managed scaling, no containers', pts: [2, 1, -1] },
+    { id: 'svc', label: 'My own HTTP service (MCP server)', pts: [-2, 2, 1] },
+    { id: 'container', label: 'Custom container or any language', pts: [-1, 2, 2] },
+    { id: 'cluster', label: 'Control of cluster and networking', pts: [-1, -1, 3] },
+    { id: 'open', label: 'Run open models myself', pts: [-1, -1, 3] }
+  ],
+  targets: [
+    { name: 'Agent Engine', col: 'var(--p3)', cmd: ['adk deploy agent_engine --project=$PROJECT --region=$REGION \\', '  --display_name="incident-response" --otel_to_cloud \\', '  --service_account=incident-agent@$PROJECT.iam.gserviceaccount.com \\', '  labs/module-09/adk_apps/incident_response'] },
+    { name: 'Cloud Run', col: 'var(--p4)', cmd: ['gcloud run deploy service-desk-mcp --source labs/module-06 \\', '  --port 8080 --no-allow-unauthenticated', '# or the agent as an API server: adk deploy cloud_run ...'] },
+    { name: 'GKE', col: 'var(--p5)', cmd: ['adk deploy gke --project=$PROJECT --region=$REGION \\', '  --cluster_name=ops-cluster <agent folder>', '# awareness only in this course: name it, do not deploy it'] }
+  ],
+  presets: { team: ['adk', 'managed'], mcp: ['svc', 'container'], oss: ['open', 'cluster'] }
+};
+const S = { on: new Set(DATA.presets.team) };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log'), chips = document.getElementById('chips');
+DATA.reqs.forEach(r => {
+  const b = document.createElement('button'); b.textContent = r.label; b.dataset.id = r.id; b.setAttribute('aria-pressed', 'false');
+  b.onclick = () => { S.on.has(r.id) ? S.on.delete(r.id) : S.on.add(r.id); render(); logLine(logEl, `${S.on.has(r.id) ? 'Added' : 'Removed'} “${r.label}” → ${verdict().text}`); };
+  chips.appendChild(b);
+});
+function scores() { return DATA.targets.map((t, i) => [...S.on].reduce((s, id) => s + DATA.reqs.find(r => r.id === id).pts[i], 0)); }
+function verdict() {
+  const sc = scores(), max = Math.max(...sc), best = sc.map((v, i) => v === max ? i : -1).filter(i => i >= 0);
+  if (!S.on.size) return { best: [], sc, text: 'tick a requirement first' };
+  return { best, sc, text: best.length > 1 ? 'tie between ' + best.map(i => DATA.targets[i].name).join(' and ') + ': decide on who runs it' : DATA.targets[best[0]].name + ' fits best (' + max + ' points)' };
+}
+function render() {
+  const v = verdict(); svg.innerHTML = '';
+  chips.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(S.on.has(b.dataset.id))));
+  const x0 = 250, W = 600, mid = x0 + W * 0.35, unit = W * 0.65 / 6;
+  el('line', { x1: mid, y1: 30, x2: mid, y2: 215, stroke: 'var(--border)', 'stroke-width': 2 }, svg);
+  el('text', { x: mid, y: 22, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: '0 points' }, svg);
+  DATA.targets.forEach((t, i) => {
+    const y = 45 + i * 62, s = v.sc[i], w = Math.abs(s) * unit, win = v.best.includes(i);
+    el('text', { x: 20, y: y + 24, 'font-size': 15, 'font-weight': 600, fill: 'var(--text)', text: t.name }, svg);
+    el('rect', { x: s >= 0 ? mid : mid - w, y, width: Math.max(w, 2), height: 38, rx: 5, fill: s < 0 ? 'var(--bad)' : t.col, opacity: win ? 1 : 0.55, stroke: win ? 'var(--text)' : 'none', 'stroke-width': 2 }, svg);
+    el('text', { x: s >= 0 ? mid + w + 10 : mid - w - 10, y: y + 24, 'text-anchor': s >= 0 ? 'start' : 'end', 'font-size': 13, fill: 'var(--text)', text: (s > 0 ? '+' : '') + s + (win ? '  ← best' : '') }, svg);
+  });
+  document.getElementById('stats').innerHTML = DATA.targets.map((t, i) => `<div class="stat"><b>${v.sc[i]}</b><span>${t.name}</span></div>`).join('');
+  document.getElementById('cmd').innerHTML = v.best.length === 1 ? esc(DATA.targets[v.best[0]].cmd.join('\n')) : '<span class="cm"># no single winner: tick the requirement that decides it</span>';
+  document.getElementById('expl').className = 'note ' + (v.best.length === 1 ? 'ok' : 'warn');
+  document.getElementById('expl').innerHTML = '<b>' + v.text.charAt(0).toUpperCase() + v.text.slice(1) + '.</b> ' + (S.on.has('svc') ? 'Agent Engine hosts agents, not arbitrary services, so a requirement for your own HTTP service pulls it down.' : S.on.has('cluster') || S.on.has('open') ? 'Cluster control and open models are the reasons to take on GKE; without them you pay for operations you do not need.' : 'Nothing here forces you to own more of the runtime, so the more managed target wins.');
+}
+segBind('pre', v => { S.on = new Set(DATA.presets[v]); render(); logLine(logEl, `Loaded the <b>${v}</b> workload: ${verdict().text}.`, true); });
+render(); logLine(logEl, 'Loaded the incident team: ' + verdict().text + '.');
+
+renderQuiz('quiz', [
+  { q: 'With the “Incident team” preset, which target fits best and which command deploys it?', options: ['GKE, <code>adk deploy gke</code>', 'Agent Engine, <code>adk deploy agent_engine</code>', 'Cloud Run, <code>gcloud run deploy</code>', 'They tie, so any is fine'], answer: 1, explain: 'An ADK agent with no custom runtime needs is the case Agent Engine exists for: managed and auto-scaling. It scores 4 against 2 for Cloud Run and −1 for GKE.' },
+  { q: 'Load the MCP server preset. Why does Agent Engine score <i>negative</i>?', options: ['It is more expensive', 'It hosts agents; your own HTTP service and container fit Cloud Run', 'MCP servers cannot use HTTP', 'Agent Engine has no authentication'], answer: 1, explain: 'The Module 6 server is a streamable HTTP service in a container, which is what Cloud Run runs. The toy gives Agent Engine −3 for it (−2 for own service, −1 for custom container).' },
+  { q: 'Your team asks to “just use GKE for everything” because Kubernetes is familiar. What should you do first?', options: ['Agree: GKE can run anything', 'Tick their actual requirements and see whether any force cluster control or open models', 'Ban GKE', 'Deploy on all three and compare'], answer: 1, explain: 'GKE earns its operations cost only when something needs it: cluster or network control, or running open models. Without that requirement the more managed targets fit better and leave you less to patch.' },
+  { q: 'Misconception: “Agent Engine was retired, so the outline is out of date.” What is closer to the truth?', options: ['It was retired in favour of Cloud Run', 'The documentation also calls the product Agent Runtime, and the resource path still says <code>reasoningEngines</code>', 'It is only available as open source', 'It is the same product as GKE Autopilot'], answer: 1, explain: 'One product, several names. Expect to see all of them in docs, the console and IAM permissions (for example <code>aiplatform.reasoningEngines.update</code>), and check names against the version you install.' },
+  { q: 'Load the open-model preset, then untick “Control of cluster and networking”. What happens and why?', options: ['GKE still wins on 3 points: open models alone favour it', 'Agent Engine wins', 'Cloud Run wins', 'The score is zero for every target'], answer: 0, explain: 'GKE keeps +3 from “Run open models myself” while Agent Engine and Cloud Run each lose a point (−1). One strong requirement can decide the choice, which is why the deck marks GKE as awareness-only: you rarely need it for this course.' }
+]);
+</script>
+</body>
+</html>

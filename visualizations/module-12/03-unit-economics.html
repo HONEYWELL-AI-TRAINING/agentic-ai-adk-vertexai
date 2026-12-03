@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit economics</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .sl { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 12 · Observability, AI Economics &amp; Cost Engineering</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>AI economics: unit cost per request and per resolved ticket; TCO including tuning and serving</h1>
+  <p class="lede">A request costs $0.0602, but you do not sell requests, you resolve tickets. Failed attempts, follow-up round trips and the fixed cost of tuning and tracing all land on the tickets that do get resolved.
+    Move the sliders and watch the cost per resolved ticket move much more than the cost per request.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">volume and outcome</span><div class="sl">
+      <label class="range">tickets / month <input type="range" id="tk" min="5000" max="50000" step="1000" value="20000" aria-label="Tickets per month"> <b id="tkv"></b></label>
+      <label class="range">resolution rate <input type="range" id="rr" min="40" max="90" step="5" value="70" aria-label="Resolution rate in percent"> <b id="rrv"></b></label>
+      <label class="range">requests / ticket <input type="range" id="rq" min="1" max="2" step="0.1" value="1.3" aria-label="Requests per ticket"> <b id="rqv"></b></label></div></div>
+    <div class="ctlrow"><span class="ctl-label">count in the total</span>
+      <div class="seg" id="scope"><button data-v="serve" aria-pressed="false">Serving tokens only</button><button data-v="tco" aria-pressed="true">Full TCO (tuning, eval, tracing)</button></div></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 250" role="img" aria-label="A stacked bar of monthly cost split into inference, tuning, evaluation and tracing, and a bar showing how many tickets were resolved"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div id="expl" class="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. $0.0602 per request is the canned INC-2041 trace from Topic 1. Fixed monthly items: fine-tuning job and data preparation $900 amortised over 12 months ($75), nightly Module 10 harness runs ($45), trace and log storage ($60). Engineering time and the human cost of unresolved tickets are not included.</p>
+  </div>
+
+  <h2>Cost per request vs cost per resolved ticket</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Measure</th><th>Formula</th><th>Good for</th><th>Blind spot</th></tr></thead>
+      <tbody>
+        <tr><td>Cost per request</td><td>input and output tokens × price, summed over the spans of one run</td><td>Comparing models, prompts and context budgets</td><td>Ignores retries, follow-ups and failure</td></tr>
+        <tr><td>Cost per ticket</td><td>requests per ticket × cost per request</td><td>Spotting chatty flows</td><td>Counts unresolved tickets as if they were value</td></tr>
+        <tr><td>Cost per <b>resolved</b> ticket</td><td>total spend ÷ tickets resolved</td><td>The number a budget owner compares with the alternative</td><td>Needs an honest definition of “resolved”</td></tr>
+        <tr><td>TCO</td><td>serving + tuning (amortised) + evaluation + tracing + review time</td><td>Deciding whether a tuned small model pays back (Topic 4)</td><td>Easy to leave out the items that are not on the model bill</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> report cost per resolved ticket next to the Module 10 task-success score. A cheaper route that resolves fewer tickets can cost more per resolved ticket, so every cost lever in Topic 4 is judged against both numbers.</div>
+  <div class="callout warn"><b>Common trap:</b> dividing spend by all tickets handled. Dropping resolution from 70% to 50% leaves the cost per request untouched and raises the cost per resolved ticket by 40%, because all of the spend is now spread over fewer successes.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-operational-metrics-and-alerts.html"><small>← Previous</small>Operational metrics and alerts</a>
+    <a class="next" href="04-cost-levers.html"><small>Next →</small>Cost levers</a>
+  </div>
+</div>
+
+<script>
+// Illustrative inputs. COST_REQ comes from the canned trace on Topic 1 (32,320 input and 1,980 output tokens).
+const DATA = { costReq: 0.0602, tuning: 75, evalRuns: 45, tracing: 60 };
+const S = { tk: 20000, rr: 70, rq: 1.3, scope: 'tco' };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+function calc() {
+  const reqs = S.tk * S.rq, inf = reqs * DATA.costReq, fixed = DATA.tuning + DATA.evalRuns + DATA.tracing;
+  const total = inf + (S.scope === 'tco' ? fixed : 0), resolved = S.tk * S.rr / 100;
+  return { reqs, inf, fixed, total, resolved, perResolved: total / resolved, perReqAll: total / reqs, perTicket: total / S.tk };
+}
+const $ = n => '$' + (n >= 100 ? fmt(n) : n.toFixed(4));
+function render() {
+  const c = calc(); svg.innerHTML = '';
+  const parts = [['Inference', c.inf, 'var(--p3)']].concat(S.scope === 'tco' ? [['Tuning', DATA.tuning, 'var(--p4)'], ['Evaluation', DATA.evalRuns, 'var(--p2)'], ['Tracing', DATA.tracing, 'var(--p1)']] : []);
+  el('text', { x: 20, y: 30, 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: 'Monthly spend: $' + fmt(c.total) }, svg);
+  let x = 20; const W = 860;
+  parts.forEach(([n, v, col]) => { const w = Math.max(2, v / c.total * W); el('rect', { x, y: 42, width: w, height: 34, rx: 4, fill: col, opacity: 0.9 }, svg); if (w > 70) el('text', { x: x + 8, y: 64, 'font-size': 12, fill: '#fff', text: n + ' $' + fmt(v) }, svg); x += w; });
+  if (S.scope === 'tco') el('text', { x: 880, y: 96, 'text-anchor': 'end', 'font-size': 11.5, class: 'muted', text: 'tuning $' + DATA.tuning + ' · evaluation $' + DATA.evalRuns + ' · tracing $' + DATA.tracing + ' (the thin slices on the right)' }, svg);
+  el('text', { x: 20, y: 140, 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: 'Tickets this month: ' + fmt(S.tk) }, svg);
+  const rw = W * S.rr / 100;
+  el('rect', { x: 20, y: 152, width: rw, height: 34, rx: 4, fill: 'var(--ok)', opacity: 0.85 }, svg);
+  el('rect', { x: 20 + rw, y: 152, width: W - rw, height: 34, rx: 4, fill: 'var(--bad)', opacity: 0.6 }, svg);
+  el('text', { x: 28, y: 174, 'font-size': 12, fill: '#fff', text: 'resolved ' + fmt(c.resolved) }, svg);
+  if (W - rw > 120) el('text', { x: 28 + rw, y: 174, 'font-size': 12, fill: '#fff', text: 'unresolved ' + fmt(S.tk - c.resolved) }, svg);
+  el('text', { x: 20, y: 222, 'font-size': 12.5, fill: 'var(--text)', text: `$${fmt(c.total)} ÷ ${fmt(c.resolved)} resolved = ${$(c.perResolved)} per resolved ticket` }, svg);
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>$${DATA.costReq.toFixed(4)}</b><span>per request (tokens only)</span></div>` +
+    `<div class="stat"><b>${$(c.perTicket)}</b><span>per ticket handled</span></div><div class="stat"><b>${$(c.perResolved)}</b><span>per resolved ticket</span></div><div class="stat"><b>${(c.perResolved / DATA.costReq).toFixed(1)}×</b><span>resolved ticket vs one request</span></div>`;
+  document.getElementById('expl').innerHTML = `<p>${fmt(c.reqs)} requests a month cost $${fmt(c.inf)} in tokens. ${S.scope === 'tco' ? `The fixed items add $${c.fixed} (${(c.fixed / c.total * 100).toFixed(0)}% of the total).` : 'Tuning, evaluation and tracing are left out: switch to full TCO to add them.'}
+    ${S.tk - c.resolved > 0 ? `<b>${((S.tk - c.resolved) / S.tk * 100).toFixed(0)}%</b> of the spend (about $${fmt(c.inf * (1 - S.rr / 100))} of the tokens) went on tickets that did not get resolved.` : ''}</p>`;
+}
+const bind = (id, key, show) => { const e = document.getElementById(id); const f = () => { S[key] = +e.value; document.getElementById(id + 'v').textContent = show(S[key]); }; e.oninput = () => { f(); render(); }; e.onchange = () => logLine(logEl, `${e.getAttribute('aria-label')}: <b>${show(S[key])}</b> → ${$(calc().perResolved)} per resolved ticket.`); f(); };
+bind('tk', 'tk', v => fmt(v)); bind('rr', 'rr', v => v + '%'); bind('rq', 'rq', v => v.toFixed(1));
+segBind('scope', v => { S.scope = v; render(); logLine(logEl, v === 'tco' ? 'Counting tuning, evaluation and tracing.' : 'Counting serving tokens only.'); });
+render(); logLine(logEl, 'Defaults: 20,000 tickets, 70% resolved, 1.3 requests per ticket.');
+
+renderQuiz('quiz', [
+  {"q":"With the defaults (full TCO), what is the cost per resolved ticket?","options":["$0.0602","About $0.047","About $0.1247","About $1.25"],"answer":2,"explain":"Inference: 26,000 requests × $0.0602 = $1,565. Add $180 of fixed items for $1,745, and divide by 14,000 resolved tickets: about $0.1247, roughly twice the cost of one request."},
+  {"q":"Drop the resolution rate to 50%. What happens to the cost per request and per resolved ticket?","options":["Both stay the same","Per request is unchanged; per resolved ticket rises 40% to about $0.1745","Per request rises 40%; per resolved ticket is unchanged","Both fall, because fewer tickets are billed"],"answer":1,"explain":"Spend is the same $1,745, spread over 10,000 resolved tickets instead of 14,000: $0.1745. The token bill does not shrink when the agent fails, which is why quality and cost belong in one report."},
+  {"q":"Cut requests per ticket from 1.3 to 1.0 (fewer follow-up round trips) at 70% resolution. Roughly what is the cost per resolved ticket?","options":["About $0.099","About $0.125","About $0.060","About $0.180"],"answer":0,"explain":"20,000 requests × $0.0602 = $1,204, plus $180 fixed, is $1,384; divided by 14,000 resolved tickets that is about $0.0989. Getting the answer right in one request is a cost lever as well as a quality one."},
+  {"q":"Misconception: “the tuning job is a one-off, so it does not belong in unit cost.” What is the better practice?","options":["Ignore it forever","Charge it all to the first ticket","Amortise it over its useful life (here $900 over 12 months, about $0.005 per resolved ticket) and re-open the sum when you retune","Charge it only to unresolved tickets"],"answer":2,"explain":"Amortisation puts the one-off spend on the tickets it serves. It also gives you the break-even test for tuning a smaller model: the monthly saving must exceed the monthly slice plus the cost of retuning."},
+  {"q":"Double the volume to 40,000 tickets a month, with the same resolution rate and requests per ticket. What does the cost per resolved ticket do?","options":["Halves to about $0.062","Stays exactly the same","Doubles","Falls only slightly, to about $0.118"],"answer":3,"explain":"Inference scales linearly with volume, so only the $180 of fixed items is diluted: ($3,130 + $180) ÷ 28,000 is about $0.1182. Volume does not fix a token-heavy flow; the levers in Topic 4 do."}
+]);
+</script>
+</body>
+</html>

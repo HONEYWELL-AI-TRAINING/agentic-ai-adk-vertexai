@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semantic caching and tracing backends</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  #pairs td.hit { font-weight: 600; }
+  #pairs td.bad { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
+  #pairs td.good { color: var(--ok); font-weight: 600; }
+  #pairs tr.off td { opacity: 0.5; }
+  #be td:first-child { width: 28%; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 12 · Observability, AI Economics &amp; Cost Engineering</a>
+    <div class="nav"><span>6 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 6 · Stretch</div>
+  <h1>Stretch: semantic caching; LangSmith / Langfuse as tracing alternatives</h1>
+  <p class="lede">A semantic cache answers a new question from an old answer when the two are “close enough”. In incident work a single changed ID makes two questions close in meaning and different in answer.
+    Drag the similarity threshold and find the setting that saves money without serving a wrong answer. Then switch tracing backends and see what changes when your spans leave Cloud Trace.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">similarity threshold</span>
+      <label class="range">cosine ≥ <input type="range" id="thr" min="0.80" max="0.99" step="0.01" value="0.92" aria-label="Similarity threshold"> <b id="thrv">0.92</b></label></div>
+    <div class="ctlrow"><span class="ctl-label">guards</span>
+      <button id="gEnt" aria-pressed="false">Entity guard: IDs and services must match exactly</button><button id="gRo" aria-pressed="false">Read-only guard: never cache an action request</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 170" role="img" aria-label="A number line of cosine similarity for eight query pairs, with a vertical threshold line; pairs that should not share an answer are drawn in red"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div id="expl" class="note"></div>
+    <div class="table-wrap"><table id="pairs"></table></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: eight canned pairs of a cached query and a new query, with canned cosine similarities from a toy embedding. “Correct to reuse” means the cached answer is still right for the new question. Saving is hits ÷ 8 × 1,000 requests × $0.0602, before the cost of the lookup.</p>
+  </div>
+
+  <h2>Same spans, different backend</h2>
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">send the OpenTelemetry spans to</span>
+      <div class="seg" id="bk"><button data-v="ct" aria-pressed="true">Cloud Trace</button><button data-v="ls" aria-pressed="false">LangSmith</button><button data-v="lf" aria-pressed="false">Langfuse</button></div></div>
+    <pre class="code" id="cfg" style="margin:10px 0 0"></pre>
+    <div class="table-wrap"><table id="be"></table></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative summary of how the three are commonly positioned, not a product comparison. Features, plans and prices change, so check each product’s current documentation before you decide.</p>
+  </div>
+
+  <div class="callout"><b>Engineering takeaway:</b> a semantic cache is a correctness risk with a cost benefit, not the other way round. Gate it with exact-match guards on the entities and the intent, cache only read-only answers with a short lifetime, and measure wrong-answer rate with the Module 10 harness before it goes live. Keep the traces in OpenTelemetry so that choosing or changing a backend is an exporter setting, not a rewrite.</div>
+  <div class="callout warn"><b>Common trap:</b> tuning the threshold on hit rate alone. At 0.92 here, five of eight pairs hit and three of those five are wrong. No threshold separates the pairs, because the difference between CR-3318 and CR-3322 is one token the embedding barely notices.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="05-finops.html"><small>← Previous</small>FinOps for AI</a>
+    <a class="next" href="index.html"><small>Done →</small>Back to Module 12 overview</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. ent: the pair differs in an entity (ID or service). act: the new query is an action, not a read.
+const DATA = {
+  pairs: [
+    { a: 'Is orders-api healthy right now?', b: 'is orders-api ok?', sim: 0.97, ok: true },
+    { a: 'Is CR-3318 safe to approve?', b: 'Is CR-3322 safe to approve?', sim: 0.96, ok: false, ent: true },
+    { a: 'What changed before INC-2041?', b: 'What changed before INC-2031?', sim: 0.95, ok: false, ent: true },
+    { a: 'Is payments-api down?', b: 'Is payments-api healthy?', sim: 0.94, ok: true },
+    { a: 'Is payments-api down?', b: 'Is identity-svc down?', sim: 0.93, ok: false, ent: true },
+    { a: 'How do I reset my VPN token?', b: 'VPN token reset steps', sim: 0.91, ok: true },
+    { a: 'Is DEP-8812 rolled back?', b: 'Roll back DEP-8812', sim: 0.88, ok: false, act: true },
+    { a: 'Status of orders-api', b: 'orders-api status page', sim: 0.85, ok: true }
+  ],
+  reqCost: 0.0602,
+  be: {
+    ct: { env: 'OTEL_EXPORTER_OTLP_ENDPOINT=<Cloud Trace / Google Cloud telemetry endpoint>',
+      rows: [['LLM-aware views', 'Generic span view; build token and cost charts yourself', 'warn'], ['Prompt versions, datasets, evals', 'Not included: keep the Module 10 harness', 'warn'], ['Where trace data lives', 'Your Google Cloud project, with IAM and audit logs you already run', 'ok'], ['Extra vendor to approve', 'None', 'ok'], ['Fits when', 'You are on Vertex AI and want one place for infrastructure and agent traces']] },
+    ls: { env: 'OTEL_EXPORTER_OTLP_ENDPOINT=<LangSmith OTLP endpoint> (plus an API key header)',
+      rows: [['LLM-aware views', 'Built in: run trees, prompt and response viewer, token and cost columns', 'ok'], ['Prompt versions, datasets, evals', 'Built in', 'ok'], ['Where trace data lives', 'Vendor-hosted by default; a self-hosted option exists on some plans', 'warn'], ['Extra vendor to approve', 'Yes, unless self-hosted', 'warn'], ['Fits when', 'The team already uses LangChain or LangGraph and wants traces, prompts and evals in one tool']] },
+    lf: { env: 'OTEL_EXPORTER_OTLP_ENDPOINT=<Langfuse OTLP endpoint> (plus an auth header)',
+      rows: [['LLM-aware views', 'Built in: trace tree, token and cost columns, session views', 'ok'], ['Prompt versions, datasets, evals', 'Built in', 'ok'], ['Where trace data lives', 'Your choice: vendor cloud, or self-hosted in your own network', 'ok'], ['Extra vendor to approve', 'Only for the hosted cloud', 'warn'], ['Fits when', 'You want an open-source, self-hostable LLM tracing tool next to Cloud Trace']] }
+  }
+};
+const S = { thr: 0.92, ent: false, ro: false, bk: 'ct' };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const hit = p => p.sim >= S.thr - 1e-9 && !(S.ent && p.ent) && !(S.ro && p.act);
+const X = s => 40 + (s - 0.8) / 0.2 * 820;
+function render() {
+  const P = DATA.pairs, hits = P.map(hit), nHit = hits.filter(Boolean).length, wrong = P.filter((p, i) => hits[i] && !p.ok).length, right = nHit - wrong;
+  svg.innerHTML = '';
+  el('line', { x1: 40, y1: 100, x2: 860, y2: 100, stroke: 'var(--border)', 'stroke-width': 2 }, svg);
+  [0.8, 0.85, 0.9, 0.95, 1.0].forEach(v => el('text', { x: X(v), y: 128, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: v.toFixed(2) }, svg));
+  el('rect', { x: X(S.thr), y: 30, width: 860 - X(S.thr) + 20, height: 90, fill: 'var(--accent-soft)', opacity: 0.6 }, svg);
+  el('line', { x1: X(S.thr), y1: 28, x2: X(S.thr), y2: 122, stroke: 'var(--warn)', 'stroke-width': 2.5 }, svg);
+  el('text', { x: X(S.thr) + 6, y: 24, 'font-size': 11.5, fill: 'var(--warn)', text: 'served from cache →' }, svg);
+  P.forEach((p, i) => {
+    const h = hits[i], col = p.ok ? 'var(--ok)' : 'var(--bad)', x = X(p.sim), y = 100 - (i % 2) * 28;
+    el('circle', { cx: x, cy: y, r: 11, fill: h ? col : 'var(--surface)', stroke: col, 'stroke-width': 2.5, opacity: (S.ent && p.ent) || (S.ro && p.act) ? 0.35 : 1 }, svg);
+    el('text', { x, y: y + 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: h ? '#fff' : col, text: String(i + 1) }, svg);
+  });
+  el('text', { x: 40, y: 156, 'font-size': 11.5, class: 'muted', text: 'green = safe to reuse · red = would serve a wrong answer · filled = served from cache at this threshold' }, svg);
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${nHit}/8</b><span>served from cache</span></div><div class="stat"><b style="color:var(--${wrong ? 'bad' : 'ok'})">${wrong}</b><span>wrong answers served</span></div>` +
+    `<div class="stat"><b>$${(right / 8 * 1000 * DATA.reqCost).toFixed(2)}</b><span>saved per 1,000 requests (correct hits)</span></div>`;
+  const ex = document.getElementById('expl');
+  ex.className = 'note ' + (wrong ? 'bad' : nHit ? 'ok' : '');
+  ex.innerHTML = wrong ? `<p><b>${wrong} of ${nHit} cached answers are wrong.</b> ${wrong > 1 ? 'They differ' : 'It differs'} from the cached question in an ID, a service or the intent, which the similarity score barely sees. Add a guard.</p>`
+    : nHit ? `<p>No wrong answers served, ${nHit} of 8 requests skip the model call.</p>` : '<p>Nothing is served from cache at this threshold: safe, and no saving.</p>';
+  document.getElementById('pairs').innerHTML = '<thead><tr><th>#</th><th>Cached query</th><th>New query</th><th>Cosine</th><th>Served from cache?</th></tr></thead><tbody>' +
+    P.map((p, i) => { const g = (S.ent && p.ent) || (S.ro && p.act); return `<tr class="${g ? 'off' : ''}"><td>${i + 1}</td><td>${p.a}</td><td>${p.b}</td><td>${p.sim.toFixed(2)}</td>` +
+      (hits[i] ? `<td class="${p.ok ? 'good' : 'bad'}">${p.ok ? 'yes, correct' : 'yes, WRONG'}</td>` : `<td>${g ? 'no (guard)' : 'no'}</td>`) + '</tr>'; }).join('') + '</tbody>';
+}
+function backend() {
+  const B = DATA.be[S.bk];
+  document.getElementById('cfg').innerHTML = `<span class="cm"># instrumentation unchanged; only the exporter target changes</span>\n${esc(B.env)}`;
+  document.getElementById('be').innerHTML = '<thead><tr><th>Question</th><th>Answer for this backend</th></tr></thead><tbody>' +
+    B.rows.map(r => `<tr><td>${r[0]}</td><td>${r[2] ? `<span class="pill ${r[2]}">${r[2] === 'ok' ? 'good fit' : 'check'}</span> ` : ''}${r[1]}</td></tr>`).join('') + '</tbody>';
+}
+const thr = document.getElementById('thr');
+thr.oninput = e => { S.thr = +e.target.value; document.getElementById('thrv').textContent = S.thr.toFixed(2); render(); };
+thr.onchange = () => logLine(logEl, `Threshold ${S.thr.toFixed(2)}.`);
+[['gEnt', 'ent', 'Entity guard on: pairs 2, 3 and 5 can no longer match.', 'Entity guard off.'], ['gRo', 'ro', 'Read-only guard on: action requests such as pair 7 bypass the cache.', 'Read-only guard off.']].forEach(([id, k, on, off]) => {
+  const b = document.getElementById(id); b.onclick = () => { S[k] = !S[k]; b.setAttribute('aria-pressed', String(S[k])); render(); logLine(logEl, S[k] ? on : off); };
+});
+segBind('bk', v => { S.bk = v; backend(); logLine(logEl, `Exporter now points at <b>${{ ct: 'Cloud Trace', ls: 'LangSmith', lf: 'Langfuse' }[v]}</b>; no instrumentation code changed.`); });
+render(); backend(); logLine(logEl, 'Drag the threshold, then switch the guards on.');
+
+renderQuiz('quiz', [
+  {"q":"Misconception: “similar questions have similar answers, so a high threshold makes a semantic cache safe.” At the default 0.92 what do you see?","options":["No wrong answers","Two wrong answers out of two hits","Wrong answers only for action requests","Five hits, three of them wrong: pairs differing only in a CR, an incident ID or a service score 0.93 to 0.96"],"answer":3,"explain":"Embeddings capture topic, not exact identifiers. “Is CR-3318 safe to approve?” and “Is CR-3322 safe to approve?” score 0.96, yet the answers differ. Similarity cannot replace an exact match on the entity."},
+  {"q":"You raise the threshold to 0.97 to remove every wrong answer. What does it cost?","options":["Nothing; it is the best setting","The saving rises","Only one pair in eight is served from cache, so almost all of the saving is gone","Wrong answers rise, because the threshold is too strict"],"answer":2,"explain":"Wrong pairs sit at 0.88 to 0.96, among the correct ones at 0.85 to 0.97, so a threshold alone cannot separate them. Removing every wrong answer this way leaves one hit, pair 1."},
+  {"q":"Turn on the entity guard and move the threshold to 0.85. One wrong answer is still served. Which pair, and what stops it?","options":["Pair 3; a longer cache lifetime","Pair 7: “Roll back DEP-8812” matched “Is DEP-8812 rolled back?”, and the read-only guard stops an action being answered from cache","Pair 1; raise the threshold","Pair 8; switch the backend"],"answer":1,"explain":"Same entity, different intent. A request to act must run through the approval-gated tools (Module 9) and never come back from cache. The guard checks the intent, not the similarity."},
+  {"q":"Both guards on at 0.85. What is the outcome?","options":["Four of eight served, zero wrong, about $30 saved per 1,000 requests","Eight of eight served, zero wrong","Four of eight served, one wrong","No hits at all"],"answer":0,"explain":"Pairs 1, 4, 6 and 8 are correct to reuse; pairs 2, 3, 5 and 7 are excluded by the guards. Four hits in eight is a 50% hit rate, and 500 skipped calls at $0.0602 each is about $30 per 1,000 requests. Measure the wrong-answer rate with the Module 10 harness before enabling it for real traffic."},
+  {"q":"Your team adopts Langfuse next to Cloud Trace because they want prompt and evaluation workflows in the trace tool. What do you have to rewrite?","options":["All the agent code, since spans are backend-specific","Nothing in the instrumentation: with OpenTelemetry you add or change the exporter target and credentials","The Module 10 golden dataset","The ADK agents’ tools"],"answer":1,"explain":"The point of OpenTelemetry is that instrumentation is vendor-neutral. The decision is about where data lives, which views you need and who must approve the vendor, which is what the table lists."}
+]);
+</script>
+</body>
+</html>

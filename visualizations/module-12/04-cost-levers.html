@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cost levers</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 12 · Observability, AI Economics &amp; Cost Engineering</a>
+    <div class="nav"><span>4 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 4</div>
+  <h1>Cost levers: model routing (including tuned small models), context budgets, caching, batch prediction, iteration caps</h1>
+  <p class="lede">You have the trace from Topic 1: six model calls, $0.0602. Pull the levers and watch each call’s cost change. Then read the quality gate: the cheapest setting is not the one you can ship.
+    Find the combination that saves the most while the Module 10 score holds.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">model routing</span>
+      <div class="seg" id="route"><button data-v="off" aria-pressed="true">All large</button><button data-v="mid" aria-pressed="false">Tuned small for triage + comms</button><button data-v="all" aria-pressed="false">All small</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">context budget</span>
+      <div class="seg" id="cap"><button data-v="0" aria-pressed="true">No cap on tool results</button><button data-v="1500" aria-pressed="false">1,500 tokens</button><button data-v="600" aria-pressed="false">600 tokens</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">caching and caps</span>
+      <button id="cache" aria-pressed="false">Cache the static prefix</button><button id="iter" aria-pressed="false">Iteration cap (max 8 LLM calls)</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 290" role="img" aria-label="Six bars, one per model call, showing the cost before the levers as an outline and after as a fill"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div id="expl" class="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Large model $1.25 / $10 and small model $0.10 / $0.40 per million input / output tokens (Module 10 lab pricing). The cached prefix is 1,800 tokens a call, billed at 25% of the input price, assuming a warm cache. Quality is the Module 10 task success on a canned 30-case set (baseline 24/30, gate: no more than one case lower). Runaway runs: 4% of requests, 6× the normal cost uncapped, 2.5× capped.</p>
+  </div>
+
+  <h2>The five levers and what each can break</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Lever</th><th>What it changes</th><th>Typical saving</th><th>How it fails</th></tr></thead>
+      <tbody>
+        <tr><td>Model routing</td><td>Sends easy calls (classify, draft a message) to a cheaper or tuned small model</td><td>Large: the price per token falls by an order of magnitude</td><td>Hard cases routed down; shows as a drop in task success or in tool-argument accuracy</td></tr>
+        <tr><td>Context budget</td><td>Caps what a tool result may add to the next call</td><td>Moderate; shrinks the biggest input spans</td><td>The cap cuts the line that mattered (the error in a long log)</td></tr>
+        <tr><td>Caching</td><td>Reuses a repeated prompt prefix: system prompt, tool schemas</td><td>Moderate; the static prefix is billed at a discount</td><td>Cold cache after expiry or a prompt edit; savings only if the prefix is stable and long enough</td></tr>
+        <tr><td>Batch prediction</td><td>Runs a large offline set asynchronously at a lower price</td><td>Roughly half on offer, for non-urgent work</td><td>Does not apply to live triage; use it for the nightly harness and backfills</td></tr>
+        <tr><td>Iteration cap</td><td>Stops a loop after a set number of model calls</td><td>Trims the tail of runaway runs</td><td>A cap set too low cuts off legitimate multi-step work</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> a cost lever is a hypothesis; the Module 10 harness is the experiment. With tuned small models on triage and communications the saving is about 43% and the score holds at 24/30. Sending everything to the small model saves 93% and drops to 20/30, a failed gate. Ship the first, never the second.</div>
+  <div class="callout warn"><b>Common trap:</b> pulling several levers at once and reporting one saving. Change one, run the harness, record the score and the cost, then combine. Otherwise you cannot tell which lever broke quality.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="03-unit-economics.html"><small>← Previous</small>Unit economics</a>
+    <a class="next" href="05-finops.html"><small>Next →</small>FinOps for AI</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. Each call: agent, input tokens, output tokens. Call 3 (index 2) is the second diagnostics call that carries the tool results.
+const DATA = {
+  calls: [['triage', 'plan', 2400, 150], ['diagnostics', 'call 1', 4600, 320], ['diagnostics', 'call 2', 9920, 380], ['change_risk', '', 3900, 260], ['communications', '', 5200, 420], ['triage', 'answer', 6300, 450]],
+  price: { L: [1.25, 10], S: [0.10, 0.40] }, prefix: 1800, cacheRate: 0.25, base: 24, tol: 1,
+  toolResults: { search_kb: 1800, get_job_logs: 3200 },
+  drop: { route: { off: 0, mid: 0, all: 4 }, cap: { 0: 0, 1500: 0, 600: 2 } },
+  runaway: { p: 0.04, uncapped: 6, capped: 2.5 }
+};
+const S = { route: 'off', cap: '0', cache: false, iter: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+function calcCalls(s) {
+  return DATA.calls.map(([agent, tag, inT, outT], i) => {
+    if (i === 2 && s.cap !== '0') { const cap = +s.cap; inT -= Object.values(DATA.toolResults).reduce((a, r) => a + Math.max(0, r - cap), 0); }
+    const m = s.route === 'all' ? 'S' : s.route === 'mid' && (agent === 'triage' || agent === 'communications') ? 'S' : 'L', p = DATA.price[m];
+    let inCost = inT * p[0]; if (s.cache) inCost -= DATA.prefix * p[0] * (1 - DATA.cacheRate);
+    return { agent, tag, m, inT, outT, cost: (inCost + outT * p[1]) / 1e6 };
+  });
+}
+const BASE = calcCalls({ route: 'off', cap: '0', cache: false }), baseTot = BASE.reduce((a, c) => a + c.cost, 0);
+function render() {
+  const cs = calcCalls(S), tot = cs.reduce((a, c) => a + c.cost, 0), q = DATA.base - DATA.drop.route[S.route] - DATA.drop.cap[S.cap], ok = q >= DATA.base - DATA.tol;
+  const r = DATA.runaway, exp = tot * (1 + r.p * ((S.iter ? r.capped : r.uncapped) - 1));
+  svg.innerHTML = '';
+  const max = Math.max(...BASE.map(c => c.cost)), X0 = 190, W = 560;
+  cs.forEach((c, i) => {
+    const y = 20 + i * 42, bw = BASE[i].cost / max * W, aw = c.cost / max * W;
+    el('text', { x: 20, y: y + 17, 'font-size': 12.5, fill: 'var(--text)', text: `${i + 1}. ${c.agent}${c.tag ? ' (' + c.tag + ')' : ''}` }, svg);
+    el('rect', { x: X0, y, width: bw, height: 26, rx: 4, fill: 'none', stroke: 'var(--muted)', 'stroke-dasharray': '4 3' }, svg);
+    el('rect', { x: X0, y, width: Math.max(2, aw), height: 26, rx: 4, fill: c.m === 'S' ? 'var(--p2)' : 'var(--p3)', opacity: 0.9 }, svg);
+    el('text', { x: X0 + bw + 8, y: y + 17, 'font-size': 11.5, class: 'muted', text: `$${c.cost.toFixed(5)}  ${c.m === 'S' ? 'small' : 'large'} · ${fmt(c.inT)} in` }, svg);
+  });
+  el('text', { x: 20, y: 282, 'font-size': 11.5, class: 'muted', text: 'dashed outline = baseline cost of that call' }, svg);
+  const save = 1 - tot / baseTot;
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>$${tot.toFixed(4)}</b><span>per normal request (was $${baseTot.toFixed(4)})</span></div><div class="stat"><b>${(save * 100).toFixed(1)}%</b><span>saving</span></div>` +
+    `<div class="stat"><b>$${exp.toFixed(4)}</b><span>expected incl. 4% runaway runs</span></div><div class="stat"><b style="color:var(--${ok ? 'ok' : 'bad'})">${q}/30</b><span>M10 task success (${ok ? 'gate passes' : 'gate fails'})</span></div>`;
+  const ex = document.getElementById('expl');
+  ex.className = 'note ' + (ok ? (save > 0.4 ? 'ok' : '') : 'bad');
+  ex.innerHTML = ok ? `<p>${save > 0 ? `Saving <b>${(save * 100).toFixed(1)}%</b> per request with the score held at ${q}/30.` : 'Baseline: all large, nothing capped or cached.'} ${S.iter ? 'The iteration cap does not change a normal request; it shrinks the expected cost of the runaways.' : ''}</p>`
+    : `<p><b>The gate fails.</b> ${DATA.base - q} cases lost (${q}/30 against a floor of ${DATA.base - DATA.tol}). A ${(save * 100).toFixed(0)}% saving that breaks the product is not a saving: back off ${S.route === 'all' ? 'the routing' : 'the context cap'} first.</p>`;
+}
+segBind('route', v => { S.route = v; render(); logLine(logEl, `Routing: <b>${v === 'off' ? 'all large' : v === 'mid' ? 'tuned small on triage and communications' : 'all small'}</b>.`, v === 'all'); });
+segBind('cap', v => { S.cap = v; render(); logLine(logEl, v === '0' ? 'Tool results uncapped.' : `Tool results capped at <b>${fmt(+v)} tokens</b>.`, v === '600'); });
+[['cache', 'cache', 'Static prefix cached (billed at 25%).', 'Cache off.'], ['iter', 'iter', 'Iteration cap on: runaway runs end at 8 calls.', 'Iteration cap off.']].forEach(([id, key, on, off]) => {
+  const b = document.getElementById(id); b.onclick = () => { S[key] = !S[key]; b.setAttribute('aria-pressed', String(S[key])); render(); logLine(logEl, S[key] ? on : off); };
+});
+render(); logLine(logEl, 'Start with routing, then add one lever at a time and watch the quality gate.');
+
+renderQuiz('quiz', [
+  {"q":"Route triage and communications to the tuned small model, leaving the rest large. What do you get?","options":["About 93% saving and a failed gate","No saving","About 43% saving ($0.034 a request) with the score still 24/30","A saving of 4%, with the score at 20/30"],"answer":2,"explain":"Triage and communications are 3 of 6 calls and about 46% of the cost here, and they are the easy ones. Moving them to the small model saves $0.0258 a request without costing a benchmark case."},
+  {"q":"Choose “All small” routing. Why is it not the answer, even though it is the cheapest?","options":["It is not cheaper than all large","The harness drops to 20/30, four cases below the baseline, so the gate fails","The price per token is higher for small models","It breaks tracing"],"answer":1,"explain":"The saving is about 93%, but the diagnostics and change-risk calls need the stronger model. A cost lever only counts if the Module 10 score holds within the agreed tolerance (here one case)."},
+  {"q":"Which lever applies to the nightly Module 10 evaluation run but not to live ticket triage?","options":["Iteration cap","Context budget","Model routing","Batch prediction: asynchronous, lower price, but you must wait for the result"],"answer":3,"explain":"A user waiting on an answer cannot queue for hours. An offline harness of a few hundred cases can, so batch is a lever for evaluation, backfills and bulk classification, not for the live path."},
+  {"q":"Cap tool results at 600 tokens and change nothing else. What do you see?","options":["About 8% saving, and the score falls to 22/30, outside the one-case tolerance","About 8% saving and the score is unchanged","About 25% saving and the score is unchanged","No change, because tool results are not model input"],"answer":0,"explain":"Tool results flow into the next call as input, so capping them shrinks the biggest span (diagnostics call 2 drops from 9,920 to 6,120 input tokens). At 600 the cap cuts the line of the log that mattered, so quality drops. 1,500 tokens saves about 4% with no loss."},
+  {"q":"Misconception: “an iteration cap lowers the cost of every request.” What does it actually do?","options":["Lowers every request by 20%","Does not change a normal request; it limits the cost of runaway loops, so the expected cost falls from about $0.072 to $0.064","Lowers the cost of normal requests by the cap ratio","Increases cost, since capped runs are retried"],"answer":1,"explain":"With 4% of runs looping at 6× cost, the expected cost per request is 1.20× the normal cost; capped at 2.5×, it is 1.06×. The cap is insurance against the tail, not a discount on the typical run."}
+]);
+</script>
+</body>
+</html>

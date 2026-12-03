@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metrics and alerts</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 12 · Observability, AI Economics &amp; Cost Engineering</a>
+    <div class="nav"><span>2 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 2</div>
+  <h1>Operational metrics: latency, error and tool-failure rates; dashboards and alerts</h1>
+  <p class="lede">At hour 14 a release makes the <code>get_job_logs</code> tool start failing. The agent retries and falls back, so users keep getting answers, only slower. Pick a metric and drag the threshold.
+    Find a setting that pages you at hour 14 without paging you for the blip at hour 7, and see which metric never fires at all.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">metric</span>
+      <div class="seg" id="metric"><button data-v="lat" aria-pressed="true">p95 latency</button><button data-v="err" aria-pressed="false">Error rate</button><button data-v="tool" aria-pressed="false">Tool-failure rate</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">alert rule</span>
+      <label class="range">threshold <input type="range" id="thr" aria-label="Alert threshold"> <b id="thrv"></b></label>
+      <label class="range">for <input type="range" id="forn" min="1" max="3" value="1" aria-label="Consecutive hours above the threshold"> <b id="fornv">1</b> h</label></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="Hourly line chart of the selected metric with a threshold line, a marker where the incident starts, and markers where alerts fire"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div id="expl" class="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: 24 hourly buckets of one canned day for the incident team. Hour 7 has a one-hour blip (a slow upstream); hour 14 is when the bad release lands. A “page” is a new firing: the rule goes from not met to met.</p>
+  </div>
+
+  <h2>Metrics worth putting on an agent dashboard</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Metric</th><th>Slice by</th><th>Why an agent needs it</th><th>Alert style</th></tr></thead>
+      <tbody>
+        <tr><td>Latency p50 / p95</td><td>Agent, model</td><td>A mean hides the slow tail that a retrying agent produces</td><td>Threshold plus a “for” duration</td></tr>
+        <tr><td>Error rate</td><td>Agent</td><td>What the user sees; agents often recover, so it lags the cause</td><td>Burn rate against an SLO</td></tr>
+        <tr><td>Tool-failure rate</td><td>Tool</td><td>Leading indicator: a failing tool shows up here before users see an error</td><td>Threshold; page on a sustained rise</td></tr>
+        <tr><td>LLM calls and tokens per request</td><td>Agent, prompt version</td><td>Detects loops and context growth after a prompt change</td><td>Change against the last release</td></tr>
+        <tr><td>Cost per ticket</td><td>Prompt version, route</td><td>Money is an operational metric for an agent (Topic 3)</td><td>Budget alert (Topic 5)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> alert on the cause you can fix, not the symptom you can see. Here the tool-failure rate leaps from about 2% to 18% at hour 14 while the error rate only creeps from 1.1% to 2.6%, below any sensible page threshold. Add a short “for” duration to ignore blips, and accept that it costs you detection time.</div>
+  <div class="callout warn"><b>Common trap:</b> setting one threshold on the error rate and calling the agent monitored. Agents retry, fall back and answer partially, so an unhealthy dependency can hurt latency and quality for hours without a single failed request.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="01-tracing-agent-runs.html"><small>← Previous</small>Tracing agent runs</a>
+    <a class="next" href="03-unit-economics.html"><small>Next →</small>Unit economics</a>
+  </div>
+</div>
+
+<script>
+// Illustrative hourly series, index = hour 0..23. The incident starts at hour 14; hour 7 is a one-hour blip.
+const DATA = { inc: 14,
+  m: {
+    lat:  { name: 'p95 latency', unit: ' s', lo: 10, hi: 30, step: 1,   def: 20, v: [13.2,14.1,13.8,15.9,13.5,14.4,13.9,18.6,14.2,13.7,14.8,13.9,14.5,14.0,21.8,24.6,25.3,23.9,26.1,24.8,22.7,25.0,24.2,23.5] },
+    err:  { name: 'error rate',  unit: '%',  lo: 0.5, hi: 6, step: 0.5, def: 3,  v: [1.1,0.9,1.2,1.0,1.3,1.1,1.0,4.1,1.2,1.0,1.1,0.9,1.2,1.1,1.6,2.1,2.4,2.2,2.6,2.3,2.5,2.4,2.7,2.5] },
+    tool: { name: 'tool-failure rate', unit: '%', lo: 2, hi: 30, step: 1, def: 10, v: [2.1,1.8,2.4,2.0,2.2,1.9,2.3,6.5,2.1,2.0,1.7,2.2,2.4,2.0,17.8,19.5,21.2,18.9,20.4,22.0,19.1,20.8,21.5,19.9] }
+  }
+};
+const S = { m: 'lat', thr: 20, n: 1 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log'), thr = document.getElementById('thr');
+const L = 60, R = 880, T = 20, B = 255, hx = h => L + (h + 0.5) * (R - L) / 24;
+function fires(M, thrv, n) { const out = []; M.v.forEach((_, i) => { out.push(i >= n - 1 && M.v.slice(i - n + 1, i + 1).every(x => x > thrv)); }); return out; }
+function setRange() { const M = DATA.m[S.m]; thr.min = M.lo; thr.max = M.hi; thr.step = M.step; thr.value = S.thr; }
+function render() {
+  const M = DATA.m[S.m], f = fires(M, S.thr, S.n), inc = DATA.inc;
+  const ymax = M.hi, y = v => B - (v / ymax) * (B - T);
+  svg.innerHTML = '';
+  for (let k = 0; k <= 4; k++) { const v = ymax * k / 4; el('line', { x1: L, y1: y(v), x2: R, y2: y(v), stroke: 'var(--border)', 'stroke-dasharray': '3 4' }, svg); el('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 11, class: 'muted', text: v + M.unit.trim() }, svg); }
+  for (let h = 0; h < 24; h += 2) el('text', { x: hx(h), y: B + 18, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: String(h).padStart(2, '0') + ':00' }, svg);
+  el('rect', { x: hx(inc) - 0.5 * (R - L) / 24, y: T, width: R - hx(inc) + 0.5 * (R - L) / 24, height: B - T, fill: 'var(--bad-soft)', opacity: 0.45 }, svg);
+  el('text', { x: hx(inc) - 4, y: T + 12, 'text-anchor': 'end', 'font-size': 11.5, fill: 'var(--bad)', text: 'bad release at 14:00 →' }, svg);
+  el('line', { x1: L, y1: y(S.thr), x2: R, y2: y(S.thr), stroke: 'var(--warn)', 'stroke-width': 2, 'stroke-dasharray': '7 4' }, svg);
+  el('text', { x: R, y: y(S.thr) - 6, 'text-anchor': 'end', 'font-size': 11.5, fill: 'var(--warn)', text: 'threshold ' + S.thr + M.unit }, svg);
+  el('path', { d: M.v.map((v, i) => (i ? 'L' : 'M') + hx(i) + ',' + y(v)).join(' '), fill: 'none', stroke: 'var(--p0)', 'stroke-width': 2.5 }, svg);
+  M.v.forEach((v, i) => el('circle', { cx: hx(i), cy: y(v), r: f[i] ? 5 : 3, fill: f[i] ? 'var(--bad)' : 'var(--p0)' }, svg));
+  const edges = f.map((x, i) => x && !f[i - 1] ? i : -1).filter(i => i >= 0);
+  edges.forEach(i => { el('text', { x: hx(i), y: y(M.v[i]) - 12, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: i < inc ? 'var(--warn)' : 'var(--bad)', text: i < inc ? 'false page' : 'page' }, svg); });
+  const falseP = edges.filter(i => i < inc).length, real = edges.filter(i => i >= inc), first = f.findIndex((x, i) => i >= inc && x);
+  document.getElementById('stats').innerHTML =
+    `<div class="stat"><b>${first < 0 ? 'never' : String(first).padStart(2, '0') + ':00'}</b><span>first alert after the incident${first < 0 ? '' : ' (' + (first - inc) + ' h late)'}</span></div>` +
+    `<div class="stat"><b>${falseP}</b><span>false pages before 14:00</span></div><div class="stat"><b>${real.length}</b><span>pages during the incident</span></div>`;
+  let t;
+  if (first < 0) t = `<b>This rule never fires during the incident.</b> The ${M.name} peaks at ${Math.max(...M.v.slice(inc))}${M.unit.trim()}, below ${S.thr}${M.unit.trim()}. Lower the threshold and it starts paging for the hour-7 blip instead.`;
+  else if (falseP) t = `<b>Noisy.</b> The hour-7 blip (${M.v[7]}${M.unit.trim()}) paged you ${falseP} time${falseP > 1 ? 's' : ''} before anything was wrong.${S.n === 1 ? ' Try “for 2 h”.' : ''}`;
+  else if (real.length > 1) t = `<b>Flapping.</b> The value dips under the threshold between readings, so the rule re-fires ${real.length} times during one incident. Lower the threshold or lengthen “for”.`;
+  else t = `<b>Clean.</b> No false pages, one page during the incident, ${first - inc} h after it started.`;
+  document.getElementById('expl').innerHTML = `<p>${t}</p>`;
+}
+segBind('metric', v => { S.m = v; S.thr = DATA.m[v].def; setRange(); render(); document.getElementById('thrv').textContent = S.thr + DATA.m[v].unit.trim(); logLine(logEl, `Metric: <b>${DATA.m[v].name}</b>, threshold reset to ${S.thr}.`); });
+thr.oninput = e => { S.thr = +e.target.value; document.getElementById('thrv').textContent = S.thr + DATA.m[S.m].unit.trim(); render(); };
+thr.onchange = () => logLine(logEl, `Threshold ${S.thr}${DATA.m[S.m].unit.trim()}, for ${S.n} h.`);
+document.getElementById('forn').oninput = e => { S.n = +e.target.value; document.getElementById('fornv').textContent = S.n; render(); logLine(logEl, `Rule now needs <b>${S.n} h</b> above the threshold.`); };
+setRange(); document.getElementById('thrv').textContent = S.thr + DATA.m.lat.unit.trim(); render();
+logLine(logEl, 'Drag the threshold. Then switch metric and try the same.');
+
+renderQuiz('quiz', [
+  {"q":"Select Error rate at its default threshold (3%). What happens during the incident, and why?","options":["It pages at 14:00","It never fires: the agent retries and falls back, so users see errors rising only from about 1% to 2.7%","It pages every hour","It pages for the hour-7 blip only, which is correct"],"answer":1,"explain":"The tool failures are absorbed by retries and fallbacks, so the user-visible error rate stays under the threshold. The tool-failure rate (2% to about 18%) is the leading indicator that shows the same fault."},
+  {"q":"p95 latency, threshold 16 s, for 1 h. What does the rule do before the incident?","options":["Nothing; latency is always under 16 s","It pages at 03:00 only","It raises one false page at 07:00 for an 18.6 s blip","It pages at 14:00 and at 07:00, and both are correct"],"answer":2,"explain":"Hour 7 is a single slow hour (18.6 s) from an upstream wobble. A threshold of 16 s with no duration treats it like an outage, which trains people to ignore the pager."},
+  {"q":"Keep the 16 s threshold and raise “for” to 2 h. What is the trade-off?","options":["The blip no longer pages, but the real incident is detected one hour later (15:00)","The blip still pages and the incident is detected earlier","Nothing changes","The rule fires at 07:00 and 08:00"],"answer":0,"explain":"Two consecutive hours above 16 s first happen at 14:00 and 15:00, so the alert fires at 15:00. A duration filters blips but always costs detection time, so choose it deliberately."},
+  {"q":"Misconception: “an agent that still returns answers is healthy, so the error rate is a sufficient health signal.” What is the better practice?","options":["Alert on average latency alone","Add the tool-failure rate, p95 latency and LLM calls per request, and slice each by agent and tool","Alert on the model’s temperature","Page on every failed span"],"answer":1,"explain":"Agents hide faults behind retries, fallbacks and extra model calls. The signals that move first are tool failures, tail latency and calls or tokens per request."},
+  {"q":"p95 latency, threshold 24 s, for 1 h. How does it behave during the incident?","options":["One page at 14:00","It never fires","It fires at 15:00 and then re-fires twice, three pages in total","It fires at 07:00"],"answer":2,"explain":"After 14:00 the readings hover around 24 s: 21.8 (below), then runs above and below the line. The rule fires at 15:00 and again at 18:00 and 21:00, so one incident becomes three pages. Set the threshold with margin below the sustained level, or use a longer window."}
+]);
+</script>
+</body>
+</html>

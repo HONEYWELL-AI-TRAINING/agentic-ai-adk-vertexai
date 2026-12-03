@@ -73,7 +73,8 @@ def launch(display_name: str, *, technique: str = "sft_adapter", epochs: int | N
         return {"base_model": base, "training_dataset": dataset.model_dump(exclude_none=True),
                 "config": config.model_dump(mode="json", exclude_none=True, exclude={"validation_dataset"})
                 | {"validation_dataset": config.validation_dataset.model_dump(exclude_none=True)}}
-    job = tuning_client().tunings.tune(base_model=base, training_dataset=dataset, config=config)
+    client = tuning_client()    # keep a reference: a temporary client is garbage-collected and closed mid-request
+    job = client.tunings.tune(base_model=base, training_dataset=dataset, config=config)
     OUTPUTS.mkdir(exist_ok=True)
     JOB_FILE.write_text(json.dumps({"name": job.name, "display_name": display_name, "base_model": base}))
     return job

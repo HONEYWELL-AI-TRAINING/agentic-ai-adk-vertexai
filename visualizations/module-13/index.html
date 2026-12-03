@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 13 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-12/index.html">← Module 12</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 13 · Day 4 · 2.5 hours</div>
+  <h1>Production Deployment &amp; AgentOps</h1>
+  <p class="lede">Interactive visualizations for each Module 13 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing deploys, calls a live model,
+    or touches Google Cloud, a CI service or Terraform.</p>
+  <div class="note">How the pages were checked: command names and flags (<code>adk deploy agent_engine</code>, <code>adk deploy cloud_run</code>, <code>gcloud run services update-traffic</code>) follow the Module 13 deck, which took them from the installed ADK help and Google’s documentation. Agent Engine appears in the outline; Google’s documentation now also calls it Agent Runtime, and the resource path still says <code>reasoningEngines</code>. Revision traffic splitting on Agent Engine is documented as Preview. The gate page reuses the Module 10 paired bootstrap (24 diagnostics, 18 change-risk and 18 knowledge cases), so its default result matches the Module 10 guide. Every other number is invented to show the shape of an effect and was not run against any service.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Ship the Solution Build: deploy the incident team to Agent Engine and the MCP server to Cloud Run behind a CI evaluation gate, release it safely, and run it with identity, quotas and drift monitoring. <i>(Written from the outline’s topics and use case; there is no Module 13 guide or lab yet to quote.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Agent Engine</span><span class="pill">Cloud Run</span><span class="pill">CI evaluation gate</span><span class="pill">AgentOps</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-deployment-targets.html">
+      <div class="num">01</div><h3>Deployment targets: Vertex AI Agent Engine vs Cloud Run vs GKE</h3>
+      <p>Tick the requirements of three workloads (the incident team, the MCP server, a self-hosted open model) and watch the fit scores move. Pick the target and read the ADK command that goes with it.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-deploying-the-team-and-mcp-server.html">
+      <div class="num">02</div><h3>Deploying the agent team to Agent Engine and the MCP server to Cloud Run (hands-on)</h3>
+      <p>Send ticket INC-2041 through the deployed hop from agent to MCP server, then break it: drop the invoker role, use a stdio server, skip the secret, scale to zero. Read the status and the fix.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-ci-cd-and-the-evaluation-gate.html">
+      <div class="num">03</div><h3>CI/CD for agents: versioning prompts, models, tuned adapters and tools; an evaluation gate that fails the build</h3>
+      <p>Push a regressed prompt past three hand-picked tickets, then through the full benchmark. Move the margin, see which scope fails, and write the five-part release record.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-safe-releases.html">
+      <div class="num">04</div><h3>Safe releases: canary and shadow rollout; rollback</h3>
+      <p>Slide the canary share and the shadow mirror to trade time-to-detect against users hurt and the extra bill, then roll back and see what state the old revision finds.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-running-in-production.html">
+      <div class="num">05</div><h3>Running in production: service accounts, Secret Manager, quotas and rate limits, drift monitoring, feedback loops</h3>
+      <p>Switch between three production concerns: revoke a grant and watch a call return 403, retry a 429 storm with and without backoff, and catch drift that the golden set does not see.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-stretch-terraform-and-online-evaluation.html">
+      <div class="num">06</div><h3>Stretch: Terraform for the agent stack; online evaluation on sampled traffic</h3>
+      <p>Make a console edit and see whether anything notices, then set a sampling rate for online evaluation and read what drop it can see each week.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: a prompt change looks better on three hand-picked tickets; the CI gate runs the full benchmark, catches a drop in task success and blocks the release</li>
+      <li>Lab: deploy the incident team to Agent Engine and the MCP server to Cloud Run; wire a CI pipeline with an evaluation gate; push a regressed prompt and watch the gate block it</li>
+      <li>Solution Build: deployed agent team and MCP server; CI pipeline with evaluation gate</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2.5 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 13 reuses the Module 10 harness as the CI gate, the Module 11 least-privilege thinking for identity, and the Module 12 traces and cost reports to watch what it ships. It hands the wrap-up the evidence for what broke and what cost most.</p>
+</div>
+<script>renderProgramme('progmap', 'M13', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11', 'M12']);</script>
+</body>
+</html>

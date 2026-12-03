@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 12 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-11/index.html">← Module 11</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 12 · Day 4 · 2 hours</div>
+  <h1>Observability, AI Economics &amp; Cost Engineering</h1>
+  <p class="lede">Interactive visualizations for each Module 12 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model,
+    Cloud Trace, a billing API or a tracing vendor.</p>
+  <div class="note">How the pages were checked: span and attribute names follow the OpenTelemetry GenAI semantic conventions (development status at the time of writing). Every price, capacity, saving, latency and score is canned or invented to show the shape of each effect, is not Google Cloud list pricing, and was not run against any service. Check names, prices and settings against the versions you install. The numbers agree across pages: one canned trace (INC-2041, 12 spans, $0.0602) feeds the economics, levers and FinOps pages.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Make the Solution Build observable and affordable: trace it into Cloud Trace, find where the tokens go, apply two cost levers, and prove the saving against quality. <i>(Written from the outline’s topics and use case; there is no Module 12 guide yet to quote.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">OpenTelemetry</span><span class="pill">Cloud Trace</span><span class="pill">Cost per resolved ticket</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-tracing-agent-runs.html">
+      <div class="num">01</div><h3>Observability for agents: traces, spans, tool calls, hand-offs and tokens with OpenTelemetry and Cloud Trace</h3>
+      <p>Open a 12-span trace of the incident team, colour it by time, tokens and cost, and click any span. Find the call that is slowest and the one that is dearest, and see what you lose without token attributes.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-operational-metrics-and-alerts.html">
+      <div class="num">02</div><h3>Operational metrics: latency, error and tool-failure rates; dashboards and alerts</h3>
+      <p>Drag an alert threshold over a day of hourly metrics with a blip and a bad release. Catch the release without paging for the blip, and find the metric that never fires.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-unit-economics.html">
+      <div class="num">03</div><h3>AI economics: unit cost per request and per resolved ticket; TCO including tuning and serving</h3>
+      <p>Move volume, resolution rate and requests per ticket and watch the cost per resolved ticket move far more than the cost per request. Add tuning, evaluation and tracing to get the TCO.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-cost-levers.html">
+      <div class="num">04</div><h3>Cost levers: model routing (including tuned small models), context budgets, caching, batch prediction, iteration caps</h3>
+      <p>Pull five levers against the per-call costs and a Module 10 quality gate. Find the saving you can ship, and the 93% saving you cannot.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-finops.html">
+      <div class="num">05</div><h3>FinOps for AI: pay-as-you-go vs provisioned throughput, budgets, alerts, cost attribution with labels</h3>
+      <p>Find where reserved capacity beats pay-as-you-go, inject a runaway loop and see which budget alert fires, then group the bill by label.</p>
+      <div class="tags"><span class="pill">slider</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-stretch-semantic-caching-and-tracing-backends.html">
+      <div class="num">06</div><h3>Stretch: semantic caching; LangSmith / Langfuse as tracing alternatives</h3>
+      <p>Tune a similarity threshold over eight query pairs until you serve a wrong answer, add guards, then point the same spans at a different tracing backend.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: what does each resolved ticket cost? Trace where the tokens go, apply routing, caching and iteration caps, and cut cost while holding the M10 score</li>
+      <li>Lab: trace the Solution Build into Cloud Trace, find where the tokens go, apply two cost levers and prove the saving against quality</li>
+      <li>Solution Build: traced, observable agent runs; cost-per-ticket report</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 12 follows the guardrails of Module 11 and uses the Module 10 harness as the quality gate for every cost lever. It hands Module 13 (deployment) an agent whose cost and behaviour can be seen, so the CI gate can judge it.</p>
+</div>
+<script>renderProgramme('progmap', 'M12', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11', 'M12']);</script>
+</body>
+</html>

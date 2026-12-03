@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracing an agent run</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  #detail { max-height: 300px; overflow: auto; margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 12 · Observability, AI Economics &amp; Cost Engineering</a>
+    <div class="nav"><span>1 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 1</div>
+  <h1>Observability for agents: traces, spans, tool calls, hand-offs and tokens with OpenTelemetry and Cloud Trace</h1>
+  <p class="lede">The incident team answered a ticket in 13.8 seconds and nobody can say why. A trace turns that one number into twelve spans. Switch what you colour by, then click a span: the slowest call and the most expensive call are not the same call.
+    Then switch off token attributes and see what you lose.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">colour spans by</span>
+      <div class="seg" id="by"><button data-v="kind" aria-pressed="true">Span kind</button><button data-v="time" aria-pressed="false">Time</button><button data-v="tokens" aria-pressed="false">Tokens</button><button data-v="cost" aria-pressed="false">Cost</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">instrumented with</span>
+      <div class="seg" id="lvl"><button data-v="full" aria-pressed="true">Spans + GenAI attributes</button><button data-v="timing" aria-pressed="false">Timing only</button></div></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 370" role="img" aria-label="Waterfall of one incident-team trace: a supervisor span containing chat, tool and specialist spans laid out on a timeline"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div id="expl" class="note"></div>
+    <pre class="code" id="detail" aria-live="polite"></pre>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: one canned run of the Module 9 incident team on INC-2041 (the diagnostics specialist searches the KB and reads job logs). Prices are the illustrative large-model rates from the Module 10 lab ($1.25 in, $10 out per million tokens). Attribute names follow the OpenTelemetry GenAI semantic conventions, which are still marked as development status, so check them against the version you install.</p>
+  </div>
+
+  <h2>What each span type tells you</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Span (<code>gen_ai.operation.name</code>)</th><th>Where it comes from</th><th>Key attributes</th><th>Question it answers</th></tr></thead>
+      <tbody>
+        <tr><td><code>invoke_agent</code></td><td>An agent run: the supervisor, or a specialist it hands off to</td><td><code>gen_ai.agent.name</code></td><td>Which hand-off took the time, and did a specialist get called twice?</td></tr>
+        <tr><td><code>chat</code></td><td>One model call</td><td><code>gen_ai.request.model</code>, <code>gen_ai.usage.input_tokens</code>, <code>gen_ai.usage.output_tokens</code></td><td>Where did the tokens go, and which call is the expensive one?</td></tr>
+        <tr><td><code>execute_tool</code></td><td>One tool call</td><td><code>gen_ai.tool.name</code>, an error status</td><td>Which tool is slow or failing, and how big was the result that came back?</td></tr>
+        <tr><td>Custom (<code>app.*</code>)</td><td>Your code</td><td>For example <code>app.ticket_id</code>, <code>app.cost_usd</code></td><td>What did this ticket cost? Cost is computed from tokens and a price table; the model never reports it.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> instrument once with OpenTelemetry and export to Cloud Trace (or any OTLP backend). The slowest span here is the supervisor’s final answer (2.8 s), but the most expensive is the second diagnostics call (about $0.016), because it carries both tool results. Time and cost point at different fixes: add tokens to the spans on day one, not after the first bill.</div>
+  <div class="callout warn"><b>Common trap:</b> tracing the HTTP request and calling it observability. A single “POST /run, 13.8 s” span cannot tell you that one call took 27% of the cost, or that a hand-off happened at all. Span the agent, the model call and the tool call.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="index.html"><small>← Back</small>Module overview</a>
+    <a class="next" href="02-operational-metrics-and-alerts.html"><small>Next →</small>Operational metrics and alerts</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. kind: agent | chat | tool. d = depth. t0/ms in milliseconds. inT/outT in tokens. rT = tool result tokens.
+const PRICE = { in: 1.25, out: 10.0 };   // USD per million tokens (illustrative, from labs/module-10/data/pricing.json)
+const DATA = { spans: [
+  { id: 0,  name: 'invoke_agent triage',       kind: 'agent', agent: 'triage',       d: 0, t0: 0,     ms: 13750 },
+  { id: 1,  name: 'chat (triage, plan)',       kind: 'chat',  agent: 'triage',       d: 1, t0: 0,     ms: 1100, inT: 2400,  outT: 150 },
+  { id: 2,  name: 'invoke_agent diagnostics',  kind: 'agent', agent: 'diagnostics',  d: 1, t0: 1100,  ms: 5550 },
+  { id: 3,  name: 'chat (diagnostics, 1)',     kind: 'chat',  agent: 'diagnostics',  d: 2, t0: 1100,  ms: 2300, inT: 4600,  outT: 320 },
+  { id: 4,  name: 'execute_tool search_kb',    kind: 'tool',  agent: 'diagnostics',  d: 2, t0: 3400,  ms: 240,  tool: 'search_kb', rT: 1800 },
+  { id: 5,  name: 'execute_tool get_job_logs', kind: 'tool',  agent: 'diagnostics',  d: 2, t0: 3640,  ms: 410,  tool: 'get_job_logs', rT: 3200 },
+  { id: 6,  name: 'chat (diagnostics, 2)',     kind: 'chat',  agent: 'diagnostics',  d: 2, t0: 4050,  ms: 2600, inT: 9920,  outT: 380 },
+  { id: 7,  name: 'invoke_agent change_risk',  kind: 'agent', agent: 'change_risk',  d: 1, t0: 6650,  ms: 1900 },
+  { id: 8,  name: 'chat (change_risk)',        kind: 'chat',  agent: 'change_risk',  d: 2, t0: 6650,  ms: 1900, inT: 3900,  outT: 260 },
+  { id: 9,  name: 'invoke_agent communications', kind: 'agent', agent: 'communications', d: 1, t0: 8550, ms: 2400 },
+  { id: 10, name: 'chat (communications)',     kind: 'chat',  agent: 'communications', d: 2, t0: 8550, ms: 2400, inT: 5200, outT: 420 },
+  { id: 11, name: 'chat (triage, answer)',     kind: 'chat',  agent: 'triage',       d: 1, t0: 10950, ms: 2800, inT: 6300,  outT: 450 }
+]};
+const cost = s => ((s.inT || 0) * PRICE.in + (s.outT || 0) * PRICE.out) / 1e6;
+// agent spans aggregate the chat spans of that agent; the root aggregates everything.
+function agg(s) {
+  const kids = s.kind === 'chat' ? [s] : DATA.spans.filter(c => c.kind === 'chat' && (s.d === 0 || c.agent === s.agent));
+  return { tokens: kids.reduce((a, c) => a + c.inT + c.outT, 0), cost: kids.reduce((a, c) => a + cost(c), 0) };
+}
+const ROOT = DATA.spans[0], TOT = agg(ROOT);
+const S = { by: 'kind', lvl: 'full', sel: 6 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const X0 = 250, W = 630, RH = 27, Y0 = 36, px = ms => X0 + ms / ROOT.ms * W;
+const KC = { agent: 'var(--p3)', chat: 'var(--p3)', tool: 'var(--p1)' };
+function metric(s) {
+  const a = agg(s);
+  if (S.by === 'time') return { v: s.ms / ROOT.ms, txt: (s.ms / 1000).toFixed(2) + ' s' };
+  if (S.lvl === 'timing' || (s.kind === 'tool')) return { v: null, txt: s.kind === 'tool' ? 'no model tokens' : 'not recorded' };
+  if (S.by === 'tokens') return { v: a.tokens / TOT.tokens, txt: fmt(a.tokens) + ' tok' };
+  return { v: a.cost / TOT.cost, txt: '$' + a.cost.toFixed(4) };
+}
+const leaves = DATA.spans.filter(s => s.kind !== 'agent');
+function biggest() { if (S.by === 'kind') return -1; const ms = leaves.map(s => [s.id, metric(s).v]).filter(x => x[1] != null); return ms.length ? ms.sort((a, b) => b[1] - a[1])[0][0] : -1; }
+function render() {
+  svg.innerHTML = '';
+  el('text', { x: 20, y: 22, 'font-size': 11.5, class: 'muted', text: 'span' }, svg);
+  for (let i = 0; i <= 5; i++) {
+    const ms = i * 2750, x = px(ms);
+    el('line', { x1: x, y1: 30, x2: x, y2: Y0 + RH * 12 - 4, stroke: 'var(--border)', 'stroke-dasharray': '3 4' }, svg);
+    el('text', { x, y: 22, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: (ms / 1000).toFixed(1) + ' s' }, svg);
+  }
+  const big = biggest();
+  DATA.spans.forEach((s, i) => {
+    const y = Y0 + i * RH, m = metric(s), sel = s.id === S.sel;
+    const g = el('g', {}, svg);
+    if (sel) el('rect', { x: 8, y: y - 3, width: 884, height: RH - 2, rx: 6, fill: 'var(--accent-soft)' }, g);
+    el('text', { x: 20 + s.d * 14, y: y + 14, 'font-size': 12, 'font-family': 'var(--mono)', 'font-weight': sel ? 700 : 400, fill: 'var(--text)', text: s.name }, g);
+    const w = Math.max(3, s.ms / ROOT.ms * W);
+    let fill = KC[s.kind], op = s.kind === 'agent' ? 0.45 : 0.9;
+    if (S.by !== 'kind') { if (m.v == null) { fill = 'var(--muted)'; op = 0.25; } else { fill = 'var(--accent)'; op = Math.min(1, 0.2 + 0.8 * m.v / 0.3); } }
+    el('rect', { x: px(s.t0), y: y + 1, width: w, height: RH - 8, rx: 4, fill, opacity: op, stroke: s.id === big ? 'var(--bad)' : 'none', 'stroke-width': 2.5 }, g);
+    const lbl = S.by === 'kind' ? (s.ms / 1000).toFixed(2) + ' s' : m.txt + (s.id === big ? '  ◀ largest' : '');
+    const tx = px(s.t0) + w + 6, right = tx > 760;
+    el('text', { x: right ? px(s.t0) - 6 : tx, y: y + 14, 'text-anchor': right ? 'end' : 'start', 'font-size': 11, class: 'muted', text: lbl }, g);
+    svgButton(g, `${s.name}, ${(s.ms / 1000).toFixed(2)} seconds. Activate to inspect.`, () => { S.sel = s.id; render(); logLine(logEl, `Inspecting <b>${s.name}</b>`); });
+  });
+  detail(); stats();
+}
+function detail() {
+  const s = DATA.spans[S.sel], full = S.lvl === 'full', a = {};
+  a['gen_ai.operation.name'] = s.kind === 'agent' ? 'invoke_agent' : s.kind === 'chat' ? 'chat' : 'execute_tool';
+  if (s.kind !== 'tool') a['gen_ai.agent.name'] = s.agent;
+  if (s.kind === 'chat' && full) { a['gen_ai.request.model'] = '<large-model-id>'; a['gen_ai.usage.input_tokens'] = s.inT; a['gen_ai.usage.output_tokens'] = s.outT; a['app.cost_usd'] = +cost(s).toFixed(5); }
+  if (s.kind === 'tool') { a['gen_ai.tool.name'] = s.tool; if (full) a['app.result_tokens'] = s.rT; }
+  if (s.kind === 'agent' && full && s.d > 0) { const g = agg(s); a['app.tokens_total'] = g.tokens; a['app.cost_usd'] = +g.cost.toFixed(5); }
+  a['app.ticket_id'] = 'INC-2041';
+  document.getElementById('detail').innerHTML = jsonHtml({ name: s.name, start_ms: s.t0, duration_ms: s.ms, status: 'OK', attributes: a });
+}
+function stats() {
+  const full = S.lvl === 'full', s = DATA.spans[S.sel];
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${(ROOT.ms / 1000).toFixed(2)} s</b><span>end-to-end</span></div><div class="stat"><b>${DATA.spans.length}</b><span>spans</span></div>` +
+    `<div class="stat"><b>${full ? fmt(TOT.tokens) : '—'}</b><span>tokens (32,320 in, 1,980 out)</span></div><div class="stat"><b>${full ? '$' + TOT.cost.toFixed(4) : '—'}</b><span>cost of this request</span></div>`;
+  let t = `<p><b>${s.name}</b>: ${(s.ms / 1000).toFixed(2)} s, ${(s.ms / ROOT.ms * 100).toFixed(0)}% of the run.`;
+  if (full && s.kind === 'chat') t += ` ${fmt(s.inT + s.outT)} tokens, ${(cost(s) / TOT.cost * 100).toFixed(0)}% of the cost.`;
+  if (full && s.kind === 'tool') t += ` It returned ${fmt(s.rT)} tokens, which the next model call must read.`;
+  if (!full) t += ' With timing only you can see how long it took but not what it carried or cost.';
+  document.getElementById('expl').innerHTML = t + '</p>';
+}
+segBind('by', v => { S.by = v; render(); logLine(logEl, `Colouring by <b>${v}</b>.`); });
+segBind('lvl', v => { S.lvl = v; render(); logLine(logEl, v === 'full' ? 'Token attributes recorded on every <b>chat</b> span.' : 'Timing only: token and cost data is <b>not recorded</b>.', v === 'timing'); });
+render(); logLine(logEl, 'Click any span. Try colouring by Time, then by Cost.');
+
+renderQuiz('quiz', [
+  {"q":"Colour by Time, then by Cost. Which span is the longest leaf, and which is the most expensive?","options":["The same span, supervisor’s final answer","Longest is the supervisor’s final <code>chat</code> (2.8 s); most expensive is the second diagnostics <code>chat</code> (about $0.016)","Longest is <code>get_job_logs</code>; most expensive is <code>search_kb</code>","Longest is the root span; most expensive is the root span"],"answer":1,"explain":"Duration depends on output length and model latency; cost depends on tokens read and written. The second diagnostics call reads both tool results (9,920 input tokens), so it costs more even though it is not the slowest."},
+  {"q":"Why does the second diagnostics <code>chat</code> take 9,920 input tokens when the first took 4,600?","options":["Cloud Trace adds tokens when it stores a span","The model remembers earlier calls and re-reads them for free","The span was sampled twice","It carries the first call’s context and output plus both tool results (1,800 + 3,200 tokens)"],"answer":3,"explain":"4,600 + 320 + 1,800 + 3,200 = 9,920. A model call is stateless: everything it needs, including tool results, is sent again as input. That is where a context budget saves money (Topic 4)."},
+  {"q":"You switch to “Timing only”. What can you no longer answer from the trace?","options":["Which call consumed the most tokens or cost, and what the ticket cost","Which spans were slowest","Which tool was called","How many spans the run had"],"answer":0,"explain":"Durations and structure survive; token counts and cost live in attributes you must record. Add <code>gen_ai.usage.*</code> on every model call, and compute cost from a price table in a custom attribute."},
+  {"q":"Misconception: “the model reports what each call cost, so we can read cost straight from the response.”","options":["True: every response includes a price","True, but only for tuned models","False: the response reports token counts; you multiply by your price table, and prices change","False: cost cannot be measured at all"],"answer":2,"explain":"Responses carry usage counts. Cost is a derived number, so keep the price table versioned and attach cost as a custom attribute, as <code>app.cost_usd</code> does here."},
+  {"q":"The run costs about $0.0602 and the diagnostics agent owns two of the six model calls. Roughly what share of the cost does diagnostics hold?","options":["About 42%","About 12%","About 28%","About 100%"],"answer":0,"explain":"Diagnostics: $0.00895 + $0.0162 = $0.02515, which is 42% of $0.0602. Triage holds 28% over its two calls, communications 18% and change-risk 12%. Attribution by agent is what the FinOps labels in Topic 5 formalise."}
+]);
+</script>
+</body>
+</html>

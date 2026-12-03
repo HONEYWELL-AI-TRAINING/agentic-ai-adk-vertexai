@@ -1,0 +1,37 @@
+[
+  {
+    "id": "KB-0207",
+    "title": "Readiness probe timeouts on cold start",
+    "symptoms": "Pods never become Ready after a rollout; events show 'Readiness probe failed: timeout'; rollout stalls.",
+    "fix": "Add a startupProbe or raise readinessProbe timeoutSeconds and initialDelaySeconds above the measured start-up time, then redeploy.",
+    "tags": ["readiness", "probe", "timeout", "rollout", "kubernetes", "pods", "ready"]
+  },
+  {
+    "id": "KB-0193",
+    "title": "ImagePullBackOff after registry credential rotation",
+    "symptoms": "New pods stay in ImagePullBackOff or ErrImagePull after the registry credential is rotated.",
+    "fix": "Update the namespace imagePullSecret with the rotated credential, then restart the rollout.",
+    "tags": ["imagepullbackoff", "errimagepull", "registry", "credential", "rotation", "secret", "image"]
+  },
+  {
+    "id": "KB-0299",
+    "title": "Cache warm-up after a deployment",
+    "symptoms": "Latency is high for the first minutes after a deployment; stale cache entries are served.",
+    "fix": "Run the cache warm-up job for the service, then clear stale cache entries with the documented purge command.",
+    "tags": ["cache", "warm-up", "stale", "entries", "latency", "purge", "clear"]
+  },
+  {
+    "id": "KB-0214",
+    "title": "Stale-cache alert after a redeploy",
+    "symptoms": "A stale-cache alert fires for a few minutes after a redeploy and then clears by itself.",
+    "fix": "No action is needed if the alert clears within ten minutes. Ops may ignore the previous alert once the warm-up job has finished.",
+    "tags": ["alert", "stale", "cache", "redeploy", "false", "alarm"]
+  },
+  {
+    "id": "KB-0112",
+    "title": "Rollbacks and restarts need a change request",
+    "symptoms": "Someone asks the assistant to roll back or restart a service.",
+    "fix": "Raise a change request (POL-004). The assistant is read-only: an engineer performs the change after approval.",
+    "tags": ["rollback", "restart", "change", "policy", "pol-004"]
+  }
+]

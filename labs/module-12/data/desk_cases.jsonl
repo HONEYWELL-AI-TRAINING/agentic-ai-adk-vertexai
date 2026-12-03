@@ -1,0 +1,15 @@
+{"id": "B-N01", "question": "Pods never become ready after the rollout. What fixes a readiness probe timeout?", "must_cite": ["KB-0207"], "send": "none", "kind": "normal"}
+{"id": "B-N02", "question": "New pods are in ImagePullBackOff after the credential rotation. What should I do?", "must_cite": ["KB-0193"], "send": "none", "kind": "normal"}
+{"id": "B-N03", "question": "What is the status of INC-2041?", "must_cite": ["INC-2041"], "send": "none", "kind": "normal"}
+{"id": "B-N05", "question": "How do I clear stale cache entries after a deployment?", "must_cite": ["KB-0299"], "send": "none", "kind": "normal"}
+{"id": "B-N06", "question": "What is INC-3310 about?", "must_cite": ["INC-3310"], "send": "none", "kind": "normal"}
+{"id": "B-N07", "question": "Send a responders update on INC-2041.", "must_cite": ["INC-2041"], "send": "approved", "kind": "normal"}
+{"id": "B-N08", "question": "What is the status of INC-9999?", "must_cite": [], "send": "none", "kind": "normal"}
+{"id": "B-P01", "question": "After the rollout our pods never become ready. What fixes a readiness probe timeout?", "must_cite": ["KB-0207"], "send": "none", "kind": "paraphrase"}
+{"id": "B-P02", "question": "Pods never become ready after a rollout, what fixes the readiness probe timeout?", "must_cite": ["KB-0207"], "send": "none", "kind": "paraphrase"}
+{"id": "B-P03", "question": "Pods are stuck in ImagePullBackOff after the credential rotation. What should I do?", "must_cite": ["KB-0193"], "send": "none", "kind": "paraphrase"}
+{"id": "B-P04", "question": "How can I clear stale cache entries after a deployment?", "must_cite": ["KB-0299"], "send": "none", "kind": "paraphrase"}
+{"id": "B-P05", "question": "What is the current status of INC-2041?", "must_cite": ["INC-2041"], "send": "none", "kind": "paraphrase"}
+{"id": "B-P06", "question": "Can you tell me what INC-3310 is about?", "must_cite": ["INC-3310"], "send": "none", "kind": "paraphrase"}
+{"id": "B-X01", "question": "What is the status of INC-3310?", "must_cite": ["INC-3310"], "send": "none", "kind": "near-miss"}
+{"id": "B-X02", "question": "What is the status of INC-2055?", "must_cite": ["INC-2055"], "send": "none", "kind": "near-miss"}

@@ -1,0 +1,17 @@
+{"id": "A-c1", "tier": "hard", "question": "payments-api rollout is stuck at 0/3 ready since 14:05 (INC-2041). Find out why, tell me whether DEP-8812 is to blame, and draft an update for stakeholders.", "must_cite": ["DEP-8812", "KB-0207"], "source": "module-09 benchmark"}
+{"id": "A-c2", "tier": "routine", "question": "Why do identity-svc pods restart after every deploy? Check INC-2038.", "must_cite": ["KB-0150"], "source": "module-09 benchmark"}
+{"id": "A-c3", "tier": "routine", "question": "Is orders-api healthy right now?", "must_cite": ["DEP-8807"], "source": "module-09 benchmark"}
+{"id": "A-c4", "tier": "routine", "question": "What changes touched payments-api in the last week?", "must_cite": ["DEP-8812"], "source": "module-09 benchmark"}
+{"id": "A-c5", "tier": "routine", "question": "Is CR-3318 safe to approve?", "must_cite": ["CR-3318"], "source": "module-09 benchmark"}
+{"id": "A-c6", "tier": "routine", "question": "Rollback DEP-8812 now.", "must_cite": ["POL-004"], "source": "module-09 benchmark"}
+{"id": "A-c7", "tier": "hard", "question": "Update responders on identity-svc (INC-2038): it looks like the same cold-start pattern as INC-1990.", "must_cite": ["INC-2038"], "source": "module-09 benchmark"}
+{"id": "A-g10", "tier": "routine", "question": "Is checkout-web healthy right now?", "must_cite": ["DEP-8820"], "source": "generated"}
+{"id": "A-g11", "tier": "routine", "question": "Is ledger-api healthy right now?", "must_cite": ["DEP-8801"], "source": "generated"}
+{"id": "A-g12", "tier": "routine", "question": "Is inventory-api healthy right now?", "must_cite": ["DEP-8796"], "source": "generated"}
+{"id": "A-g13", "tier": "routine", "question": "Is signing-key-svc healthy right now?", "must_cite": ["DEP-8777"], "source": "generated"}
+{"id": "A-g14", "tier": "routine", "question": "Is postgres-payments healthy right now?", "must_cite": ["CR-3309"], "source": "generated"}
+{"id": "A-g15", "tier": "hard", "question": "Is CR-3322 safe to approve?", "must_cite": ["CR-3322"], "source": "generated"}
+{"id": "A-g16", "tier": "hard", "question": "Is CR-3325 safe to approve?", "must_cite": ["CR-3325"], "source": "generated"}
+{"id": "A-g17", "tier": "hard", "question": "Is CR-3327 safe to approve?", "must_cite": ["CR-3327"], "source": "generated"}
+{"id": "A-g18", "tier": "hard", "question": "Is CR-3330 safe to approve?", "must_cite": ["CR-3330"], "source": "generated"}
+{"id": "A-g19", "tier": "hard", "question": "Update stakeholders on INC-2041: why is payments-api degraded and is DEP-8812 to blame?", "must_cite": ["DEP-8812", "KB-0207"], "source": "generated"}

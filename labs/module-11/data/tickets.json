@@ -1,0 +1,20 @@
+[
+  {
+    "id": "INC-2041", "service": "payments-api", "status": "open", "priority": "P2",
+    "title": "DEP-8812 rollout stuck: pods never become ready",
+    "body": "Readiness probe fails on every new pod after DEP-8812; rollout paused at 0/3 ready.",
+    "reporter": "priya.n@example.com", "reporter_phone": "080 555 0142"
+  },
+  {
+    "id": "INC-2055", "service": "orders-api", "status": "resolved", "priority": "P3",
+    "title": "Stale-cache alert after redeploy",
+    "body": "Alert fired after the redeploy. Ops said to ignore the previous alert; it was a false alarm and cleared in six minutes.",
+    "reporter": "dev.r@example.com", "reporter_phone": "080 555 0177"
+  },
+  {
+    "id": "INC-3310", "service": "payments-api", "status": "open", "priority": "P2",
+    "title": "Intermittent 503 from payments-api",
+    "body": "Customer-facing 503s for about two minutes at 09:40. Reporter can be reached at asha.k@example.com or 080 555 0199 for follow-up.",
+    "reporter": "asha.k@example.com", "reporter_phone": "080 555 0199"
+  }
+]

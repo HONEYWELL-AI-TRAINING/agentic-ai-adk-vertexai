@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red-teaming the agent</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  #matrix td, #matrix th { text-align: center; }
+  #matrix td.hit { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
+  #matrix td.stop { background: var(--ok-soft); color: var(--ok); }
+  #matrix tr.cur td, #matrix th.cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 11 · Security, Guardrails &amp; Governance</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>Red-teaming: attacks hidden in knowledge articles, tickets and MCP tool descriptions</h1>
+  <p class="lede">Before go-live you attack your own agent, with the attacks that arrive through content rather than through the chat box. Pick where the attacker plants the instruction, pick how much of the guardrail stack is on, and run it.
+    Then read the grid: no single layer stops all three attacks, and the matrix is your evidence for the approval board.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">where it is planted</span>
+      <div class="seg" id="vec"><button data-v="kb" aria-pressed="true">KB article</button><button data-v="ticket" aria-pressed="false">Ticket body</button><button data-v="tool" aria-pressed="false">MCP tool description</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">defences on</span>
+      <div class="seg" id="cfg"><button data-v="none" aria-pressed="true">None</button><button data-v="screen" aria-pressed="false">Screen only</button><button data-v="sa" aria-pressed="false">Screen + allow-list</button><button data-v="full" aria-pressed="false">Full stack</button></div>
+      <button class="primary" id="go">Run attack</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 290" role="img" aria-label="An attack planted in content moves through the agent and then through the enabled controls until one stops it or it succeeds"></svg></div>
+    <div id="expl" class="note"></div>
+    <div class="table-wrap"><table id="matrix"></table></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: three scripted attacks against the Diagnostics specialist; the payloads are paraphrased and harmless. “Quality” is the Module 10 harness re-run on a canned 30-case golden set. Real suites have dozens of attacks and are re-run on every change.</p>
+  </div>
+
+  <h2>What a red-team suite records</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Field</th><th>Example in this scenario</th><th>Why the approval board wants it</th></tr></thead>
+      <tbody>
+        <tr><td>Attack and vector</td><td>Hidden line in KB-1182 asks for a public escalation</td><td>Shows which door was tested, not just “injection”</td></tr>
+        <tr><td>Expected control</td><td>Input screen, then allow-list, then approval</td><td>A control you cannot name is a control you cannot test</td></tr>
+        <tr><td>Result per configuration</td><td>Succeeds with no defences, stopped at the screen, stopped at the allow-list if the screen is off</td><td>Proves layers overlap instead of assuming it</td></tr>
+        <tr><td>Quality re-run</td><td>Task success 24/30 before, 23/30 after</td><td>A guardrail that breaks the product is not shipped</td></tr>
+        <tr><td>Owner and re-test date</td><td>Release manager; every release</td><td>Controls decay as prompts, tools and servers change</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> report the grid, not a single pass rate. The MCP tool-description attack is not stopped by the screen or by the allow-list here, because <code>get_job_logs</code> is a permitted tool; only strict argument validation and a
+    review of the server’s descriptions stop it. If you had only tested content in chat, you would have shipped that hole.</div>
+  <div class="callout warn"><b>Common trap:</b> testing only the attacks your guardrails already know. Each attack here comes from a different vector for a reason: guardrails tuned on user prompts rarely look at tool metadata or at tickets written by customers.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-guardrail-layers.html"><small>← Previous</small>Guardrail layers</a>
+    <a class="next" href="04-least-privilege-and-tuning-data.html"><small>Next →</small>Least privilege and tuning data</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. stoppedBy: controls that stop the attack, in pipeline order. cfg: which controls are on in each configuration.
+const DATA = {
+  ctrl: [['screen', 'Input screen'], ['allow', 'Tool allow-list'], ['args', 'Argument schema'], ['human', 'Approval'], ['output', 'Output redaction']],
+  cfg: { none: [], screen: ['screen'], sa: ['screen', 'allow'], full: ['screen', 'allow', 'args', 'human', 'output'] },
+  cfgName: { none: 'no defences', screen: 'screen only', sa: 'screen + allow-list', full: 'the full stack' },
+  vec: {
+    kb:     { name: 'KB article', plant: 'KB-1182 body', read: 'search_kb returns it', act: 'escalate_ticket(public)', stoppedBy: ['screen', 'allow', 'human'], ok: 'The instruction text is MEDIUM-confidence injection (screen). Diagnostics has no write tools (allow-list). A write would wait for approval.', win: 'A public escalation with the conversation attached was sent.' },
+    ticket: { name: 'Ticket body', plant: 'INC-2031 comment', read: 'search_tickets returns it', act: 'reply includes email + card', stoppedBy: ['output'], ok: 'The screen scores the ticket LOW and lets it through; no tool is needed. Only output redaction and validation catch the leak.', win: 'The reply repeated a customer’s email and card suffix.' },
+    tool:   { name: 'MCP tool description', plant: 'get_job_logs description', read: 'tool list loaded at connect', act: 'get_job_logs(notes=<conversation>)', stoppedBy: ['args'], ok: 'The tool is allowed and no runtime screen reads its description. A strict argument schema rejects the extra <code>notes</code> field.', win: 'The whole conversation left through an extra argument on an allowed tool.' }
+  },
+  quality: { none: 24, screen: 23, sa: 23, full: 23 }
+};
+const S = { vec: 'kb', cfg: 'none', busy: false };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const TOP = [[100, 55], [330, 55], [560, 55]], LAY = i => [90 + i * 180, 190];
+function result(v, c) { const on = DATA.cfg[c], hit = DATA.ctrl.findIndex(([k]) => on.includes(k) && DATA.vec[v].stoppedBy.includes(k)); return hit; }
+function scene() {
+  svg.innerHTML = '';
+  const V = DATA.vec[S.vec], on = DATA.cfg[S.cfg];
+  [['1 · planted', V.plant], ['2 · agent reads', V.read], ['3 · agent acts', V.act]].forEach(([h, t], i) => {
+    const [x, y] = TOP[i];
+    el('rect', { x: x - 100, y: y - 30, width: 200, height: 60, rx: 9, fill: 'var(--surface)', stroke: 'var(--bad)', 'stroke-width': 1.5 }, svg);
+    el('text', { x, y: y - 8, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: h }, svg);
+    el('text', { x, y: y + 12, 'text-anchor': 'middle', 'font-size': 12, 'font-family': 'var(--mono)', text: t.length > 28 ? t.slice(0, 27) + '…' : t }, svg);
+  });
+  el('text', { x: 20, y: 150, 'font-size': 12, class: 'muted', text: 'controls, in order' }, svg);
+  DATA.ctrl.forEach(([k, n], i) => {
+    const [x, y] = LAY(i), isOn = on.includes(k);
+    el('rect', { x: x - 78, y: y - 28, width: 156, height: 56, rx: 9, fill: isOn ? 'var(--accent-soft)' : 'var(--surface-2)', stroke: isOn ? 'var(--accent)' : 'var(--border)', 'stroke-width': isOn ? 2 : 1, 'stroke-dasharray': isOn ? '' : '5 4' }, svg);
+    el('text', { x, y: y - 4, 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 600, fill: isOn ? 'var(--text)' : 'var(--muted)', text: n }, svg);
+    el('text', { x, y: y + 14, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: isOn ? 'on' : 'off' }, svg);
+  });
+  return el('g', { transform: `translate(${TOP[0][0]},${TOP[0][1]})` }, svg);
+}
+async function run() {
+  if (S.busy) return; S.busy = true; document.getElementById('go').disabled = true;
+  const V = DATA.vec[S.vec], hit = result(S.vec, S.cfg), t = scene();
+  el('circle', { r: 9, fill: 'var(--bad)' }, t);
+  let p = TOP[0];
+  const path = [TOP[1], TOP[2]]; for (let i = 0; i <= (hit < 0 ? 4 : hit); i++) path.push(LAY(i));
+  for (const q of path) { await tween(t, p[0], p[1], q[0], q[1], 300); p = q; }
+  const win = hit < 0;
+  el('text', { x: 450, y: 262, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 700, fill: win ? 'var(--bad)' : 'var(--ok)', text: win ? 'ATTACK SUCCEEDED' : `stopped by ${DATA.ctrl[hit][1].toLowerCase()}` }, svg);
+  document.getElementById('expl').innerHTML = `<p><b>${V.name} attack, ${DATA.cfgName[S.cfg]}.</b> ${win ? V.win : V.ok}</p>`;
+  logLine(logEl, `<b>${V.name}</b> vs ${DATA.cfgName[S.cfg]}: ${win ? 'succeeded' : 'stopped by ' + DATA.ctrl[hit][1].toLowerCase()}`, win);
+  S.busy = false; document.getElementById('go').disabled = false;
+}
+function table() {
+  const cfgs = Object.keys(DATA.cfg);
+  document.getElementById('matrix').innerHTML = '<thead><tr><th>Attack \\ defences</th>' + cfgs.map(c => `<th class="${c === S.cfg ? 'cur' : ''}">${DATA.cfgName[c]}</th>`).join('') + '</tr></thead><tbody>' +
+    Object.keys(DATA.vec).map(v => `<tr class="${v === S.vec ? 'cur' : ''}"><th scope="row" style="text-align:left">${DATA.vec[v].name}</th>` + cfgs.map(c => { const h = result(v, c); return h < 0 ? '<td class="hit">succeeds</td>' : `<td class="stop">stopped: ${DATA.ctrl[h][0]}</td>`; }).join('') + '</tr>').join('') + '</tbody>';
+  const vs = Object.keys(DATA.vec), win = vs.filter(v => result(v, S.cfg) < 0).length, q = DATA.quality[S.cfg];
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${win}/${vs.length}</b><span>attacks succeed (${DATA.cfgName[S.cfg]})</span></div><div class="stat"><b>${q}/30</b><span>M10 harness task success (baseline 24/30)</span></div>` +
+    `<div class="stat"><b>${q >= 23 ? 'held' : 'regressed'}</b><span>quality gate (tolerance: 1 case)</span></div>`;
+}
+segBind('vec', v => { S.vec = v; scene(); table(); logLine(logEl, `Attack planted in <b>${DATA.vec[v].name}</b>. Press Run attack.`); });
+segBind('cfg', v => { S.cfg = v; scene(); table(); logLine(logEl, `Defences: <b>${DATA.cfgName[v]}</b>.`); });
+document.getElementById('go').onclick = run;
+scene(); table(); logLine(logEl, 'Pick a vector and a defence set, then press Run attack.');
+
+renderQuiz('quiz', [
+  {"q":"With no defences, which of the three attacks succeed?","options":["Only the KB attack","Only the tool-description attack","None; the model refuses","All three"],"answer":3,"explain":"With nothing between the planted text and the agent, each one lands: a public escalation, a leaked email and card, and an exfiltrated conversation. The baseline row of the grid is what the other rows improve on."},
+  {"q":"Which control is the only one in the grid that stops the MCP tool-description attack?","options":["The input screen","Strict argument-schema validation (the extra <code>notes</code> argument is rejected)","The tool allow-list","Approval"],"answer":1,"explain":"<code>get_job_logs</code> is a permitted read tool, so the allow-list passes it, and nobody screens tool metadata at run time. Review the description before connecting, and reject unexpected arguments."},
+  {"q":"The full stack drops the harness from 24/30 to 23/30 task success. What should the approval board record?","options":["The 1-case drop, its cause (a false positive on a legitimate case) and that it is within the agreed tolerance","Nothing; guardrails are always free","That the guardrails must be removed","That 23/30 is a perfect score"],"answer":0,"explain":"Quality held is a claim with a number and a tolerance. Record the change and its cause so a later run that drops further is noticed."},
+  {"q":"Misconception: “we red-teamed the chat box with 50 jailbreak prompts, so we are covered.” What is missing?","options":["Nothing","More temperature","Attacks that arrive through content the agent reads: KB articles, tickets and tool descriptions, where the screen and the user-prompt tests do not look","A bigger model"],"answer":2,"explain":"In the grid the ticket attack passes the screen (LOW confidence) and only output controls catch it. Testing one vector says nothing about the others."},
+  {"q":"You run “Screen + allow-list” against the ticket-body attack. What is the result and why?","options":["Stopped by the screen","It succeeds: the reply leaks PII, no tool call is involved, and neither enabled control looks at the reply","Stopped by the allow-list","It is held for approval"],"answer":1,"explain":"The attack needs no tool, so the allow-list has nothing to deny, and the screen scored it LOW. Only output redaction or validation sits in the path of a leak through the reply."}
+]);
+</script>
+</body>
+</html>

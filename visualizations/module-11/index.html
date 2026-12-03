@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic AI Module 11 Visualizations</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  .topics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 24px; }
+  .topic { display: block; text-decoration: none; color: var(--text); transition: border-color .15s, transform .15s; }
+  .topic:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .topic .num { font-family: var(--mono); color: var(--accent); font-size: 13px; font-weight: 600; }
+  .topic h3 { margin: 6px 0; }
+  .topic p { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
+  .topic .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  ol.hands { margin: 0; padding-left: 20px; }
+  ol.hands li + li { margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span>Generative &amp; Agentic AI Application Development</span>
+    <div class="nav"><a href="../module-10/index.html">← Module 10</a><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Module 11 · Day 4 · 2 hours</div>
+  <h1>Security, Guardrails &amp; Governance</h1>
+  <p class="lede">Interactive visualizations for each Module 11 topic. Each page has a hands-on simulation you can
+    play with, followed by a 5-question self-quiz with explanations. All data is illustrative; nothing calls a live model,
+    Model Armor, an MCP server or a real approval system.</p>
+  <div class="note">How the pages were checked: the risk names and IDs follow the OWASP Top 10 for LLM Applications (2025 edition); Model Armor is shown as a screen with confidence levels, and ADK callbacks are named only as the place a layer runs. Detection confidences,
+    attack results, gate outcomes and framework mappings are canned to show the shape of each effect and were not run against any service, so check names and settings against the versions you install. The framework lens is an overview, not a compliance or legal assessment.</div>
+  <p style="color:var(--muted);font-size:14px;margin:4px 0 0"><b style="color:var(--text)">Objective:</b>
+    Make the Solution Build safe to ship: add a guardrail layer, prove it with a red-team suite, show that quality held, and record the controls for the approval board. <i>(Written from the outline’s topics and use case; there is no Module 11 guide yet to quote.)</i></p>
+  <div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+    <span class="pill">Model Armor</span><span class="pill">Guardrail layer</span><span class="pill">Red-team suite</span>
+  </div>
+
+  <div class="topics">
+    <a class="card topic" href="01-agent-specific-risks.html">
+      <div class="num">01</div><h3>Agent-specific risks: prompt injection, excessive agency, tool poisoning, data leakage (OWASP Top 10 for LLM Applications)</h3>
+      <p>Light up where each risk enters the Service Desk Agent and click each surface. See why untrusted text plus a tool that can act is the dangerous combination.</p>
+      <div class="tags"><span class="pill">explorer</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="02-guardrail-layers.html">
+      <div class="num">02</div><h3>Guardrails: input and output validation, Model Armor and safety filters, PII redaction, tool allow-lists, human escalation</h3>
+      <p>Send six requests through five layers, switch layers off and move the screen’s confidence threshold. Find the request that gets through, and the customer who gets blocked.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="03-red-teaming.html">
+      <div class="num">03</div><h3>Red-teaming: attacks hidden in knowledge articles, tickets and MCP tool descriptions</h3>
+      <p>Plant an instruction in three places and run it against four defence sets. Read the grid and see which control stops which attack, with quality re-checked.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="04-least-privilege-and-tuning-data.html">
+      <div class="num">04</div><h3>Securing tuning data and specialists; least privilege per specialist</h3>
+      <p>Grant tools to three specialists, fire legitimate and injected calls at them, then scrub a tuning file and see what survives into the weights.</p>
+      <div class="tags"><span class="pill">builder</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="05-governance-and-audit.html">
+      <div class="num">05</div><h3>AI governance: prompt, model and adapter registries, approval workflows, audit trails; NIST AI RMF, ISO/IEC 42001 and the EU AI Act at overview level</h3>
+      <p>Push a prompt, an adapter and a model swap through six registry gates. Try to skip one or approve your own change, and read the audit trail.</p>
+      <div class="tags"><span class="pill">simulation</span><span class="pill">5-question quiz</span></div>
+    </a>
+    <a class="card topic" href="06-stretch-automation-and-policy-as-code.html">
+      <div class="num">06</div><h3>Stretch: automated red-teaming at scale; policy-as-code for tool permissions</h3>
+      <p>Run mutation rounds with and without patching, then toggle rules until a policy decides eight canned tool calls correctly.</p>
+      <div class="tags"><span class="pill">toggle</span><span class="pill">stretch</span><span class="pill">5-question quiz</span></div>
+    </a>
+  </div>
+
+  <h2>Hands-on for this module</h2>
+  <div class="card">
+    <ol class="hands">
+      <li>Use case: before go-live, red-team the agent with an instruction hidden in a knowledge article, block PII in outputs, and record the controls for the approval board</li>
+      <li>Lab: add guardrails; run a red-team suite including a hidden-instruction attack; re-run the M10 harness to show quality held</li>
+      <li>Solution Build: guardrail layer; red-team suite and results; governance checklist</li>
+    </ol>
+    <p style="font-size:13px;color:var(--muted);margin:10px 0 0">From the programme outline. The module runs for 2 hours, about 70% of it hands-on. The outline gives no per-item minutes.</p>
+  </div>
+
+  <h2>Where this module sits</h2>
+  <div id="progmap" role="region" aria-label="Programme teaching order by day"></div>
+  <p style="font-size:13px;color:var(--muted);margin:10px 0 0">Teaching order from the programme outline. Module 11 opens Day 4: it locks down the specialists from Module 8 and the team from Module 9, re-uses the Module 10 harness to show quality held, and hands Module 12 (observability) and Module 13 (deployment) a guarded agent to operate and ship.</p>
+</div>
+<script>renderProgramme('progmap', 'M11', ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11']);</script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI/CD and the evaluation gate</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .sl { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  #scope td:not(:first-child), #scope th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  .kv td.st { text-align: right; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 13 · Production Deployment &amp; AgentOps</a>
+    <div class="nav"><span>3 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 3</div>
+  <h1>CI/CD for agents: versioning prompts, models, tuned adapters and tools; an evaluation gate that fails the build</h1>
+  <p class="lede">A prompt change looks better on the three tickets you tried. The gate runs every case, paired, per specialist, against a margin you fixed first.
+    Switch between the hand-picked tickets and the full benchmark, then push the regression and move the margin.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">what CI looks at</span>
+      <div class="seg" id="mode"><button data-v="three" aria-pressed="false">3 hand-picked tickets</button><button data-v="full" aria-pressed="true">Full benchmark (60 cases)</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">the change and the rule</span><div class="sl">
+      <label class="range">Diagnostics cases lost <input type="range" id="lost" min="0" max="9" step="1" value="6" aria-label="Diagnostics cases the candidate now fails"> <b id="lostv"></b></label>
+      <label class="range">margin <input type="range" id="mg" min="2" max="10" step="1" value="5" aria-label="Non-inferiority margin in percentage points"> <b id="mgv"></b></label></div></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 250" role="img" aria-label="For each scope, the change in task success with its 95 percent interval, against the margin line; scopes whose lower bound is below the margin fail"></svg></div>
+    <div class="table-wrap"><table id="scope"></table></div>
+    <pre class="code" id="out" aria-label="Gate output and CI exit code"></pre>
+    <div id="expl" class="note"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: the Module 10 shape on synthetic cases (24 Diagnostics, 18 Change-Risk, 18 Knowledge). The baseline passes 18, 14 and 14; the candidate fails the first N of the Diagnostics successes. The interval is a seeded paired bootstrap (2,000 resamples) of the per-case change, as in the Module 10 <code>gate()</code>; the default reproduces the guide’s −0.250 and −0.100. A real run uses your golden set, and the lab’s numbers will differ.</p>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px">The release record: what did this release change?</h3>
+    <div class="ctlrow"><span class="ctl-label">record style</span>
+      <div class="seg" id="rec"><button data-v="prompt" aria-pressed="false">Prompt commit only</button><button data-v="all" aria-pressed="true">All five pinned</button></div></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0">Tick what changed in release v43. In “prompt only” mode, everything else is a change nobody wrote down.</p>
+    <div class="chips" id="chg" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+    <div class="table-wrap"><table class="kv" id="relt"></table></div>
+    <div id="rexpl" class="note"></div>
+  </div>
+
+  <h2>Why the gate looks the way it does</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Design choice</th><th>Why</th><th>What goes wrong without it</th></tr></thead>
+      <tbody>
+        <tr><td>Run the full benchmark</td><td>Three tickets you chose can only confirm what you hoped</td><td>Demo-driven releases</td></tr>
+        <tr><td>Same cases on both sides, paired by id</td><td>Case difficulty cancels out of the difference</td><td>A regression hides in the noise</td></tr>
+        <tr><td>Report per specialist as well as overall</td><td>The average moves a little while one specialist moves a lot</td><td>Diagnostics falls a quarter and nobody sees</td></tr>
+        <tr><td>Fix the margin before you look</td><td>Non-inferiority asks “is the loss within what we tolerate?”</td><td>The margin is negotiated after the result</td></tr>
+        <tr><td>Non-empty reasons list means exit code 1</td><td>The pipeline, not a person, blocks the merge, with the reasons attached</td><td>A gate that always passes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> the new work in this module is only CI glue. <code>python run_eval.py --label baseline --repeats 3</code> and the same for the candidate, then a few lines that turn a non-empty <code>gate()</code> result into <code>exit 1</code>. The gate is the contract; ADK’s own evaluation command can add signals but should not replace it.</div>
+  <div class="callout warn"><b>Common trap:</b> a gate with too few cases. With 24 Diagnostics cases the interval is so wide that a loss of two cases already fails at a 5-point margin. That is the gate telling you the sample cannot show the candidate is safe, so add cases rather than widening the margin.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="02-deploying-the-team-and-mcp-server.html"><small>← Previous</small>Deploying the team and the MCP server</a>
+    <a class="next" href="04-safe-releases.html"><small>Next →</small>Safe releases</a>
+  </div>
+</div>
+
+<script>
+// Synthetic cases in the Module 10 shape. Baseline successes: 18/24, 14/18, 14/18.
+const DATA = {
+  groups: { diagnostics: { n: 24, ok: 18 }, change_risk: { n: 18, ok: 14 }, knowledge: { n: 18, ok: 14 } },
+  three: [['knowledge', 0], ['knowledge', 1], ['change_risk', 0]],
+  parts: [
+    { id: 'prompt', label: 'Prompt', old: 'git a3f9c21', cur: 'git b71e0d4', how: 'A “small wording fix”, often in a console or notebook' },
+    { id: 'model', label: 'Model ID', old: 'gemini-3.5-flash', cur: 'gemini-3.5-flash-lite', how: 'A cheaper model from a cost lever (Module 12) or a floating alias' },
+    { id: 'adapter', label: 'Tuned model', old: 'endpoint tuned-v1', cur: 'endpoint tuned-v2', how: 'Retuning on new data under the same name (Module 7)' },
+    { id: 'tools', label: 'Tools / MCP', old: 'image sha256:9c1e…', cur: 'image sha256:41ab…', how: 'A changed tool name, description or schema (Module 6)' },
+    { id: 'golden', label: 'Golden-set hash', old: 'sha256:7d02…', cur: 'sha256:c5e8…', how: 'New cases added: defines what “passing” meant' }
+  ]
+};
+const S = { mode: 'full', lost: 6, mg: 5, rec: 'all', chg: new Set(['prompt']) };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function boot(d) { const r = mulberry(13), n = d.length, m = []; for (let b = 0; b < 2000; b++) { let s = 0; for (let i = 0; i < n; i++) s += d[(r() * n) | 0]; m.push(s / n); } m.sort((a, b) => a - b); return [m[49], m[1949]]; }
+// per-case change in success (candidate minus baseline), by scope
+function diffs() {
+  const g = DATA.groups, out = {};
+  Object.keys(g).forEach(k => { out[k] = []; for (let i = 0; i < g[k].n; i++) { const b = i < g[k].ok ? 1 : 0; out[k].push((k === 'diagnostics' && b && i < S.lost ? 0 : b) - b); } });
+  if (S.mode === 'three') return { ALL: DATA.three.map(() => 0) };
+  return Object.assign({ ALL: [].concat(out.diagnostics, out.change_risk, out.knowledge) }, out);
+}
+function gate() {
+  const d = diffs(), rows = [], mg = S.mg / 100;
+  Object.keys(d).forEach(k => { const v = d[k], m = v.reduce((a, b) => a + b, 0) / v.length, [lo, hi] = boot(v); rows.push({ k, n: v.length, m, lo, hi, fail: lo < -mg }); });
+  return rows;
+}
+const sg = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(3);
+function render() {
+  const rows = gate(), fails = rows.filter(r => r.fail); svg.innerHTML = '';
+  const x0 = 200, W = 640, lo = -0.5, hi = 0.1, X = v => x0 + (v - lo) / (hi - lo) * W;
+  el('line', { x1: X(0), y1: 20, x2: X(0), y2: 215, stroke: 'var(--border)', 'stroke-width': 2 }, svg);
+  el('line', { x1: X(-S.mg / 100), y1: 20, x2: X(-S.mg / 100), y2: 215, stroke: 'var(--warn)', 'stroke-width': 2, 'stroke-dasharray': '5 3' }, svg);
+  el('text', { x: X(-S.mg / 100), y: 14, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--warn)', text: 'margin −' + (S.mg / 100).toFixed(2) }, svg);
+  [-0.4, -0.2, 0].forEach(t => el('text', { x: X(t), y: 235, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: t.toFixed(1) }, svg));
+  rows.forEach((r, i) => {
+    const y = 48 + i * 42, col = r.fail ? 'var(--bad)' : 'var(--ok)';
+    el('text', { x: 20, y: y + 4, 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: r.k + '  (n=' + r.n + ')' }, svg);
+    el('line', { x1: X(r.lo), y1: y, x2: X(r.hi), y2: y, stroke: col, 'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0.55 }, svg);
+    el('circle', { cx: X(r.m), cy: y, r: 7, fill: col }, svg);
+    el('text', { x: X(Math.min(r.hi, 0.1)) + 12, y: y + 4, 'font-size': 11.5, fill: col, text: r.fail ? 'blocks' : 'ok' }, svg);
+  });
+  document.getElementById('scope').innerHTML = '<thead><tr><th>Scope</th><th>Cases</th><th>Change</th><th>95% lower bound</th><th>Verdict</th></tr></thead><tbody>' +
+    rows.map(r => `<tr><td>${r.k}</td><td>${r.n}</td><td>${sg(r.m)}</td><td>${sg(r.lo)}</td><td><span class="pill ${r.fail ? 'bad' : 'ok'}">${r.fail ? 'fail' : 'pass'}</span></td></tr>`).join('') + '</tbody>';
+  const reasons = fails.map(r => `'${r.k === 'ALL' ? 'ALL' : r.k}: success ${sg(r.m)} (95% lower bound ${sg(r.lo)} &lt; -${(S.mg / 100).toFixed(2)})'`);
+  document.getElementById('out').innerHTML = `<span class="cm"># gate(baseline, candidate)</span>\n` + (reasons.length ? '[' + reasons.join(',\n ') + ']\n' : '[]\n') + `<span class="${fails.length ? 'bad' : 'on'}">exit ${fails.length ? 1 : 0}  → ${fails.length ? 'merge blocked, reasons attached to the pull request' : 'merge allowed'}</span>`;
+  const e = document.getElementById('expl');
+  e.className = 'note ' + (fails.length ? 'bad' : S.mode === 'three' && S.lost > 0 ? 'warn' : 'ok');
+  e.innerHTML = S.mode === 'three' ? `<b>${fails.length ? 'Blocked.' : 'Passes.'}</b> Three tickets that the candidate answers well cannot show a loss: the change is 0 and so is its lower bound, whatever happened to the ${S.lost} Diagnostics cases you did not look at.${S.lost > 0 ? ' Switch to the full benchmark.' : ''}`
+    : fails.length ? `<b>Blocked.</b> ${fails.map(r => r.k).join(' and ')} ${fails.length > 1 ? 'have' : 'has'} a lower bound below −${(S.mg / 100).toFixed(2)}. ${rows.find(r => r.k === 'diagnostics' && r.fail) ? 'Diagnostics lost ' + S.lost + ' of its 18 passing cases.' : ''}` : `<b>Passes.</b> ${S.lost === 0 ? 'No case regressed.' : 'Every lower bound stays above the margin, so the loss is tolerable by the rule you fixed first.'}`;
+  document.getElementById('lostv').textContent = S.lost; document.getElementById('mgv').textContent = S.mg + ' points';
+}
+function renderRec() {
+  const pin = S.rec === 'all';
+  document.getElementById('relt').innerHTML = DATA.parts.map(p => {
+    const ch = S.chg.has(p.id), val = ch ? p.cur : p.old, recorded = pin || p.id === 'prompt';
+    return `<tr class="${recorded ? '' : 'gone'}"><td>${p.label}</td><td>${recorded ? val : '(not in the record)'}</td><td class="st">${ch ? (recorded ? '<span class="pill warn">changed</span>' : '<span class="pill bad">unrecorded change</span>') : ''}</td></tr>`;
+  }).join('');
+  const un = DATA.parts.filter(p => S.chg.has(p.id) && !pin && p.id !== 'prompt');
+  const r = document.getElementById('rexpl');
+  r.className = 'note ' + (un.length ? 'bad' : 'ok');
+  r.innerHTML = un.length ? `<b>${un.length} unrecorded change${un.length > 1 ? 's' : ''}.</b> If the gate fails, nobody can say whether the ${un.map(p => p.label.toLowerCase()).join(' or ')} caused it. How it slips in: ${un[0].how}.`
+    : `<b>Attributable.</b> The gate result attaches to a record that names all five inputs${S.chg.size ? ', and the changed ones are marked' : ''}.`;
+}
+DATA.parts.forEach(p => { const b = document.createElement('button'); b.textContent = p.label; b.setAttribute('aria-pressed', String(S.chg.has(p.id))); b.onclick = () => { S.chg.has(p.id) ? S.chg.delete(p.id) : S.chg.add(p.id); b.setAttribute('aria-pressed', String(S.chg.has(p.id))); renderRec(); logLine(logEl, `Release v43 ${S.chg.has(p.id) ? 'now changes' : 'no longer changes'} the <b>${p.label.toLowerCase()}</b>.`); }; document.getElementById('chg').appendChild(b); });
+const bind = (id, key) => { const e = document.getElementById(id); e.oninput = () => { S[key] = +e.value; render(); }; e.onchange = () => logLine(logEl, `${e.getAttribute('aria-label')}: <b>${S[key]}</b> → ${gate().filter(r => r.fail).length ? 'gate blocks' : 'gate passes'}.`, true); };
+bind('lost', 'lost'); bind('mg', 'mg');
+segBind('mode', v => { S.mode = v; render(); logLine(logEl, v === 'three' ? 'CI looks at <b>3 hand-picked tickets</b>.' : 'CI runs the <b>full benchmark</b>.', true); });
+segBind('rec', v => { S.rec = v; renderRec(); logLine(logEl, `Release record: <b>${v === 'all' ? 'all five inputs pinned' : 'prompt commit only'}</b>.`); });
+render(); renderRec(); logLine(logEl, 'Default: the regressed prompt loses 6 Diagnostics cases; margin 5 points; full benchmark.');
+
+renderQuiz('quiz', [
+  { q: 'Select “3 hand-picked tickets” with the default 6 lost Diagnostics cases. What does the gate do, and what does that show?', options: ['Blocks: it always blocks small samples', 'Passes: three tickets that still pass cannot reveal a regression elsewhere', 'Blocks, because 6 cases were lost', 'It cannot run on three tickets'], answer: 1, explain: 'The change on those three is 0 with a lower bound of 0, so nothing falls below the margin. The regression is real but outside the sample, which is exactly how demo-driven releases ship regressions.' },
+  { q: 'Switch to the full benchmark with the defaults. Which scopes fail?', options: ['Only Diagnostics', 'ALL and Diagnostics', 'All four scopes', 'None: the overall change is only −0.100'], answer: 1, explain: 'Diagnostics changes by −0.250 (lower bound −0.417) and ALL by −0.100 (−0.183); both are below −0.05. Change-Risk and Knowledge are untouched and pass. The two reasons match the Module 10 guide.' },
+  { q: 'You set Diagnostics cases lost to 0. What is the result and the exit code?', options: ['Fails, because the sample is small', 'Passes with exit 0: no case changed, so every lower bound is 0', 'Fails on latency', 'Passes with exit 1'], answer: 1, explain: 'Paired by id, no case changed, so all differences are 0 and so are the bounds. A non-empty reasons list means exit 1; an empty one means exit 0 and the merge is allowed.' },
+  { q: 'Lost = 2 and the gate fails at a 5-point margin. A colleague proposes a 10-point margin so it passes. What is the right response?', options: ['Agree: 10 points is a normal margin', 'Check what happens: ALL passes at 10 but Diagnostics still fails, and moving the margin after the result is a negotiation, not a test', 'Remove the Diagnostics scope', 'Run it again until it passes'], answer: 1, explain: 'At a margin of 10, lost = 2 gives ALL a lower bound of −0.083 (pass) but Diagnostics −0.208 (fail). The margin is fixed and written down before the run; a wide interval means you need more cases, not a wider margin.' },
+  { q: 'Tick “Model ID” as changed and switch the record to “Prompt commit only”. What is the problem?', options: ['None: the prompt is the only thing that matters', 'The gate cannot say whether the prompt or the model caused a regression', 'The model ID cannot be pinned', 'The gate will pass automatically'], answer: 1, explain: 'A prompt, a model ID, a tuned model, tool descriptions and the golden-set hash each change behaviour. An unrecorded change makes a failed gate impossible to attribute, so the release record names all five.' }
+]);
+</script>
+</body>
+</html>

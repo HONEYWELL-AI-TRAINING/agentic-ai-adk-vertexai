@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinOps for AI</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .sl { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  #lab td:last-child, #lab th:last-child { text-align: right; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 12 · Observability, AI Economics &amp; Cost Engineering</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>FinOps for AI: pay-as-you-go vs provisioned throughput, budgets, alerts, cost attribution with labels</h1>
+  <p class="lede">Pay-as-you-go scales with every request; reserved capacity costs the same whether you use it or not. Slide the traffic and try zero, one and two capacity units to find where each plan wins.
+    Then inject a runaway loop and see which budget alert tells you first, and what the bill can say about who spent it.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">plan and traffic</span><div class="sl">
+      <label class="range">requests / day <input type="range" id="ld" min="1000" max="12000" step="500" value="4000" aria-label="Requests per day"> <b id="ldv"></b></label>
+      <label class="range">monthly budget <input type="range" id="bd" min="5000" max="20000" step="1000" value="8000" aria-label="Monthly budget in dollars"> <b id="bdv"></b></label></div></div>
+    <div class="ctlrow"><span class="ctl-label">provisioned units</span>
+      <div class="seg" id="un"><button data-v="0" aria-pressed="true">0 (pay-as-you-go)</button><button data-v="1" aria-pressed="false">1 unit</button><button data-v="2" aria-pressed="false">2 units</button></div>
+      <button id="run" aria-pressed="false">Inject runaway loop (days 12–13)</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 300" role="img" aria-label="Left: monthly cost of three plans. Right: cumulative spend through the month against the budget, with alert markers at 50, 90 and 100 percent"></svg></div>
+    <div class="stats" id="stats"></div>
+    <div id="expl" class="note"></div>
+    <div class="ctlrow"><span class="ctl-label">attribute spend by label</span>
+      <div class="seg" id="lb"><button data-v="none" aria-pressed="false">No labels</button><button data-v="agent" aria-pressed="true">agent</button><button data-v="env" aria-pressed="false">env</button></div></div>
+    <div class="table-wrap"><table id="lab"></table></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative. Pay-as-you-go: $0.0602 a request (Topic 1). One provisioned unit: $6,500 a month for capacity of 5,000 requests a day of this mix, with overflow billed pay-as-you-go. Real offers use different units, terms and prices, so check the current Vertex AI pricing and Provisioned Throughput pages. Label splits use the Topic 1 agent shares; the env split is canned.</p>
+  </div>
+
+  <h2>Choosing how to pay, and how to see who spent</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Mechanism</th><th>Use it when</th><th>Risk</th><th>In the simulation</th></tr></thead>
+      <tbody>
+        <tr><td>Pay-as-you-go</td><td>Traffic is small, spiky or unproven</td><td>Cost scales with every request, loop and retry; quotas are shared</td><td>The best plan below about 3,600 requests a day</td></tr>
+        <tr><td>Provisioned throughput</td><td>Steady, high, latency-sensitive traffic</td><td>You pay for idle capacity; it breaks even only at high utilisation (about 72% here)</td><td>One unit wins between about 3,600 and 8,600 requests a day; two units win above that</td></tr>
+        <tr><td>Budget and alerts</td><td>Always; thresholds such as 50%, 90% and 100% of the month</td><td>A budget notifies, it does not stop spend unless you wire automation to it</td><td>The markers on the cumulative chart</td></tr>
+        <tr><td>Labels on requests</td><td>You need cost per agent, team, environment or prompt version</td><td>Only spend made after you add labels can be attributed from the bill</td><td>The label table</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> start pay-as-you-go, instrument, and buy capacity for the steady floor of traffic only, letting the peaks overflow. Set the 90% alert early enough that a human can still act: with a runaway loop on day 12, the 100% alert arrives on day 28, and without the loop it would never arrive at all.</div>
+  <div class="callout warn"><b>Common trap:</b> treating a budget as a spending cap. It sends a notification; stopping a runaway agent needs your own automation (a kill switch on the route, or an iteration cap from Topic 4) and an owner who is awake.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-cost-levers.html"><small>← Previous</small>Cost levers</a>
+    <a class="next" href="06-stretch-semantic-caching-and-tracing-backends.html"><small>Next →</small>Stretch: semantic caching and tracing backends</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. Prices and capacities are canned; one unit covers 5,000 requests a day of this mix.
+const DATA = { reqCost: 0.0602, unitCost: 6500, unitCap: 5000, days: 30, runDays: [12, 13], runMult: 4, alerts: [0.5, 0.9, 1.0],
+  agent: [['triage', 0.280], ['diagnostics', 0.418], ['change_risk', 0.124], ['communications', 0.178]],
+  env: [['prod', 0.93], ['eval', 0.04], ['dev', 0.03]] };
+const S = { ld: 4000, bd: 8000, un: 0, run: false, lb: 'agent' };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const dayCost = (load, u) => u * DATA.unitCost / DATA.days + Math.max(0, load - u * DATA.unitCap) * DATA.reqCost;
+function series(u) { let cum = 0; return Array.from({ length: DATA.days }, (_, i) => { const d = i + 1, load = S.run && DATA.runDays.includes(d) ? S.ld * DATA.runMult : S.ld; cum += dayCost(load, u); return cum; }); }
+const month = u => series(u)[DATA.days - 1];
+function render() {
+  const cum = series(S.un), total = cum[DATA.days - 1], plans = [0, 1, 2].map(u => [u, month(u)]), best = plans.reduce((a, b) => b[1] < a[1] ? b : a);
+  svg.innerHTML = '';
+  el('text', { x: 20, y: 24, 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: 'Month cost by plan' }, svg);
+  const mx = Math.max(...plans.map(p => p[1]), S.bd) * 1.05, bw = v => v / mx * 250;
+  plans.forEach(([u, v], i) => {
+    const y = 42 + i * 66, sel = u === S.un;
+    el('text', { x: 20, y: y + 14, 'font-size': 12, fill: 'var(--text)', text: u === 0 ? 'Pay-as-you-go' : u + ' unit' + (u > 1 ? 's' : '') + ' + overflow' }, svg);
+    el('rect', { x: 20, y: y + 22, width: bw(v), height: 24, rx: 4, fill: u === best[0] ? 'var(--ok)' : 'var(--p3)', opacity: sel ? 0.95 : 0.4, stroke: sel ? 'var(--accent)' : 'none', 'stroke-width': 2.5 }, svg);
+    el('text', { x: 20 + bw(v) + 6, y: y + 39, 'font-size': 12, class: 'muted', text: '$' + fmt(v) + (u === best[0] ? ' ✓ cheapest' : '') }, svg);
+  });
+  el('line', { x1: 20 + bw(S.bd), y1: 38, x2: 20 + bw(S.bd), y2: 245, stroke: 'var(--warn)', 'stroke-dasharray': '5 4' }, svg);
+  el('text', { x: 20 + bw(S.bd), y: 258, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--warn)', text: 'budget' }, svg);
+  const L = 400, R = 880, T = 40, B = 250, ymax = Math.max(total, S.bd) * 1.1, x = d => L + (d - 1) / 29 * (R - L), y = v => B - v / ymax * (B - T);
+  el('text', { x: L, y: 24, 'font-size': 13, 'font-weight': 600, fill: 'var(--text)', text: 'Cumulative spend, day by day' }, svg);
+  el('line', { x1: L, y1: B, x2: R, y2: B, stroke: 'var(--border)' }, svg);
+  [1, 10, 20, 30].forEach(d => el('text', { x: x(d), y: B + 16, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: 'day ' + d }, svg));
+  el('line', { x1: L, y1: y(S.bd), x2: R, y2: y(S.bd), stroke: 'var(--warn)', 'stroke-dasharray': '5 4' }, svg);
+  el('path', { d: cum.map((v, i) => (i ? 'L' : 'M') + x(i + 1) + ',' + y(v)).join(' '), fill: 'none', stroke: 'var(--p0)', 'stroke-width': 2.5 }, svg);
+  const hits = DATA.alerts.map(a => [a, cum.findIndex(v => v >= a * S.bd) + 1]);
+  hits.forEach(([a, d]) => { if (d > 0) { el('circle', { cx: x(d), cy: y(cum[d - 1]), r: 6, fill: a >= 1 ? 'var(--bad)' : a >= 0.9 ? 'var(--warn)' : 'var(--ok)' }, svg); el('text', { x: x(d), y: y(cum[d - 1]) - 11, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'var(--text)', text: a * 100 + '%' }, svg); } });
+  const dayTxt = d => d > 0 ? 'day ' + d : 'never';
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>$${fmt(total)}</b><span>month cost, selected plan</span></div>` +
+    `<div class="stat"><b>${S.un ? Math.min(100, S.ld / (S.un * DATA.unitCap) * 100).toFixed(0) + '%' : '—'}</b><span>capacity utilisation (break-even about 72%)</span></div>` +
+    hits.map(([a, d]) => `<div class="stat"><b>${dayTxt(d)}</b><span>${a * 100}% alert</span></div>`).join('');
+  const ex = document.getElementById('expl'); const over = total > S.bd;
+  ex.className = 'note ' + (over ? 'bad' : '');
+  ex.innerHTML = `<p>${best[0] === S.un ? 'This is the cheapest plan at this traffic.' : `The cheapest plan at ${fmt(S.ld)} a day is <b>${best[0] === 0 ? 'pay-as-you-go' : best[0] + ' unit' + (best[0] > 1 ? 's' : '')}</b> ($${fmt(best[1])}), $${fmt(total - best[1])} less than this one.`}
+    ${over ? `Spend ends the month <b>$${fmt(total - S.bd)} over budget</b>; the 100% alert fires on ${dayTxt(hits[2][1])}.` : `The month ends $${fmt(S.bd - total)} under budget.`}</p>`;
+  labels(total);
+}
+function labels(total) {
+  const t = document.getElementById('lab');
+  if (S.lb === 'none') { t.innerHTML = '<thead><tr><th>Line on the bill</th><th>Cost</th></tr></thead><tbody><tr><td>Vertex AI, Generative AI: all requests</td><td>$' + fmt(total) + '</td></tr></tbody>'; return; }
+  t.innerHTML = `<thead><tr><th>label ${S.lb}</th><th>Share</th><th>Cost</th></tr></thead><tbody>` + DATA[S.lb].map(([n, s]) => `<tr><td>${n}</td><td>${(s * 100).toFixed(1)}%</td><td>$${fmt(total * s)}</td></tr>`).join('') + '</tbody>';
+}
+const bind = (id, key, show) => { const e = document.getElementById(id); const f = () => { S[key] = +e.value; document.getElementById(id + 'v').textContent = show(S[key]); }; e.oninput = () => { f(); render(); }; e.onchange = () => logLine(logEl, `${e.getAttribute('aria-label')}: <b>${show(S[key])}</b>.`); f(); };
+bind('ld', 'ld', v => fmt(v)); bind('bd', 'bd', v => '$' + fmt(v));
+segBind('un', v => { S.un = +v; render(); logLine(logEl, `Plan: <b>${S.un ? S.un + ' provisioned unit(s) + overflow' : 'pay-as-you-go'}</b>.`); });
+segBind('lb', v => { S.lb = v; render(); logLine(logEl, v === 'none' ? 'Without labels the bill is one line.' : `Grouping spend by label <b>${v}</b>.`); });
+const rb = document.getElementById('run'); rb.onclick = () => { S.run = !S.run; rb.setAttribute('aria-pressed', String(S.run)); render(); logLine(logEl, S.run ? 'A loop multiplies traffic by 4 on days 12 and 13.' : 'Runaway loop removed.', S.run); };
+render(); logLine(logEl, 'Slide the traffic, then try each plan. Then inject the runaway loop.');
+
+renderQuiz('quiz', [
+  {"q":"Set 2,000 requests a day. Which plan is cheapest?","options":["One unit: capacity is always better","Two units, to be safe","Pay-as-you-go: about $3,612 a month, against $6,500 for one mostly idle unit","They cost the same"],"answer":2,"explain":"At 2,000 a day one unit would be 40% utilised, below the 72% break-even (6,500 ÷ 9,030, the cost of using the whole unit at pay-as-you-go prices). Reserved capacity only pays back when it is kept busy."},
+  {"q":"Set 8,000 requests a day. Which plan wins, and why?","options":["One unit plus overflow, about $11,900: capacity covers the steady 5,000 and pay-as-you-go absorbs the rest","Two units, about $13,000","Pay-as-you-go, about $14,400","One unit, with no overflow cost"],"answer":0,"explain":"One unit costs $6,500 and the other 3,000 requests a day overflow at $0.0602, adding about $5,418. Two units would be only 80% used and cost $13,000. Buy for the floor, let the peak overflow."},
+  {"q":"Misconception: “we set a budget of $8,000, so spend cannot go beyond $8,000.”","options":["True: Google Cloud blocks requests at 100%","True for provisioned capacity only","True, but only during business hours","False: a budget sends alerts at your thresholds; stopping spend needs automation you build (and caps such as an iteration limit)"],"answer":3,"explain":"Budgets notify through email or Pub/Sub. They are an early-warning signal. Enforcement, such as a route kill switch, is your design, and the alert has to reach a person or a script that can act."},
+  {"q":"Pay-as-you-go at 4,000 a day, $8,000 budget, with the runaway loop injected. When does the 100% alert fire?","options":["It never fires","Day 28","Day 13","Day 30"],"answer":1,"explain":"The two loop days cost about $963 each instead of $241, so the running total passes $8,000 on day 28. Without the loop the month ends at $7,224 and the 100% alert never fires. The 90% alert moves from day 30 to day 24."},
+  {"q":"A month of agent traffic ran with no labels. Can the bill tell you how much each specialist cost?","options":["Yes, labels are added automatically from the span names","Yes, by dividing the total by four","No, and tracing cannot help either","Not from the bill: you can only estimate it from trace spans (tokens × price per agent) and reconcile that to the total; add labels now for next month"],"answer":3,"explain":"Labels on requests reach the billing export only for spend made after they were added. Traces with agent names and token counts (Topic 1) give an estimate for the past, which is one more reason to label from the first deploy."}
+]);
+</script>
+</body>
+</html>

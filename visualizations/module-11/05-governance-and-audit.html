@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Governance, registries and audit</title>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/common.js"></script>
+<style>
+  #svg text { pointer-events: none; }
+  .ctl-hint { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="index.html">← Module 11 · Security, Guardrails &amp; Governance</a>
+    <div class="nav"><span>5 / 6</span><a href="#" onclick="toggleTheme();return false;">Toggle theme</a></div>
+  </div>
+
+  <div class="kicker">Topic 5</div>
+  <h1>AI governance: prompt, model and adapter registries, approval workflows, audit trails</h1>
+  <p class="lede">A change to a prompt, a model version or a tuned adapter changes the agent’s behaviour as surely as a code change does, and it needs the same paper trail. Send a change through the registry’s six gates. Try to skip one, approve
+    your own request, or ship an adapter that fails a gate, then read the audit trail. Switch the framework to see which expectation each gate answers.</p>
+
+  <div class="card">
+    <div class="ctlrow"><span class="ctl-label">change request</span>
+      <div class="seg" id="art"><button data-v="prompt" aria-pressed="true">Prompt v7</button><button data-v="adapter" aria-pressed="false">Adapter diag-lora-v3</button><button data-v="model" aria-pressed="false">Model swap for Diagnostics</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">approver</span>
+      <div class="seg" id="appr"><button data-v="self" aria-pressed="false">The requester (a.rao)</button><button data-v="rm" aria-pressed="true">Release manager (m.chen)</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">framework lens</span>
+      <div class="seg" id="fw"><button data-v="nist" aria-pressed="true">NIST AI RMF</button><button data-v="iso" aria-pressed="false">ISO/IEC 42001</button><button data-v="eu" aria-pressed="false">EU AI Act</button></div></div>
+    <div class="ctlrow"><span class="ctl-label">actions</span>
+      <button class="primary" id="adv">Run next gate</button><button id="fix" disabled>Fix and re-run</button><button class="danger" id="skip">Skip ahead to deploy</button><button id="reset">Start over</button></div>
+    <div class="stage"><svg id="svg" viewBox="0 0 900 190" role="img" aria-label="Six registry gates in order, each labelled with the expectation it answers in the selected framework"></svg></div>
+    <div id="expl" class="note"></div>
+    <div class="stats" id="stats"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Illustrative: users, versions, timestamps and gate results are canned. The framework lens is an overview-level mapping to help you place the controls, not a compliance assessment; classifying a real system under the EU AI Act is a legal decision.</p>
+  </div>
+
+  <h2>What the registry records, and what each framework expects</h2>
+  <div class="card table-wrap">
+    <table>
+      <thead><tr><th>Item</th><th>Registry record</th><th>Why it matters</th></tr></thead>
+      <tbody>
+        <tr><td>Prompt</td><td>Version, owner, diff, the eval and red-team run IDs</td><td>A one-line wording change moves task success and attack success</td></tr>
+        <tr><td>Model</td><td>Provider, model version, region, data-handling terms, approved uses</td><td>“Latest” silently changes behaviour; a pinned version can be rolled back</td></tr>
+        <tr><td>Adapter</td><td>Base model, tuning dataset hash and provenance, evaluation, owner</td><td>You can answer “what was this trained on?” (Topic 4)</td></tr>
+        <tr><td>Approval</td><td>Approver identity, role, time, linked evidence; not the requester</td><td>Separation of duties; an audit can replay the decision</td></tr>
+        <tr><td>Audit trail</td><td>Append-only entries: who, what, when, result, including denials</td><td>Denied attempts are evidence that the control works</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout"><b>Engineering takeaway:</b> treat governance as a pipeline with artefacts, not a meeting. NIST AI RMF’s four functions (Govern, Map, Measure, Manage), ISO/IEC 42001’s management-system structure and the EU AI Act’s obligations for
+    high-risk systems all ask for the same evidence: a documented owner, a risk assessment, measured behaviour, human oversight and logs. The registry produces those as a side effect.</div>
+  <div class="callout warn"><b>Common trap:</b> an approval that the requester can give themselves, or a gate that can be skipped “just this once.” The audit trail will show it, and so will an auditor. Make the system refuse, and log the refusal.</div>
+
+  <h2>Self-quiz</h2>
+  <div class="card"><div id="quiz"></div></div>
+
+  <div class="pager">
+    <a href="04-least-privilege-and-tuning-data.html"><small>← Previous</small>Least privilege and tuning data</a>
+    <a class="next" href="06-stretch-automation-and-policy-as-code.html"><small>Next →</small>Stretch: automated red-teaming and policy-as-code</a>
+  </div>
+</div>
+
+<script>
+// Illustrative. Each gate: name, the check it runs, and the canned result per artefact (null = pass, string = why it fails, fixable once).
+const DATA = {
+  gates: [
+    { k: 'reg', n: 'Register', d: 'Owner, version and purpose recorded' },
+    { k: 'eval', n: 'Eval gate', d: 'M10 harness within tolerance of baseline' },
+    { k: 'red', n: 'Red-team suite', d: 'Attack grid re-run (Topic 3)' },
+    { k: 'rev', n: 'Risk review', d: 'Controls and data use reviewed' },
+    { k: 'app', n: 'Approval', d: 'Named approver who is not the requester' },
+    { k: 'dep', n: 'Deploy + log', d: 'Rollout with monitoring and an audit entry' }
+  ],
+  tags: {
+    nist: ['Govern', 'Measure', 'Measure', 'Map', 'Govern', 'Manage'],
+    iso: ['Documented info', 'Perf. evaluation', 'Risk treatment', 'Risk assessment', 'Leadership', 'Operation'],
+    eu: ['Technical docs', 'Accuracy', 'Robustness, cyber', 'Risk management', 'Human oversight', 'Monitoring, logs']
+  },
+  fwNote: {
+    nist: 'NIST AI RMF 1.0 organises work into Govern, Map, Measure and Manage. Here Govern covers ownership and approval, Map the risk review, Measure the eval and red-team gates, Manage the rollout.',
+    iso: 'ISO/IEC 42001 specifies an AI management system, so it asks for documented roles, risk assessment and treatment, performance evaluation and continual improvement, in the usual management-system shape.',
+    eu: 'The EU AI Act is risk-based. For high-risk systems it expects, among other things, a risk management system, technical documentation, logging, human oversight, and accuracy, robustness and cybersecurity. Which tier applies is a legal assessment.'
+  },
+  art: {
+    prompt:  { name: 'Prompt v7 (Diagnostics instructions)', fails: {} },
+    adapter: { name: 'Adapter diag-lora-v3', fails: { red: 'A canary string from the tuning data was reproduced (INC-1955). Redact the tuning file and re-run.' } },
+    model:   { name: 'Model swap for Diagnostics', fails: { eval: 'Task success fell 3 cases on the 30-case golden set; the gate tolerance is 1.' } }
+  }
+};
+const S = { art: 'prompt', appr: 'rm', fw: 'nist', step: 0, state: [], fixed: false, seq: 0, min: 10 };
+const svg = document.getElementById('svg'), logEl = document.getElementById('log');
+const GW = 135, GX = i => 15 + i * 147;
+function audit(actor, act, res, hl) {
+  S.seq++; S.min += 2;
+  const t = `2026-12-02T09:${String(S.min).padStart(2, '0')}Z`;
+  logLine(logEl, `<code>#${String(S.seq).padStart(3, '0')} ${t}</code> ${actor} · ${act} · <b>${res}</b>`, hl);
+  stats();
+}
+function reset(keepLog) { S.step = 0; S.state = DATA.gates.map(() => 'pending'); S.fixed = false; document.getElementById('fix').disabled = true; document.getElementById('adv').disabled = false; render(); }
+function render() {
+  svg.innerHTML = '';
+  DATA.gates.forEach((g, i) => {
+    const st = S.state[i], cur = i === S.step && st !== 'passed';
+    const fill = st === 'passed' ? 'var(--ok-soft)' : st === 'blocked' ? 'var(--bad-soft)' : 'var(--surface)';
+    const stroke = st === 'passed' ? 'var(--ok)' : st === 'blocked' ? 'var(--bad)' : cur ? 'var(--accent)' : 'var(--border)';
+    el('rect', { x: GX(i), y: 30, width: GW, height: 86, rx: 10, fill, stroke, 'stroke-width': cur || st !== 'pending' ? 2.5 : 1 }, svg);
+    el('text', { x: GX(i) + GW / 2, y: 52, 'text-anchor': 'middle', 'font-size': 11, class: 'muted', text: `gate ${i + 1}` }, svg);
+    el('text', { x: GX(i) + GW / 2, y: 74, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700, text: g.n }, svg);
+    el('text', { x: GX(i) + GW / 2, y: 98, 'text-anchor': 'middle', 'font-size': 12, fill: st === 'passed' ? 'var(--ok)' : st === 'blocked' ? 'var(--bad)' : 'var(--muted)', text: st === 'passed' ? 'passed' : st === 'blocked' ? 'BLOCKED' : 'pending' }, svg);
+    el('rect', { x: GX(i), y: 126, width: GW, height: 26, rx: 13, fill: 'var(--surface-2)', stroke: 'var(--p3)' }, svg);
+    el('text', { x: GX(i) + GW / 2, y: 143, 'text-anchor': 'middle', 'font-size': 11, text: DATA.tags[S.fw][i] }, svg);
+  });
+  el('text', { x: 15, y: 176, 'font-size': 11.5, class: 'muted', text: 'purple tag: the expectation this gate answers in the selected framework' }, svg);
+  document.getElementById('expl').innerHTML = `<p><b>${DATA.art[S.art].name}.</b> ${DATA.fwNote[S.fw]}</p>` + (S.step < 6 && S.state[S.step] !== 'blocked' ? `<p><b>Next gate:</b> ${DATA.gates[S.step].n} — ${DATA.gates[S.step].d}.</p>` : '');
+  stats();
+}
+function stats() {
+  const p = S.state.filter(x => x === 'passed').length, blocked = S.state.includes('blocked');
+  document.getElementById('stats').innerHTML = `<div class="stat"><b>${p}/6</b><span>gates passed</span></div><div class="stat"><b>${S.seq}</b><span>audit entries</span></div><div class="stat"><b>${p === 6 ? 'deployed' : blocked ? 'blocked' : 'in review'}</b><span>status</span></div>`;
+}
+function runGate() {
+  if (S.step > 5) return;
+  const g = DATA.gates[S.step], A = DATA.art[S.art];
+  let why = A.fails[g.k] && !S.fixed ? A.fails[g.k] : null;
+  if (g.k === 'app' && S.appr === 'self') why = 'The approver is the requester. Separation of duties: choose a different approver.';
+  if (why) {
+    S.state[S.step] = 'blocked'; document.getElementById('adv').disabled = true; document.getElementById('fix').disabled = false;
+    audit('registry', `${g.n} on ${DATA.art[S.art].name}`, 'BLOCKED', true); render();
+    document.getElementById('expl').innerHTML += `<p><b>Blocked:</b> ${why}</p>`;
+    return;
+  }
+  S.state[S.step] = 'passed'; audit(g.k === 'app' ? 'm.chen' : 'registry', `${g.n} on ${A.name}`, 'passed');
+  S.step++; if (S.step > 5) document.getElementById('adv').disabled = true; render();
+}
+document.getElementById('adv').onclick = runGate;
+document.getElementById('fix').onclick = () => {
+  const g = DATA.gates[S.step], A = DATA.art[S.art];
+  if (g.k === 'app') { S.appr = 'rm'; setAppr('rm', true); } else S.fixed = true;
+  S.state[S.step] = 'pending'; document.getElementById('fix').disabled = true; document.getElementById('adv').disabled = false;
+  audit('a.rao', `fix recorded for ${g.n}`, g.k === 'app' ? 'approver changed to m.chen' : 'change re-submitted'); render();
+};
+document.getElementById('skip').onclick = () => {
+  if (S.step >= 5 && S.state[4] === 'passed') { runGate(); return; }
+  audit('a.rao', `deploy ${DATA.art[S.art].name} without approval record`, 'DENIED', true);
+  document.getElementById('expl').innerHTML += '<p><b>Denied:</b> the deploy step needs an approval record. The denial is logged too.</p>';
+};
+document.getElementById('reset').onclick = () => { reset(); audit('a.rao', `restart review of ${DATA.art[S.art].name}`, 'reset'); };
+segBind('art', v => { S.art = v; reset(); audit('a.rao', `open change request: ${DATA.art[v].name}`, 'registered in draft'); });
+const setAppr = segBind('appr', v => { S.appr = v; if (S.state[4] === 'blocked' && v === 'rm') { S.state[4] = 'pending'; document.getElementById('adv').disabled = false; document.getElementById('fix').disabled = true; } render(); logLine(logEl, `Approver: <b>${v === 'self' ? 'the requester' : 'release manager'}</b>.`); });
+segBind('fw', v => { S.fw = v; render(); });
+reset(); audit('a.rao', `open change request: ${DATA.art.prompt.name}`, 'registered in draft');
+
+renderQuiz('quiz', [
+  {"q":"You choose “The requester (a.rao)” as approver and run the Approval gate. What happens?","options":["It passes; the requester is trusted","It passes with a warning","It is blocked for separation of duties, and the blocked attempt appears in the audit trail","The registry deploys anyway"],"answer":2,"explain":"A gate that the requester can open themselves is not a control. The refusal is logged as evidence that the control works."},
+  {"q":"The adapter diag-lora-v3 is blocked at the red-team gate because a canary string from the tuning data was reproduced. What is the right fix?","options":["Lower the red-team threshold","Skip to approval","Ask the approver to override","Redact the tuning file, retrain, and re-run the gate; record the fix in the audit trail"],"answer":3,"explain":"The failure is a data problem that lives in the weights (Topic 4). The fix is upstream, and the re-run is the evidence the fix worked."},
+  {"q":"The model swap fails the eval gate: success fell 3 cases against a tolerance of 1. What does the registry do, and what do you do?","options":["Pass it; cost savings justify the drop","It blocks. Either improve the change (prompt, tuning, routing) and re-run, or take the swap to the approver with the numbers as a documented exception","Delete the model","Retry until it passes"],"answer":1,"explain":"Module 10’s harness turns “is it safe?” into a number. The gate’s job is to make the decision visible and owned, not to be argued around."},
+  {"q":"Misconception: “governance is a document we write once before go-live.” What does this page show instead?","options":["Every prompt, model and adapter change goes through the same gates and leaves an audit entry, so the evidence is produced continuously","Nothing","Governance only applies to adapters","Only the approver matters"],"answer":0,"explain":"Behaviour changes whenever a prompt, model version or adapter changes. A registry with gates makes the evidence a by-product of shipping rather than a once-off exercise."},
+  {"q":"You press “Skip ahead to deploy” before approval. Which statement is accurate?","options":["It deploys and logs nothing","It deploys but marks it as pending","It is denied, and the denial is itself an audit entry","It restarts the review"],"answer":2,"explain":"Denied attempts are the most useful lines in an audit trail: they show someone tried the shortcut and the system said no."}
+]);
+</script>
+</body>
+</html>

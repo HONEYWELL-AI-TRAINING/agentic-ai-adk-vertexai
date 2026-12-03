@@ -1,0 +1,43 @@
+# Illustrative GitHub Actions workflow: copy to .github/workflows/agent-ci.yml in your own repository.
+# Check each action's current major version in its README before you rely on it. Nothing here is a credential:
+# authentication is Workload Identity Federation (no key file), and the deploy job needs an approval.
+name: agent-ci
+on:
+  pull_request:
+    paths: ["labs/module-13/prompts/**", "labs/module-09/incident_team/**", "labs/module-06/service_desk_mcp/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -r labs/setup/requirements.txt
+      - name: Unit tests, evaluation gate (exit code 1 blocks the merge)
+        working-directory: labs/module-13
+        env:
+          AGENT_MODEL: offline-stand-in          # set a Gemini model plus --system m09 to gate on the real team
+        run: python ci/run_ci.py --candidate prompts/diagnostics.candidate.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: gate-report, path: labs/module-13/outputs/gate-report.md }
+
+  deploy:
+    needs: gate                                  # only runs when the gate passed
+    if: github.ref == 'refs/heads/main'
+    environment: production                      # a person approves this job
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write                            # lets the job exchange its OIDC token for a short-lived Google credential
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.CI_SERVICE_ACCOUNT }}     # holds aiplatform.reasoningEngines.update: guard this pipeline
+      - run: echo "stage the team (release/stage.py), then adk deploy agent_engine ... --agent_engine_id=$AGENT_ENGINE_ID"
